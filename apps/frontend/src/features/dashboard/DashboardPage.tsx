@@ -1,4 +1,4 @@
-import { ArrowRight, ClipboardCheck, UserRound } from 'lucide-react';
+import { ArrowRight, ClipboardCheck, Search, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { canAdminister, displayName, useCurrentSession } from '@/features/auth';
@@ -62,6 +62,10 @@ export function DashboardPage() {
       </div>
       <VerificationStatusCard />
       <div className="grid gap-4 md:grid-cols-2">
+        <Shortcut to="/nabidky" icon={<Search />} title="Nabídky">
+          Vyhledávání aktivních nabídek krytí podle druhu, plemene, kraje a
+          pohlaví.
+        </Shortcut>
         <Shortcut to="/ucet" icon={<UserRound />} title="Můj účet">
           Profil a propojená přihlášení Google a Microsoft.
         </Shortcut>
