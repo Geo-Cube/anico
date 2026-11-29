@@ -1,5 +1,6 @@
 import { AuthorizationError, type Identity, type Role } from '@anico/auth';
-import { AnimalError, type BreederVerification } from '../domain/entity.js';
+import { AnimalError } from '../domain/entity.js';
+import type { BreederVerification } from '../domain/ports.js';
 
 export interface WarnLogger {
   warn(details: object, message: string): void;

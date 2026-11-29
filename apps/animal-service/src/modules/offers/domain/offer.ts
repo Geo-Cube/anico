@@ -4,6 +4,7 @@ import type {
   OfferStatus,
   RegionId,
 } from '@anico/shared-schemas';
+import { OfferError, type OfferIssue } from './errors.js';
 
 /** Uložená nabídka zvířete (US-04); `createdBy`/`withdrawnBy` neopouští službu. */
 export interface OfferRecord {
@@ -109,16 +110,10 @@ export function inquiryAvailability(input: {
 /** Tolerance pro začátek platnosti v minulosti (hodiny klienta a prodlevy požadavku). */
 export const OFFER_START_TOLERANCE_MS = 60_000;
 
-export interface OfferIssue {
-  code: 'custom';
-  path: (string | number)[];
-  message: string;
-}
-
 /**
  * Plánovaná platnost nové nabídky: chybějící `validFrom` znamená „ihned“, `validFrom` starší
- * než `now` − tolerance a `validTo` nejpozději v `validFrom` nebo v `now` jsou chyby 400 (nabídka
- * nesmí vzniknout už skončená); hlásí se všechny najednou.
+ * než `now` − tolerance a `validTo` nejpozději v `validFrom` nebo v `now` jsou neplatné.
+ * Nabídka nesmí vzniknout už skončená; chyby se hlásí všechny najednou.
  */
 export function planValidity(
   input: { validFrom?: Date; validTo?: Date | null },
@@ -142,23 +137,7 @@ export function planValidity(
       path: ['validTo'],
       message: 'End of validity must be after its start',
     });
-  if (issues.length) throw new OfferError(400, 'Validation failed', { issues });
+  if (issues.length)
+    throw new OfferError('INVALID_VALIDITY', 'Validation failed', { issues });
   return { validFrom, validTo };
 }
-
-export class OfferError extends Error {
-  constructor(
-    public readonly status: 400 | 403 | 404 | 409 | 503,
-    message: string,
-    public readonly details?: {
-      /** Chyby validace při 400 ve tvaru Zod issues. */
-      issues?: OfferIssue[];
-      /** Blokující nabídka při 409 (existující nebo nestažitelná). */
-      current?: { id: string; status: OfferStatus };
-    },
-  ) {
-    super(message);
-  }
-}
-
-export const offerNotFound = () => new OfferError(404, 'Offer not found');

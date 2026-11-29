@@ -17,13 +17,15 @@ import {
   animalNotFound,
   type AnimalPhoto,
   type AnimalRecord,
-  type AnimalRepository,
-  type BreederVerification,
   type PhotoContentType,
-  type PhotoResizer,
   type PhotoVariant,
   type ProfileValues,
 } from '../domain/entity.js';
+import type {
+  AnimalRepository,
+  BreederVerification,
+  PhotoResizer,
+} from '../domain/ports.js';
 import {
   photoNotFound,
   planPhotos,
@@ -115,7 +117,7 @@ export function animalUseCases(dependencies: {
   }
 
   /**
-   * Čtení fotografií: posuzovatel dokladů (UC-03, ADR-0008) bez ověření a vlastnictví, ale jen
+   * Čtení fotografií: posuzovatel dokladů (UC-03, ADR-0009) bez ověření a vlastnictví, ale jen
    * u zvířete s doklady (posuzuje jeho doklady), jinak ověřený vlastník – i když je zároveň
    * posuzovatelem. Profil ani změny posuzovateli zůstávají nepřístupné.
    */

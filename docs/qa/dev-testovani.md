@@ -1,8 +1,8 @@
-# Testování na devu – UC-01, UC-02, UC-03, US-04, US-05, US-06
+# Testování na devu – UC-01, UC-02, UC-03, US-04, US-05, US-06, UC-07
 
 Ruční scénáře pro `https://dev.anico.online` (prohlížeč + skutečné API, gateway, NATS).
-Doplňují automatické plány [UC-01](uc-01-test-plan.md), [UC-03](uc-03-test-plan.md), [US-04](uc-04-test-plan.md),
-[US-05](uc-05-test-plan.md) a [US-06](uc-06-test-plan.md); pravidla jsou v [doméně](../anico-domain.md),
+Doplňují automatické plány [UC-01](uc-01-test-plan.md), [UC-02](uc-02-test-plan.md), [UC-03](uc-03-test-plan.md), [US-04](uc-04-test-plan.md),
+[US-05](uc-05-test-plan.md), [US-06](uc-06-test-plan.md) a [UC-07](uc-07-test-plan.md); pravidla jsou v [doméně](../anico-domain.md),
 [návrhu UC-02](../design/uc-02-zvirata.md), [návrhu UC-03](../design/uc-03-doklady.md),
 [návrhu US-05](../design/uc-05-vyhledavani-nabidek.md) a [návrhu UC-06](../design/uc-06-detail-nabidky.md).
 
@@ -13,7 +13,7 @@ lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty AP
 Ruční kolo zůstává potřebné pro skutečné OIDC, Access, Traefik a konfiguraci nasazení.
 
 Výsledek zapisuj do sloupce **Výsledek**: `OK`, `CHYBA #číslo-úkolu`, `BLOKOVÁNO (důvod)`
-nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §9).
+nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §10).
 Kritická chyba (přístup bez oprávnění, ztráta nebo napůl uložená data) se opravuje
 nebo eskaluje vlastníkovi ihned, nečeká na konec kola.
 
@@ -307,13 +307,25 @@ ihned, naplánované, stažení) pokrývají DEV-UC06-1, 9 a 10; zde zbývajíc�
 | DEV-UC04-8 | B: konzole `call('POST','/api/animal/offers', JSON.stringify({animalId:'<id zvířete A>',regionId:'praha'}))`, `call('POST','/api/animal/offers/<id nabídky A>/withdraw')` | Obojí 404, nabídka A beze změny                                                                                                 | —        |
 | DEV-UC04-9 | `Tester Neověřený`: `/moje-nabidky`; konzole `call('GET','/api/animal/offers/mine')`                                                                                      | „Nejdřív ověřte chovatelský účet“; API 403 `Breeder is not verified`                                                            | —        |
 
-## 8. Protokol provedení
+## 8. UC-07 – Odeslání poptávky
+
+Role: ověřený vlastník A, ověřený zájemce B a neověřený chovatel. Pro každý scénář potřebuje B jinou aktivní cizí nabídku nebo výslovně navazuje na předchozí výsledek.
+
+| ID         | Scénář a kroky                                                                                      | Očekávání                                                                   | Výsledek |
+| ---------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------- |
+| DEV-UC07-1 | B otevře nabídku A z filtrovaného vyhledávání, pošle zprávu s mezerami kolem a vrátí se na nabídky. | 201, oříznutá zpráva, stav Čeká na vyřízení, žádné kontakty, stejné filtry. | —        |
+| DEV-UC07-2 | B znovu otevře detail nabídky z prvního scénáře.                                                    | Druhá poptávka není dostupná; vlastní nabídku nesmí poptat ani A.           | —        |
+| DEV-UC07-3 | B otevře formulář jiné nabídky; A ji stáhne; B odešle zprávu.                                       | 409, nabídka již není aktivní, žádné potvrzení vytvoření.                   | —        |
+| DEV-UC07-4 | B zkusí prázdnou zprávu a potom formulář zruší.                                                     | Validace bez zápisu; návrat do detailu se zachovanými filtry.               | —        |
+| DEV-UC07-5 | Neověřený chovatel otevře přímý odkaz na formulář.                                                  | Výzva k ověření, bez formuláře.                                             | —        |
+
+## 9. Protokol provedení
 
 | Datum | Release (commit na devu) | Tester | Provedeno | OK  | Chyby | Blokováno |
 | ----- | ------------------------ | ------ | --------- | --- | ----- | --------- |
 | —     | —                        | —      | —         | —   | —     | —         |
 
-## 9. Hlášení chyby
+## 10. Hlášení chyby
 
 GitHub issue s názvem `[QA dev] <ID scénáře>: <co je špatně>`:
 

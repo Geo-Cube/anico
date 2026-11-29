@@ -1,4 +1,3 @@
-import { pipeline } from 'node:stream/promises';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -23,6 +22,7 @@ import {
   UploadError,
   contract,
   multipart,
+  sendStoredFile,
   storedFileHeaders,
 } from '../../../http/files.js';
 import { readJsonBody } from '../../../http/json-body.js';
@@ -31,10 +31,12 @@ import type { WarnLogger } from '../application/verified-breeder.js';
 import type {
   AnimalRecord,
   AnimalPhoto as StoredPhoto,
+} from '../domain/entity.js';
+import type {
   AnimalRepository,
   BreederVerification,
   PhotoResizer,
-} from '../domain/entity.js';
+} from '../domain/ports.js';
 import { MAX_PHOTO_FILE_BYTES } from '../domain/photos.js';
 
 /** Multipart: JSON údaje zvířete v poli `animal`, fotografie v poli `photos`. */
@@ -104,7 +106,7 @@ export function AnimalRouter(dependencies: {
         return { input: schema.parse(req.body), uploads: [] };
       }
       await parsePhotos(req, res);
-      const fields = AnimalFormFieldsSchema.parse(req.body ?? {});
+      const fields = AnimalFormFieldsSchema.parse(req.body);
       let input: unknown = {};
       if (fields[ANIMAL_FIELD] !== undefined)
         try {
@@ -112,7 +114,7 @@ export function AnimalRouter(dependencies: {
         } catch {
           throw new UploadError(400);
         }
-      const files = (req.files ?? []) as Express.Multer.File[];
+      const files = req.files as Express.Multer.File[];
       return {
         input: schema.parse(input),
         uploads: files.map((file) => ({
@@ -174,12 +176,7 @@ export function AnimalRouter(dependencies: {
     const { size } = PhotoFileQuerySchema.parse(req.query);
     const opened = await animals.openPhoto(req.auth, animalId, photoId, size);
     res.set(storedFileHeaders(opened.file, opened.size, 'inline'));
-    try {
-      await pipeline(opened.stream, res);
-    } catch {
-      // hlavičky už odešly: status nelze změnit, jen ukončit spojení
-      res.destroy();
-    }
+    await sendStoredFile(req, res, opened.stream, opened.size);
   });
 
   return router;

@@ -85,10 +85,17 @@ export function natsVerificationConsumer(options: {
           BREEDER_VERIFIED_STREAM,
           ANIMAL_VERIFIED_BREEDERS_CONSUMER,
         );
+        // close() během připojování: pull nezačne, zpráva zůstane dalšímu consumerovi.
+        if (stopping) break;
         messages = await consumer.consume({ max_messages: 1 });
         delay = 250;
         for await (const message of messages) {
-          if (stopping) break;
+          if (stopping) {
+            // Doručená, ale nezpracovaná zpráva by jinak čekala na ack_wait (30 s).
+            message.nak();
+            await connection.flush();
+            break;
+          }
           let event: BreederVerifiedEvent;
           try {
             event = BreederVerifiedEventSchema.parse(

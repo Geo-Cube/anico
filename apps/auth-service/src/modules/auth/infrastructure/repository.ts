@@ -89,6 +89,8 @@ export function mongoAuthRepository(connection: Connection): AuthRepository {
           { upsert: true },
         );
       } catch (error) {
+        // Filtr s $or nesplňuje podmínky MongoDB pro automatické zopakování upsertu.
+        // Při souběžné registraci po duplicitním klíči níže načteme vítězný účet.
         if (!(
           error &&
           typeof error === 'object' &&

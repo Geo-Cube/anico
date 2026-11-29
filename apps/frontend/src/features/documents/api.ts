@@ -48,7 +48,7 @@ export const historyQuery = (animalId: string, documentId: string) => ({
     }),
 });
 
-/** Fotografie zvířete pro náhled při posouzení dokladu; čte je i posuzovatel (ADR-0008). */
+/** Fotografie zvířete pro náhled při posouzení dokladu; čte je i posuzovatel (ADR-0009). */
 export const animalPhotosQuery = (animalId: string) => ({
   queryKey: [...animalKey, animalId, 'photos'] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) =>

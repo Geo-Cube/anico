@@ -255,7 +255,10 @@ export function OfferSearchPage() {
       {query.isError && (
         <QueryErrorState
           error={query.error}
-          onRetry={() => void query.refetch()}
+          onRetry={() => {
+            if (query.isFetchNextPageError) void query.fetchNextPage();
+            else void query.refetch();
+          }}
           retrying={query.isFetching}
         />
       )}

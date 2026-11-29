@@ -1,10 +1,10 @@
 import { isValidObjectId, Types, type Connection } from 'mongoose';
-import { toAnimalPhoto } from '../../animal/infrastructure/mongoose-repository.js';
 import {
   animalModel,
+  toAnimalPhoto,
   type StoredInquiry,
   type StoredOffer,
-} from '../../animal/infrastructure/animal-model.js';
+} from '../../../database/animal-model.js';
 import type { InquiryRecord, OfferRecord } from '../domain/offer.js';
 import type {
   ActiveOfferFilter,

@@ -99,13 +99,16 @@ LOAD_DURATION=5 LOAD_CONNECTIONS=20 npm run test:load -- --quick
 
 ## Co se měří a ověřuje
 
-Každá vrstva (`gateway.*`, `direct.*`) měří čtyři čtení a jeden zápis:
+Každá vrstva (`gateway.*`, `direct.*`) měří pět čtení a jeden zápis:
 
 - `breeder-me`: `GET /breeders/me`, střídání ověřených chovatelů;
 - `animals-list`: `GET /animals?limit=5&before=…`, střídání chovatelů a předem
   získaných kurzorů (včetně první stránky);
 - `admin-verification-queue`: `GET /verification-requests?status=PENDING`;
 - `admin-document-reviews`: `GET /document-reviews`;
+- `offers-search`: `GET /offers` s filtrem kraje a střídáním první a další
+  stránky, pokud seed vytvoří dostatek výsledků; část nabídek seed stáhne.
+  Samostatně: `npm run test:load -- --quick --only 'offers-search'`.
 - `create-animal`: `POST /animals`, unikátní platná data a menší souběh.
 
 Gateway předřazuje `/api/breeder` nebo `/api/animal`, ověřuje cookie přes

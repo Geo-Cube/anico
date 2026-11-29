@@ -4,7 +4,7 @@
 | ------------------------- | ------------------------------------------------------------------------------------- |
 | `apps/frontend`           | React UI, TypeScript, Vite                                                            |
 | `apps/auth-service`       | OIDC přihlášení, účty, relace a role                                                  |
-| `apps/animal-service`     | Zvířata a fotografie UC-02, doklady UC-03 (verze, posouzení); nasazená na devu        |
+| `apps/animal-service`     | Zvířata a fotografie UC-02, doklady UC-03, nabídky US-04–US-06 a poptávky UC-07       |
 | `apps/breeder-service`    | Backend UC-01: profil a ověření chovatele; nasazený na devu, napojená UI administrace |
 | `packages/auth`           | Ověření aplikační identity v backendových službách                                    |
 | `apps/tvoje-service`      | Tvoje samostatná Express mikroservisa, Mongoose, Pino                                 |
@@ -58,6 +58,11 @@ doménových modulů je v `src/modules/index.ts`.
 Doména a use cases nezávisí na Expressu, MongoDB ani Zodu. `server.ts`
 vloží konkrétní implementaci repository. HTTP adaptér validuje vstup a volá use case;
 DB adaptér řeší persistenci. Návrh přejmenování na `abl`/`dao` zatím není schválený.
+
+V `animal-service` sdílí moduly zvířat, dokladů a nabídek kolekci přes `src/database/animal-model.ts`
+(ADR-0005, ADR-0008), nikoli přes import cizího repozitáře. Testy nabídek mají samostatné
+`tests/unit/` (doména a aplikační operace), `tests/http/` (skutečné HTTP a MongoDB),
+`tests/integration/` (úložiště a migrace) a `tests/support/` (sdílené přípravky).
 
 Novou doménovou funkci přidej do odpovídajícího modulu, nikoli do globálního
 adresáře všech controllerů. Další modul vytvoří `npm run module:new -- --args animal feeding`.

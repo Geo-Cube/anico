@@ -59,6 +59,20 @@ describe('UserRegisteredEventSchema', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('přijme čekající událost se starším e-mailem delším než 254 znaků', () => {
+    const email = `${'x'.repeat(255)}@example.test`;
+    expect(
+      UserRegisteredEventSchema.safeParse({
+        eventId: uuid,
+        type: 'user.registered',
+        schemaVersion: 1,
+        producer: 'auth-service',
+        occurredAt: '2026-11-13T10:00:00Z',
+        data: { userId: uuid, givenName: null, familyName: null, email },
+      }).success,
+    ).toBe(true);
+  });
 });
 
 describe('DecideVerificationRequestSchema', () => {

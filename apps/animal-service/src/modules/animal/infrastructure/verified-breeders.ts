@@ -4,7 +4,7 @@ import {
   type Model,
   type InferSchemaType,
 } from 'mongoose';
-import type { BreederVerification } from '../domain/entity.js';
+import type { BreederVerification } from '../domain/ports.js';
 import type { BreederVerifiedEvent } from '@anico/shared-schemas';
 
 const schema = new Schema(

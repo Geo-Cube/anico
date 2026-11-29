@@ -82,6 +82,7 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
   let sign: (identity: Identity) => Promise<string>;
   let verificationDown = false;
   const tokens = new Map<string, string>();
+  const errorLogs: string[] = [];
   const auth = (identity = owner) => ({
     'x-anico-identity': tokens.get(identity.userId)!,
   });
@@ -147,7 +148,10 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
         .setJti(randomUUID())
         .sign(keys.privateKey);
     app = createApp({
-      logger: pino({ level: 'silent' }),
+      logger: pino(
+        { level: 'error' },
+        { write: (line) => errorLogs.push(line) },
+      ),
       authenticate: requireAuth(verify),
       modules: createModules(connection, {
         logger: pino({ level: 'silent' }),
@@ -163,6 +167,7 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
   });
   beforeEach(async () => {
     verificationDown = false;
+    errorLogs.length = 0;
     for (const identity of [owner, stranger, unverified, admin])
       tokens.set(identity.userId, await sign(identity));
     for (const name of [
@@ -407,7 +412,7 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
     expect(await files()).toEqual(stored);
   });
 
-  it('lists photos in gallery order for the owner and lets reviewers read photos of animals with documents without verification, but not the profile or writes (ADR-0008)', async () => {
+  it('lists photos in gallery order for the owner and lets reviewers read photos of animals with documents without verification, but not the profile or writes (ADR-0009)', async () => {
     const animal = await create({ ...dog, primaryUploadIndex: 1 }, [PNG, JPEG]);
     const empty = await create();
     const undocumented = await create(dog, [PNG]);
@@ -904,6 +909,27 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
       coatColor: 'black',
       profileRevision: 2,
     });
+  });
+
+  it('aborts download when GridFS silently drops the final chunk', async () => {
+    const animal = await create(dog, [MULTI_CHUNK_JPEG]);
+    const last = await collection('animalPhotos.chunks').findOne(
+      {},
+      { sort: { n: -1 } },
+    );
+    expect(last?.n).toBeGreaterThan(0);
+    await collection('animalPhotos.chunks').deleteOne({ _id: last!._id });
+    const response = request(app)
+      .get(`/animals/${animal.id}/photos/${animal.photos[0]!.id}/file`)
+      .set(auth());
+    await expect(response).rejects.toMatchObject({ code: 'ECONNRESET' });
+    expect(errorLogs.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        msg: 'Stored file download failed',
+        expectedBytes: MULTI_CHUNK_JPEG.length,
+        remainingBytes: last!.data.length(),
+      }),
+    );
   });
 
   it('never serves a photo whose stored file is missing or corrupted', async () => {

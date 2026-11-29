@@ -154,21 +154,6 @@ export async function createAnimal(breeder: Breeder, name: string) {
   return id!;
 }
 
-/** Celé UC-01 až po odemčení zvířat – příprava pro UC-02/UC-03 a autorizaci. */
-export async function verifiedBreeder(
-  actor: Page,
-  admin: Page,
-  familyName: string,
-) {
-  const breeder = await createTestBreeder(actor, familyName);
-  await submitVerificationRequest(breeder);
-  await decideVerificationRequest(admin, breeder.fullName, {
-    decision: 'approve',
-  });
-  await waitForAnimalAccess(breeder);
-  return breeder;
-}
-
 /**
  * US-04 ve frontendu: z detailu právě založeného zvířete (`createAnimal`) vlastník
  * zveřejní nabídku ihned a bez konce; vrací její ID z odkazu v Mých nabídkách.

@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { rateLimitPerMinute } from '../../src/config.js';
 
 type Send = (
   forwarded?: string,
@@ -23,7 +24,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(trustedProxyCidrs: string[] = []) {
+async function fixture(trustedProxyCidrs: string[] = [], limit?: number) {
   const modules = Router();
   modules.get('/session', (_req, res) => res.json({ authenticated: false }));
   modules.get('/.well-known/jwks.json', (_req, res) => res.json({ keys: [] }));
@@ -33,6 +34,7 @@ async function fixture(trustedProxyCidrs: string[] = []) {
     modules,
     isReady: () => true,
     trustedProxyCidrs,
+    ...(limit ? { rateLimitPerMinute: limit } : {}),
   });
   const server = app.listen(0, '127.0.0.1');
   servers.push(server);
@@ -63,8 +65,8 @@ async function fixture(trustedProxyCidrs: string[] = []) {
   return send;
 }
 
-async function exhaust(send: Send, client?: string) {
-  for (let i = 0; i < 120; i++) expect(await send(client)).toBe(200);
+async function exhaust(send: Send, client?: string, limit = 120) {
+  for (let i = 0; i < limit; i++) expect(await send(client)).toBe(200);
   expect(await send(client)).toBe(429);
 }
 
@@ -120,5 +122,33 @@ describe('auth HTTP rate-limit trust boundary', () => {
     await exhaust(send, '2001:db8:1234:5600::1');
     expect(await send('2001:db8:1234:56ff::2')).toBe(429);
     expect(await send('2001:db8:1234:5700::1')).toBe(200);
+  });
+});
+
+describe('configurable auth rate limit', () => {
+  it('enforces a configured limit instead of the default', async () => {
+    const send = await fixture([], 3);
+    await exhaust(send, undefined, 3);
+  });
+
+  it('defaults to 120, can be raised outside production and only lowered in production', () => {
+    expect(rateLimitPerMinute({})).toBe(120);
+    expect(rateLimitPerMinute({ AUTH_RATE_LIMIT_PER_MINUTE: '600' })).toBe(600);
+    expect(
+      rateLimitPerMinute({
+        NODE_ENV: 'production',
+        AUTH_RATE_LIMIT_PER_MINUTE: '60',
+      }),
+    ).toBe(60);
+    expect(() =>
+      rateLimitPerMinute({
+        NODE_ENV: 'production',
+        AUTH_RATE_LIMIT_PER_MINUTE: '121',
+      }),
+    ).toThrow('cannot be raised');
+    for (const value of ['0', '1.5', 'abc', '10001'])
+      expect(() =>
+        rateLimitPerMinute({ AUTH_RATE_LIMIT_PER_MINUTE: value }),
+      ).toThrow();
   });
 });

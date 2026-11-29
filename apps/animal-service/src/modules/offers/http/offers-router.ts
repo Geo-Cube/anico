@@ -1,4 +1,3 @@
-import { pipeline } from 'node:stream/promises';
 import { Router, type Request } from 'express';
 import {
   AnimalPhotoIdSchema,
@@ -14,20 +13,18 @@ import {
   type Offer,
   type OfferDetail,
 } from '@anico/shared-schemas';
-import {
-  offerUseCases,
-  type OfferDetailView,
-  type OfferView,
-} from '../application/offers.js';
+import { offerUseCases } from '../application/offers.js';
+import type { OfferDetailView, OfferView } from '../application/views.js';
 import type { FileStorage } from '../../../files/file-storage.js';
 import type {
   BreederVerification,
   PhotoResizer,
-} from '../../animal/domain/entity.js';
+} from '../../animal/domain/ports.js';
 import type { OfferRepository } from '../domain/ports.js';
 import {
   PhotoFileQuerySchema,
   contract,
+  sendStoredFile,
   storedFileHeaders,
 } from '../../../http/files.js';
 import { readJsonBody } from '../../../http/json-body.js';
@@ -184,12 +181,7 @@ export function OffersRouter(dependencies: {
         'inline',
       ),
     );
-    try {
-      await pipeline(opened.stream, res);
-    } catch {
-      // hlavičky už odešly: status nelze změnit, jen ukončit spojení
-      res.destroy();
-    }
+    await sendStoredFile(req, res, opened.stream, opened.size);
   });
 
   // tělo se nečte: stažení nemá jiné vstupy než ID v cestě

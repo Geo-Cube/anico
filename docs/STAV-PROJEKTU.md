@@ -4,25 +4,27 @@
 prošel. Zdraví aplikací po tomto nasazení tu ověřené není; naposledy potvrzené `healthy` je release `eab2989`
 (PR #61). Všechny PR do #64 jsou v `dev`. Kód UC-01–UC-03, backend nabídek (US-04, US-05, US-06, UC-07),
 frontend detailu a vyhledávání nabídek jsou nasazené; frontend US-04 zatím není v `dev`. **Kolo testování
-v prohlížeči proti devu nemá zapsaný žádný výsledek** (protokol 0/97). Připravený kód nebo uložené credentials
+v prohlížeči proti devu nemá zapsaný žádný výsledek**. Připravený kód nebo uložené credentials
 nejsou totéž jako ověřené nasazení.
 
 ## 1. Funguje a je ověřené
 
-| Oblast              | Co máme                                                                                                                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vývojový základ     | npm workspaces + Turborepo, React/Vite, Express/TypeScript, MongoDB/Mongoose, sdílené Zod kontrakty, generátory služeb/modulů/FE funkcí                                            |
-| Kontroly změn       | Prettier, Husky, Vitest/Supertest, dočasná testovací MongoDB a NATS, coverage, Gitleaks, chráněné `dev`/`main` a code-owner review; akce v CI připnuté na SHA, Dependabot (PR #50) |
-| Automatizace testů  | CI před publikací image spouští kontrakty (`npm run test:contract`) a Playwright E2E nad lokálním stackem (PR #51); na `eab2989` zelené. E2E ani kontrakty zatím nekryjí nabídky   |
-| Týmový dev          | Automatické CI → GHCR → Coolify; frontend, auth, breeder, animal a ukázkový backend ze stejného commitu                                                                            |
-| Přístup týmu        | Cloudflare GitHub Access pro dev a administraci, databázový tunel a osobní DB oprávnění podle služby; osobní DB konfigurace týmu fungují (potvrzeno 9. 11.)                        |
-| Google a Microsoft  | Skutečné přihlášení a odhlášení obou poskytovatelů na `dev.anico.online` potvrzené v prohlížeči                                                                                    |
-| Ochrana API         | Gateway ověřuje relaci, backendy ověřují podepsaný JWT přes `@anico/auth`; anonymní a podvržené požadavky odmítnuté (401), aplikační a DB porty nejsou veřejné                     |
-| Lokální přihlášení  | Google/Microsoft login, osobní DB, podepsaná identita do lokálního i sdíleného API a logout jsou ověřené. Gateway 3 i migrace jsou nasazené; po logoutu chráněná API vracejí 401   |
-| Role                | Nový účet dostává `breeder`. První Google vlastník je jmenovaný a audit ověřený; API pro jmenování admina existuje a je testované. Vlastník nechal Google/Microsoft účty oddělené  |
-| Události (NATS)     | Privátní JetStream, outbox a publisher registrací (PR #25/#26); stream `ANICO_BREEDER_VERIFICATIONS` a consumer `animal-verified-breeders` nasazené 6. 11. (PR #37), pending 0     |
-| Konfigurace serveru | Pulumi + Ansible, firewall, Docker log rotation, oddělené sítě a secrets; ověřený release zaregistrovaný pro obnovu                                                                |
-| Monitoring devu     | [GlitchTip](../infrastructure/MONITORING.md) na VPS (kontejnery `anico-glitchtip*` healthy) a `anico-watchdog.timer` pro Healthchecks.io běží (29. 11.); DSN jako secret soubor    |
+| Oblast                  | Co máme                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vývojový základ         | npm workspaces + Turborepo, React/Vite, Express/TypeScript, MongoDB/Mongoose, sdílené Zod kontrakty, generátory služeb/modulů/FE funkcí                                                                                |
+| Kontroly změn           | Prettier, Husky, Vitest/Supertest, dočasná testovací MongoDB a NATS, coverage, Gitleaks, chráněné `dev`/`main` a code-owner review; akce v CI připnuté na SHA, Dependabot (PR #50)                                     |
+| Automatizace testů      | CI před publikací image spouští kontrakty a Playwright. Aktuální větev navíc ověřuje US-04–UC-07 samostatným kontraktem nabídek, rozšířeným E2E a orientační zátěží vyhledávání.                                       |
+| Opravy v aktuální větvi | E-mail z OIDC nad 254 znaků se k novému účtu neuloží (starší účty, tokeny i čekající události zůstávají platné), zkrácený soubor nepůjde dokončit a doplnění dokladu po souběhu zobrazí hlášku i po obnovení historie. |
+| QA nabídek              | [US-04](qa/uc-04-test-plan.md), [US-05](qa/uc-05-test-plan.md), [US-06](qa/uc-06-test-plan.md), [UC-07](qa/uc-07-test-plan.md).                                                                                        |
+| Týmový dev              | Automatické CI → GHCR → Coolify; frontend, auth, breeder, animal a ukázkový backend ze stejného commitu                                                                                                                |
+| Přístup týmu            | Cloudflare GitHub Access pro dev a administraci, databázový tunel a osobní DB oprávnění podle služby; osobní DB konfigurace týmu fungují (potvrzeno 9. 11.)                                                            |
+| Google a Microsoft      | Skutečné přihlášení a odhlášení obou poskytovatelů na `dev.anico.online` potvrzené v prohlížeči                                                                                                                        |
+| Ochrana API             | Gateway ověřuje relaci, backendy ověřují podepsaný JWT přes `@anico/auth`; anonymní a podvržené požadavky odmítnuté (401), aplikační a DB porty nejsou veřejné                                                         |
+| Lokální přihlášení      | Google/Microsoft login, osobní DB, podepsaná identita do lokálního i sdíleného API a logout jsou ověřené. Gateway 3 i migrace jsou nasazené; po logoutu chráněná API vracejí 401                                       |
+| Role                    | Nový účet dostává `breeder`. První Google vlastník je jmenovaný a audit ověřený; API pro jmenování admina existuje a je testované. Vlastník nechal Google/Microsoft účty oddělené                                      |
+| Události (NATS)         | Privátní JetStream, outbox a publisher registrací (PR #25/#26); stream `ANICO_BREEDER_VERIFICATIONS` a consumer `animal-verified-breeders` nasazené 6. 11. (PR #37), pending 0                                         |
+| Konfigurace serveru     | Pulumi + Ansible, firewall, Docker log rotation, oddělené sítě a secrets; ověřený release zaregistrovaný pro obnovu                                                                                                    |
+| Monitoring devu         | [GlitchTip](../infrastructure/MONITORING.md) na VPS (kontejnery `anico-glitchtip*` healthy) a `anico-watchdog.timer` pro Healthchecks.io běží (29. 11.); DSN jako secret soubor                                        |
 
 ## 2. Nasazené na devu, ale neověřené průchodem v prohlížeči
 
@@ -61,43 +63,25 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 
 1. **US-05 výkon vyhledávání** – `GET /offers` nemá specializovaný index; podle rozhodnutí z 29. 11. se pro MVP neřeší
    ([návrh §4](design/uc-05-vyhledavani-nabidek.md#4-datový-přístup)).
-2. **Zátěžové a kontraktní testy nabídek** – `load/` ani `npm run test:contract` `GET /offers` zatím nekryjí.
-3. **US-04 rozšíření** – úprava, reaktivace a smazání nabídky nejsou ani v backendu; Moje nabídky nestránkují
+2. **US-04 rozšíření** – úprava, reaktivace a smazání nabídky nejsou ani v backendu; Moje nabídky nestránkují
    (`nextCursor` je vždy `null`).
-4. **Důvod vypršení poptávky** – stav „Vypršela“ se odvozuje ze stavu nabídky (`inquiryStatus`), důvod
+3. **Důvod vypršení poptávky** – stav „Vypršela“ se odvozuje ze stavu nabídky (`inquiryStatus`), důvod
    („Nabídka byla stažena“, „Platnost nabídky skončila“) se zatím nevrací; doplní se se čtením poptávek (US-08).
-5. **Kontrakty nabídek frontend/API** – E2E `nabidky.spec.ts` kryje zveřejnění a stažení nabídky v UI (US-04),
-   vyhledání, detail, návrat s filtry a odeslání poptávky napříč rolemi; sada je těsně pod limitem auth
-   (108/120 za minutu, `e2e/README.md`). Kontrakty frontend/API nabídek pokryté nejsou.
-6. **UC-03 rozšíření** ([návrh §5](design/uc-03-doklady.md#5-co-chybí-možná-budoucí-rozšíření)): filtr podle stavu
+4. **UC-03 rozšíření** ([návrh §5](design/uc-03-doklady.md#5-co-chybí-možná-budoucí-rozšíření)): filtr podle stavu
    dokladů a další. Neblokují DoD UC-03. Úklid osiřelých souborů v GridFS se podle rozhodnutí 9. 11. 2026
    zatím nedělá: soubory zůstávají, nic se automaticky nemaže a historie dokladů zůstává celá.
-7. **Další doménové služby** musí samy zapojit `@anico/auth`, kontrolu rolí/vlastnictví, image, routu a DB účet
+5. **Další doménové služby** musí samy zapojit `@anico/auth`, kontrolu rolí/vlastnictví, image, routu a DB účet
    ([integrace identity](INTEGRACE-IDENTITY.md)). Hotovo pro auth, breeder a animal.
-8. **Zpracování registrací `user.registered`** – události jsou v brokeru, nikdo je nezpracovává; nejdřív dohodnout
+6. **Zpracování registrací `user.registered`** – události jsou v brokeru, nikdo je nezpracovává; nejdřív dohodnout
    příjemce a význam „převzetí účtu“ ([provoz a předání](REGISTRACNI-UDALOSTI.md)).
-9. **Opravy nalezené při rozšiřování testů (9. 11. 2026)** – stav k 29. 11. stále neopraveno
-   (neplatné datum narození v `AnimalForm` opravil PR #46):
-   - **Registrace s dlouhým e-mailem neodejde:** `IdentitySchema.email` (`packages/shared-schemas/src/identity.ts:7`)
-     ani e-mail z OIDC nemá maximální délku; účet vznikne, ale událost nad 16 KB skončí trvale v karanténě
-     (`auth-service/.../registration-dispatcher.ts`) a do breeder-service nedorazí.
-   - **Zkrácená fotografie jako úspěch:** chybí-li poslední chunky souboru v GridFS, driver ukončí stream bez chyby;
-     `GET /animals/:animalId/photos/:photoId/file` (`animal-service/src/modules/animal/http/router.ts`) pošle 200
-     s plným `Content-Length` a nic nezaloguje.
-   - **Neviditelná hláška:** „Doklad už byl mezitím doplněn…“ v `DocumentReplacePage.tsx:236` hned přepíše
-     panel „Tento doklad už nelze doplnit“ (`:66–83`), uživatel ji neuvidí.
-   - **Mrtvý kód ke smazání:** pojistka po `safeParse` ve `VerificationRequestPage.tsx:390–393`;
-     `req.body ?? {}` / `req.files ?? []` v `animal-service/.../animal/http/router.ts:107, 115`; `InvalidDecisionError`
-     v `breeder-service/.../http/domain-errors.ts:66–69`; zachytávání E11000 v `register`
-     (`auth-service/.../infrastructure/repository.ts:92–98`) – MongoDB souběžný upsert opakuje sám,
-     stejně jako u již odstraněné větve v `provision` breeder-service.
+7. **Známé problémy z 9. 11.** – opravené v této větvi viz §1. Záchyt E11000 při registraci se ponechává:
+   filtr `upsert` má `$or`, takže automatické zopakování MongoDB při shodě unikátního klíče není garantované.
 
 ## 5. Probíhá – ověření
 
-1. **Kolo testování UC-01–UC-03, US-04–US-06 na devu** podle [dev-testovani.md](qa/dev-testovani.md) – v protokolu
-   zatím není zapsaný žádný výsledek (97 scénářů, sloupec Výsledek všude „—“). US-04 (§7) až po nasazení jeho frontendu.
+1. **Kolo testování UC-01–UC-03, US-04–US-06 a UC-07 na devu** podle [protokolu](qa/dev-testovani.md).
+   Výsledky v protokolu čekají na ruční ověření. US-04 až po nasazení jeho frontendu.
 2. **První skutečné schválení chovatele** a jeho propsání do animal API (projekce přes NATS) – součást kola.
-3. **Doplnit scénáře UC-07** do protokolu testování na devu (US-06 je v §5, US-05 v §6, US-04 v §7 protokolu).
 
 ## 6. Zatím neřešíme (rozhodnutí 9. 11. 2026)
 

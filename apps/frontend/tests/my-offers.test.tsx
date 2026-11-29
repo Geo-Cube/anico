@@ -1,5 +1,5 @@
 import type { MyOffer, Offer } from '@anico/shared-schemas';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -230,6 +230,96 @@ describe('Zveřejnění nabídky (US-04)', () => {
       'aria-invalid',
       'true',
     );
+  });
+
+  it.each([
+    {
+      body: { error: 'Validation failed' },
+      text: 'Údaje nabídky nejsou platné. Zkontrolujte formulář.',
+    },
+    {
+      body: { error: 'Validation failed', issues: [{ path: ['message'] }] },
+      text: /Zpráva může mít nejvýše/,
+    },
+  ])(
+    'UC04-FE-10 zobrazuje chybu vytvoření 400: $text',
+    async ({ body, text }) => {
+      server.use(
+        http.post('/api/animal/offers', () =>
+          HttpResponse.json(body, { status: 400 }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderApp(formPath, withoutRetry());
+      await user.selectOptions(
+        await screen.findByRole('combobox', { name: /Kraj/ }),
+        'plzensky',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
+      );
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.getByRole('combobox', { name: /Kraj/ })).toHaveValue(
+        'plzensky',
+      );
+    },
+  );
+
+  it('UC04-FE-13 neodešle zprávu nad limitem ani po změně mimo nativní omezení pole', async () => {
+    const post = vi.fn(() => HttpResponse.json(created(), { status: 201 }));
+    server.use(http.post('/api/animal/offers', post));
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Zpráva' }), {
+      target: { value: 'x'.repeat(1001) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    expect(
+      await screen.findByText('Zpráva může mít nejvýše 1000 znaků.'),
+    ).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('UC04-FE-14 při výpadku seznamu ponechá cestu ke zveřejnění z detailu zvířete', async () => {
+    const request = vi.fn(() =>
+      HttpResponse.json({ error: 'Unavailable' }, { status: 503 }),
+    );
+    server.use(http.get('/api/animal/offers/mine', request));
+    renderApp(`/zvirata/${animalId}`, withoutRetry());
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(
+      await screen.findByRole('link', { name: 'Zveřejnit nabídku' }),
+    ).toHaveAttribute('href', formPath);
+  });
+
+  it('UC04-FE-11 u konfliktu bez ID nenabídne odkaz na neznámou nabídku', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          { error: 'Animal already has an active offer' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Zvíře už má zveřejněnou nabídku',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Zobrazit nabídku' }),
+    ).not.toBeInTheDocument();
   });
 
   it('souběžně vzniklá nabídka (409) odkáže na tu stávající', async () => {
@@ -545,6 +635,45 @@ describe('Moje nabídky a stažení (US-04)', () => {
       ),
     ).toBeVisible();
   });
+
+  it.each([
+    [403, 'K této operaci nemáte oprávnění.'],
+    [404, 'Nabídka nebyla nalezena, nebo k ní nemáte přístup.'],
+    [409, 'Nabídku už nelze stáhnout.'],
+    [
+      503,
+      'Nabídku se nepodařilo stáhnout. Služba je dočasně nedostupná, zkuste to znovu.',
+    ],
+    [
+      0,
+      'Nabídku se nepodařilo stáhnout. Služba je dočasně nedostupná, zkuste to znovu.',
+    ],
+  ] as const)(
+    'UC04-FE-12 nehlásí úspěch při chybě stažení %s',
+    async (status, text) => {
+      mine([myOffer()]);
+      server.use(
+        http.post(`/api/animal/offers/${offerId}/withdraw`, () =>
+          status === 0
+            ? HttpResponse.error()
+            : HttpResponse.json({ error: 'Withdrawal failed' }, { status }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderApp('/moje-nabidky', withoutRetry());
+      await user.click(
+        await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+      );
+      const dialog = await screen.findByRole('dialog');
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Stáhnout nabídku' }),
+      );
+      expect(await within(dialog).findByText(text)).toBeVisible();
+      expect(
+        screen.queryByText('Nabídka zvířete Argo byla stažena.'),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it('bez nabídek nasměruje na výběr zvířete', async () => {
     renderApp('/moje-nabidky', withoutRetry());

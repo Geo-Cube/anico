@@ -78,6 +78,27 @@ describe('Detail nabídky (US-06)', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('UC06-FE-1 zobrazí detail bez obrázku, když zvíře nemá fotografii', async () => {
+    respond(offer({ animal: { ...offer().animal, photos: [] } }));
+    open();
+    expect(
+      await screen.findByText('Zvíře zatím nemá fotografie.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('UC06-FE-2 nezobrazí nabídku, pokud ji API odmítne pro nedostupné ověření chovatele', async () => {
+    respond({ error: 'Breeder is not verified' }, 403);
+    const { router } = open();
+    expect(
+      await screen.findByRole('heading', { name: 'Nedostatečné oprávnění' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Odeslat poptávku' }),
+    ).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/nabidky/${offerId}`);
+  });
+
   it('bez schválených dokladů ukáže, že zvíře není ověřené', async () => {
     respond(offer({ verification: { verified: false, documentTypes: [] } }));
     open();
@@ -196,7 +217,7 @@ const select = (name: string) => screen.getByRole('combobox', { name });
 const secondOfferId = '6740a1b2c3d4e5f60123abcd';
 
 describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
-  it('zobrazí karty z API se zmenšeninou, ověřením a další stránkou', async () => {
+  it('UC05-FE-1 zobrazí karty z API se zmenšeninou, ověřením a další stránkou', async () => {
     server.use(
       http.get('/api/animal/offers', ({ request }) =>
         new URL(request.url).searchParams.get('before') === offerId
@@ -246,7 +267,40 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('kritéria pošle až po Vyhledat, změna druhu zruší plemeno a Vymazat filtry vrátí výchozí seznam', async () => {
+  it('UC05-FE-9 zachová první stránku při chybě další a po opakování skryje prázdné pokračování', async () => {
+    let failNext = true;
+    server.use(
+      http.get('/api/animal/offers', ({ request }) => {
+        if (!new URL(request.url).searchParams.has('before'))
+          return page([listItem()], offerId);
+        return failNext
+          ? HttpResponse.json({ error: 'unavailable' }, { status: 503 })
+          : page([]);
+      }),
+    );
+    renderApp('/nabidky', withoutRetry());
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Načíst další' }),
+    );
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    const firstItem = screen.getByRole('heading', {
+      name: 'Rex z Modrého údolí',
+    });
+    expect(firstItem).toBeVisible();
+    failNext = false;
+    await userEvent.click(retry);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Načíst další' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Zkusit znovu' }),
+      ).not.toBeInTheDocument();
+    });
+    expect(firstItem).toBeVisible();
+  });
+
+  it('UC05-FE-2 kritéria pošle až po Vyhledat, změna druhu zruší plemeno a Vymazat filtry vrátí výchozí seznam', async () => {
     const queries: Record<string, string>[] = [];
     server.use(
       http.get('/api/animal/offers', ({ request }) => {
@@ -291,7 +345,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(select('Kraj')).toHaveValue('');
   });
 
-  it('Vymazat filtry smaže i nepotvrzený výběr, další Vyhledat ho nepoužije', async () => {
+  it('UC05-FE-3 Vymazat filtry smaže i nepotvrzený výběr, další Vyhledat ho nepoužije', async () => {
     const queries: Record<string, string>[] = [];
     server.use(
       http.get('/api/animal/offers', ({ request }) => {
@@ -317,7 +371,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     ).toBe(true);
   });
 
-  it('prázdný výsledek oznámí a filtry ponechá', async () => {
+  it('UC05-FE-4 prázdný výsledek oznámí a filtry ponechá', async () => {
     server.use(http.get('/api/animal/offers', () => page([])));
     renderApp('/nabidky?regionId=praha&sex=female', withoutRetry());
 
@@ -330,7 +384,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(select('Pohlaví')).toHaveValue('female');
   });
 
-  it('výpadek vyhledávání nabídne opakování, které načte výsledky', async () => {
+  it('UC05-FE-5 výpadek vyhledávání nabídne opakování, které načte výsledky', async () => {
     let failing = true;
     server.use(
       http.get('/api/animal/offers', () =>
@@ -349,7 +403,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     ).toBeVisible();
   });
 
-  it('odpověď s polem mimo kontrakt nevykreslí', async () => {
+  it('UC05-FE-5 odpověď s polem mimo kontrakt nevykreslí', async () => {
     server.use(
       http.get('/api/animal/offers', () =>
         page([{ ...listItem(), ownerUserId: 'majitel-123' }]),
@@ -363,7 +417,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(screen.queryByText('Rex z Modrého údolí')).not.toBeInTheDocument();
   });
 
-  it('neplatné nebo nesouvisející parametry adresy ignoruje', async () => {
+  it('UC05-FE-6 neplatné nebo nesouvisející parametry adresy ignoruje', async () => {
     const queries: Record<string, string>[] = [];
     server.use(
       http.get('/api/animal/offers', ({ request }) => {
@@ -382,7 +436,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(select('Kraj')).toHaveValue('');
   });
 
-  it('neověřenému chovateli vysvětlí ověření a vyhledávání nevolá', async () => {
+  it('UC05-FE-7 neověřenému chovateli vysvětlí ověření a vyhledávání nevolá', async () => {
     const list = vi.fn(() => page([listItem()]));
     server.use(
       http.get('/api/breeder/breeders/me', () =>
@@ -400,7 +454,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it('nepřihlášeného pošle na přihlášení a zapamatuje si filtry', async () => {
+  it('UC05-FE-7 nepřihlášeného pošle na přihlášení a zapamatuje si filtry', async () => {
     server.use(http.get('/api/auth/session', anonymous));
     const { router } = renderApp('/nabidky?regionId=praha', withoutRetry());
 
@@ -412,7 +466,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     );
   });
 
-  it('karta otevře detail a Zpět na nabídky vrátí výsledky se stejnými filtry', async () => {
+  it('UC05-FE-8 karta otevře detail a Zpět na nabídky vrátí výsledky se stejnými filtry', async () => {
     const queries: Record<string, string>[] = [];
     server.use(
       http.get('/api/animal/offers', ({ request }) => {
@@ -456,7 +510,7 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     });
   });
 
-  it('nedostupná nabídka vede zpět na výsledky se stejnými filtry', async () => {
+  it('UC05-FE-8 nedostupná nabídka vede zpět na výsledky se stejnými filtry', async () => {
     respond({ error: 'Offer not found' }, 404);
     renderApp(`/nabidky/${offerId}?regionId=praha`, withoutRetry());
 

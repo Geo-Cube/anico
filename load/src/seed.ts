@@ -7,6 +7,8 @@ import {
   AnimalListSchema,
   AnimalSchema,
   MyAccountSchema,
+  OfferListSchema,
+  OfferSchema,
   animalBreeds,
   type AnimalSpecies,
 } from '@anico/shared-schemas';
@@ -39,6 +41,7 @@ export interface PendingDocument {
 export interface SeedResult {
   admins: [Account, Account];
   breeders: VerifiedBreeder[];
+  offerSearchPaths: string[];
   /** Cíle souběžného rozhodování; zbytek žádostí zůstává ve frontě. */
   race: {
     requests: Record<'gateway' | 'direct', PendingRequest[]>;
@@ -229,6 +232,56 @@ export async function seed(
       },
     );
 
+    const offerSearchPaths: string[] = [];
+    if (
+      !config.only ||
+      ['gateway', 'direct'].some((layer) =>
+        config.only!.test(`${layer}.offers-search`),
+      )
+    ) {
+      await inPool(
+        breeders.flatMap(({ account, animalIds }) =>
+          animalIds.map((animalId) => ({ account, animalId })),
+        ),
+        SEED_CONCURRENCY,
+        async ({ account, animalId }, index) => {
+          const offer = await expectJson(
+            await gatewayFetch(info, account, 'POST', '/api/animal/offers', {
+              animalId,
+              regionId: index % 3 === 0 ? 'plzensky' : 'praha',
+            }),
+            201,
+            OfferSchema,
+            'Zveřejnění nabídky',
+          );
+          if (index % 5 === 0) {
+            await expectJson(
+              await gatewayFetch(
+                info,
+                account,
+                'POST',
+                `/api/animal/offers/${offer.id}/withdraw`,
+              ),
+              200,
+              OfferSchema,
+              'Stažení nabídky',
+            );
+          }
+        },
+      );
+      const account = breeders[0]!.account;
+      const first = `/offers?regionId=praha&limit=${config.pageSize}`;
+      offerSearchPaths.push(first);
+      const page = await expectJson(
+        await gatewayFetch(info, account, 'GET', `/api/animal${first}`),
+        200,
+        OfferListSchema,
+        'První stránka nabídek',
+      );
+      if (page.nextCursor)
+        offerSearchPaths.push(`${first}&before=${page.nextCursor}`);
+    }
+
     // 4) žádosti ve frontě admina a cíle souběhu (zůstávají PENDING)
     const queued = await inPool(
       Array.from(
@@ -248,6 +301,7 @@ export async function seed(
     return {
       admins: [admin, secondAdmin],
       breeders,
+      offerSearchPaths,
       race: {
         requests: {
           gateway: raceRequests.slice(0, config.raceRounds),

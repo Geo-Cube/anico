@@ -22,6 +22,23 @@ const schema = z.object({
   APPLE_KEY_ID: z.string().min(1).optional(),
   APPLE_KEY_FILE: z.string().min(1).optional(),
 });
+export const DEFAULT_RATE_LIMIT_PER_MINUTE = 120;
+
+/**
+ * Limit požadavků na auth za minutu a klienta. Výchozí 120; mimo produkci ho lze
+ * zvýšit (lokální E2E stack sdílí jednu IP), v produkci jen snížit.
+ */
+export function rateLimitPerMinute(env: NodeJS.ProcessEnv): number {
+  const raw = env.AUTH_RATE_LIMIT_PER_MINUTE;
+  if (raw === undefined || raw === '') return DEFAULT_RATE_LIMIT_PER_MINUTE;
+  const limit = Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 10_000)
+    throw new Error('AUTH_RATE_LIMIT_PER_MINUTE must be an integer 1–10000');
+  if (env.NODE_ENV === 'production' && limit > DEFAULT_RATE_LIMIT_PER_MINUTE)
+    throw new Error('Production auth rate limit cannot be raised');
+  return limit;
+}
+
 export function authConfiguration(env: NodeJS.ProcessEnv) {
   const parsed = schema.safeParse(env);
   if (!parsed.success)

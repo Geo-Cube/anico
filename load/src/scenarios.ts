@@ -43,6 +43,7 @@ export function buildScenarios(
       breeder.pages.map((before) => ({ account: breeder.account, before })),
     ),
   );
+  const nextOfferSearch = rotate(data.offerSearchPaths);
   let created = 0;
   const writeNames = new Set<string>();
   const endpoints: Endpoint[] = [
@@ -90,6 +91,15 @@ export function buildScenarios(
       write: false,
       expectedStatus: 200,
       next: () => ({ path: '/document-reviews', account: nextAdmin() }),
+    },
+    {
+      name: 'offers-search',
+      service: 'animal',
+      method: 'GET',
+      path: '/offers?regionId=praha&limit=…',
+      write: false,
+      expectedStatus: 200,
+      next: () => ({ path: nextOfferSearch(), account: nextBreeder() }),
     },
     {
       name: 'create-animal',

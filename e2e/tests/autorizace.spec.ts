@@ -5,19 +5,14 @@ import {
   test,
 } from './support/fixtures.ts';
 import type { Identity } from './support/fixtures.ts';
-import {
-  createAnimal,
-  createTestBreeder,
-  unique,
-  verifiedBreeder,
-} from './support/flows.ts';
+import { createAnimal, unique } from './support/flows.ts';
 
 test.describe('Autorizace', () => {
-  test('chovatel nemá přístup do administrace', async ({ signIn }) => {
-    const { page } = await createTestBreeder(
-      await signIn('owner'),
-      'Bezprávná',
-    );
+  test('chovatel nemá přístup do administrace', async ({ seedBreeder }) => {
+    const { page } = await seedBreeder({
+      familyName: 'Bezprávná',
+      verified: false,
+    });
 
     await expect(
       page
@@ -43,20 +38,11 @@ test.describe('Autorizace', () => {
   });
 
   test('chovatel nedosáhne na zvíře jiného chovatele ani podvrženou identitou', async ({
-    signIn,
+    seedBreeder,
     playwright,
   }) => {
-    const admin = await signIn('admin');
-    const owner = await verifiedBreeder(
-      await signIn('owner'),
-      admin,
-      'Majitelka',
-    );
-    const intruder = await verifiedBreeder(
-      await signIn('owner'),
-      admin,
-      'Vetřelkyně',
-    );
+    const owner = await seedBreeder({ familyName: 'Majitelka' });
+    const intruder = await seedBreeder({ familyName: 'Vetřelkyně' });
     const name = `Daisy ${unique()}`;
     const animalId = await createAnimal(owner, name);
     const path = `/api/animal/animals/${animalId}`;

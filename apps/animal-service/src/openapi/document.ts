@@ -25,7 +25,6 @@ import {
   DocumentReviewListSchema,
   DocumentReviewSchema,
   InquiryUnavailableReasonSchema,
-  ListOffersQuerySchema,
   MAX_DOCUMENTS_PER_SUBMISSION,
   MAX_PHOTOS_PER_ANIMAL,
   MyOfferListSchema,
@@ -319,7 +318,7 @@ const breederRead = {
 const readAccess =
   'Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje.';
 const photoReadAccess =
-  'Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`) bez ověření a vlastnictví, ale jen u zvířete s aspoň jedním dokladem (jinak 404, ADR-0008).';
+  'Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`) bez ověření a vlastnictví, ale jen u zvířete s aspoň jedním dokladem (jinak 404, ADR-0009).';
 const conflict = (description: string) =>
   errorResponse(description, ref('AnimalDocumentConflict'));
 const offerConflict = (description: string) =>
