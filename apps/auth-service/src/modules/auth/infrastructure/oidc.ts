@@ -2,6 +2,7 @@ import * as oidc from 'openid-client';
 import { importPKCS8, SignJWT } from 'jose';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { IdentityEmailSchema } from '@anico/shared-schemas';
 import type {
   ExternalIdentity,
   Provider,
@@ -23,7 +24,7 @@ const issuers: Record<Provider, string> = {
 const claimsSchema = z.object({
   iss: z.string(),
   sub: z.string().min(1).max(512),
-  email: z.email().optional(),
+  email: IdentityEmailSchema.optional(),
   given_name: z.string().max(200).optional(),
   family_name: z.string().max(200).optional(),
 });

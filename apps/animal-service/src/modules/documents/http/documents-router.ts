@@ -1,4 +1,3 @@
-import { pipeline } from 'node:stream/promises';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import {
@@ -22,12 +21,13 @@ import {
   type DocumentVersion,
 } from '../domain/animal-documents.js';
 import type { AnimalDocumentsRepository } from '../domain/ports.js';
-import type { BreederVerification } from '../../animal/domain/entity.js';
+import type { BreederVerification } from '../../animal/domain/ports.js';
 import type { FileStorage } from '../../../files/file-storage.js';
 import {
   UploadError,
   contract,
   multipart,
+  sendStoredFile,
   storedFileHeaders,
 } from '../../../http/files.js';
 import { jsonBody } from '../../../http/json-body.js';
@@ -174,12 +174,7 @@ export function DocumentsRouter(dependencies: {
       const documentId = documentIdOf(req);
       const opened = await documents.openFile(req.auth, animalId, documentId);
       res.set(storedFileHeaders(opened.file, opened.size, 'attachment'));
-      try {
-        await pipeline(opened.stream, res);
-      } catch {
-        // hlavičky už odešly: status nelze změnit, jen ukončit spojení
-        res.destroy();
-      }
+      await sendStoredFile(req, res, opened.stream, opened.size);
     }),
   );
 

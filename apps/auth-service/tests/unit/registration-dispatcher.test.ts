@@ -164,17 +164,21 @@ describe('registration dispatcher', () => {
     },
   );
 
-  it.each(['contract', 'eventId', 'userId', 'size'])(
+  it.each(['contract', 'eventId', 'userId', 'legacy email', 'size'])(
     'quarantines an event with invalid %s without publishing',
     async (kind) => {
       const { dispatcher, outbox, publisher, claim } = setup();
-      const event = claim.event as { data: { email: string | null } };
+      const event = claim.event as {
+        occurredAt: string;
+        data: { email: string | null };
+      };
       if (kind === 'contract') claim.event = { ...event, type: 'other' };
       if (kind === 'eventId') claim.eventId = randomUUID();
       if (kind === 'userId') claim.userId = randomUUID();
-      // Schéma délku e-mailu neomezuje; zachytí ho až limit velikosti zprávy.
+      if (kind === 'legacy email') event.data.email = `${'x'.repeat(255)}@a.cz`;
       if (kind === 'size') {
-        event.data.email = `${'x'.repeat(16384)}@a.cz`;
+        // ISO schéma dovoluje libovolnou přesnost zlomku sekundy; limit zprávy platí i pro platný JSON.
+        event.occurredAt = `2026-11-06T12:00:00.${'1'.repeat(16384)}Z`;
         expect(UserRegisteredEventSchema.safeParse(event).success).toBe(true);
       }
       outbox.claim.mockResolvedValueOnce(claim);

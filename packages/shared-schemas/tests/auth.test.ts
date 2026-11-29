@@ -63,6 +63,14 @@ describe('IdentitySchema', () => {
     roles: ['breeder'],
   };
 
+  it('přijme maximálně 254 znaků e-mailové adresy', () => {
+    const email = `${'x'.repeat(241)}@example.test`;
+    expect(IdentitySchema.parse({ ...identity, email }).email).toBe(email);
+    expect(
+      IdentitySchema.safeParse({ ...identity, email: `x${email}` }).success,
+    ).toBe(false);
+  });
+
   it.each(['is_verified', 'isVerified', 'breeder_id', 'reviewed_by'])(
     'odmítne pole %s navíc',
     (field) => {

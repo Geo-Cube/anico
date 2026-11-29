@@ -808,6 +808,11 @@ describe('doklady zvířete – chovatel', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
+        'Doklad už byl mezitím doplněn. Zobrazuji aktuální stav.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
         'Tato verze už byla nahrazena novější verzí. Doplnit lze jen aktuální zamítnutou verzi.',
       ),
     ).toBeInTheDocument();
