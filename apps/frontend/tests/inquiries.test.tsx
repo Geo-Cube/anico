@@ -183,27 +183,32 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
     expect(calls).toBe(1);
   });
 
-  it('409 neaktivní nabídky (A4) ukáže stav místo formuláře, bez potvrzení', async () => {
-    answerWith(
-      error(409, {
-        error: 'Offer is no longer active',
-        current: { id: offerId, status: 'WITHDRAWN' },
-      }),
-    );
-    const { router } = renderApp(formPath);
+  it.each([true, false])(
+    'UC07-FE-1 při 409 neaktivní nabídky zablokuje formulář, current: %s',
+    async (withCurrent) => {
+      answerWith(
+        error(409, {
+          error: 'Offer is no longer active',
+          ...(withCurrent && { current: { id: offerId, status: 'WITHDRAWN' } }),
+        }),
+      );
+      const { router } = renderApp(formPath);
 
-    await writeAndSubmit('Zajímá mě krytí.');
+      await writeAndSubmit('Zajímá mě krytí.');
 
-    expect(
-      await screen.findByRole('heading', { name: 'Nabídka již není aktivní' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'Zpět na nabídky' }),
-    ).toHaveAttribute('href', '/nabidky');
-    expect(screen.queryByText(/WITHDRAWN/)).not.toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(formPath);
-  });
+      expect(
+        await screen.findByRole('heading', {
+          name: 'Nabídka již není aktivní',
+        }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: 'Zpět na nabídky' }),
+      ).toHaveAttribute('href', '/nabidky');
+      expect(screen.queryByText(/WITHDRAWN/)).not.toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(formPath);
+    },
+  );
 
   it('409 duplicitní poptávky (A3) nabídne návrat na detail i seznam', async () => {
     answerWith(error(409, { error: 'Inquiry is already pending' }));
@@ -224,7 +229,7 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
     ).toHaveAttribute('href', `/nabidky/${offerId}?region=plzensky`);
     expect(
       screen.getByRole('link', { name: 'Zpět na nabídky' }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute('href', '/nabidky?region=plzensky');
   });
 
   it('jiný konflikt 409 ukáže chybu ve formuláři', async () => {
@@ -353,32 +358,40 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
     },
   );
 
-  it('503 ukáže chybu ve formuláři a nové kliknutí pošle požadavek znovu', async () => {
-    let failures = 1;
-    const requests = answerWith(() =>
-      failures-- > 0
-        ? HttpResponse.json(
-            { error: 'Breeder verification unavailable' },
-            { status: 503 },
-          )
-        : HttpResponse.json(inquiry, { status: 201 }),
-    );
-    renderApp(formPath);
+  it.each([500, 503])(
+    'UC07-FE-2 chyba %s ponechá zprávu a umožní nové odeslání',
+    async (status) => {
+      let failures = 1;
+      const requests = answerWith(() =>
+        failures-- > 0
+          ? HttpResponse.json(
+              {
+                error:
+                  status === 503
+                    ? 'Breeder verification unavailable'
+                    : 'Internal server error',
+              },
+              { status },
+            )
+          : HttpResponse.json(inquiry, { status: 201 }),
+      );
+      renderApp(formPath);
 
-    await writeAndSubmit('Zajímá mě krytí.');
+      await writeAndSubmit('Zajímá mě krytí.');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Služba je dočasně nedostupná, zkuste to znovu.',
-    );
-    expect(await messageField()).toHaveValue('Zajímá mě krytí.');
-    // Žádné automatické opakování.
-    await settle();
-    expect(requests).toHaveLength(1);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Služba je dočasně nedostupná, zkuste to znovu.',
+      );
+      expect(await messageField()).toHaveValue('Zajímá mě krytí.');
+      // Žádné automatické opakování.
+      await settle();
+      expect(requests).toHaveLength(1);
 
-    await userEvent.click(submitButton());
-    expect(await screen.findByText('Poptávka byla odeslána.')).toBeVisible();
-    expect(requests).toHaveLength(2);
-  });
+      await userEvent.click(submitButton());
+      expect(await screen.findByText('Poptávka byla odeslána.')).toBeVisible();
+      expect(requests).toHaveLength(2);
+    },
+  );
 
   it('chybu ve formuláři lze zavřít', async () => {
     answerWith(() => HttpResponse.error());

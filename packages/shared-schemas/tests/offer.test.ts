@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import regionCatalog from '../catalogs/regions.json' with { type: 'json' };
 import {
+  CreateInquirySchema,
   CreateOfferSchema,
+  InquirySchema,
   InquiryUnavailableReasonSchema,
   ListOffersQuerySchema,
   MAX_OFFER_MESSAGE_LENGTH,
@@ -10,6 +12,7 @@ import {
   OfferListSchema,
   OfferSchema,
   OfferStatusSchema,
+  SubmitInquiryResponseSchema,
   RegionIdSchema,
   animalBreeds,
   regions,
@@ -522,7 +525,7 @@ describe('UC05-VAL ListOffersQuerySchema', () => {
   const parses = (value: unknown) =>
     ListOffersQuerySchema.safeParse(value).success;
 
-  it('defaults to 20 items and coerces the limit from the query string', () => {
+  it('UC05-VAL-3 defaults to 20 items and coerces the limit from the query string', () => {
     expect(ListOffersQuerySchema.parse({})).toEqual({ limit: 20 });
     expect(ListOffersQuerySchema.parse({ limit: '1' }).limit).toBe(1);
     expect(ListOffersQuerySchema.parse({ limit: '100' }).limit).toBe(100);
@@ -532,7 +535,7 @@ describe('UC05-VAL ListOffersQuerySchema', () => {
     expect(parses({ limit })).toBe(false);
   });
 
-  it('accepts every filter together and a cursor of 24 hex characters', () => {
+  it('UC05-VAL-3 accepts every filter together and a cursor of 24 hex characters', () => {
     expect(
       ListOffersQuerySchema.parse({
         species: 'dog',
@@ -640,6 +643,66 @@ describe('UC05-SEC-2 OfferListSchema', () => {
         ],
         nextCursor: null,
       }),
+    ).toBe(false);
+  });
+});
+
+describe('UC07-SCH kontrakt poptávky', () => {
+  it('UC07-SCH-1 ořízne zprávu před kontrolou hranice délky', () => {
+    const message = 'x'.repeat(1000);
+    expect(CreateInquirySchema.parse({ message: ` ${message} ` })).toEqual({
+      message,
+    });
+    expect(CreateInquirySchema.parse({ message: ' x ' })).toEqual({
+      message: 'x',
+    });
+  });
+
+  it.each([
+    {},
+    { message: null },
+    { message: 42 },
+    { message: '  ' },
+    { message: 'x'.repeat(1001) },
+    { message: 'Platná zpráva', senderBreederId: 'someone-else' },
+  ])('UC07-SCH-2 odmítne neplatný vstup %#', (input) => {
+    expect(CreateInquirySchema.safeParse(input).success).toBe(false);
+  });
+
+  const inquiry = {
+    id: 'c'.repeat(24),
+    offerId: offer.id,
+    message: 'Mám zájem',
+    submittedAt: '2026-11-19T10:00:00.000Z',
+  };
+  const response = { ...inquiry, animalName: 'Luna', regionId: 'praha' };
+
+  it.each(['PENDING', 'EXPIRED'])('UC07-SCH-3 přijme stav %s', (status) => {
+    const internal = { ...inquiry, status, senderBreederId: 'sender' };
+    expect(InquirySchema.parse(internal)).toEqual(internal);
+    expect(SubmitInquiryResponseSchema.parse({ ...response, status })).toEqual({
+      ...response,
+      status,
+    });
+  });
+
+  it('UC07-SCH-4 odmítne neznámý stav, kraj, vadné ID a identitu v odpovědi', () => {
+    const valid = { ...response, status: 'PENDING' };
+    for (const overrides of [
+      { status: 'ACCEPTED' },
+      { regionId: 'mimo-katalog' },
+      { id: 'invalid' },
+      { offerId: 'g'.repeat(24) },
+      { senderBreederId: 'sender' },
+      { submittedAt: '2026-11-19' },
+    ]) {
+      expect(
+        SubmitInquiryResponseSchema.safeParse({ ...valid, ...overrides })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      InquirySchema.safeParse({ ...inquiry, status: 'PENDING' }).success,
     ).toBe(false);
   });
 });
