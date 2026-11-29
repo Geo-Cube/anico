@@ -1,8 +1,5 @@
-import {
-  SubmitInquiryResponseSchema,
-  type InquiryStatus,
-  type SubmitInquiryResponse,
-} from '@anico/shared-schemas';
+import type { InquiryStatus } from '@anico/shared-schemas';
+import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, Clock, FileQuestion, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
@@ -16,16 +13,18 @@ import { Card } from '@/shared/ui/card';
 import { chipClassName, chipTone, type ChipTone } from '@/shared/ui/chip';
 import { PageHeader } from '@/shared/ui/page-header';
 import { StatePanel } from '@/shared/ui/state-panel';
-import { INQUIRY_STATUS_LABEL } from './api';
+import { INQUIRY_STATUS_LABEL, sentInquiryQuery } from './api';
 
-/** Odpověď `201` předaná z formuláře přes `navigate(to, { state })`. */
-export type InquirySentState = { inquiry: SubmitInquiryResponse };
+/** History state z formuláře: jen ID poptávky, obsah je v cache relace (`sentInquiryQuery`). */
+export type InquirySentState = { inquiryId: string };
 
-/** Potvrzení jen z platného state pro nabídku z URL (ne po reloadu či přímém odkazu). */
-function inquiryOf(state: unknown, offerId: string) {
-  if (!state || typeof state !== 'object' || !('inquiry' in state)) return null;
-  const parsed = SubmitInquiryResponseSchema.safeParse(state.inquiry);
-  return parsed.success && parsed.data.offerId === offerId ? parsed.data : null;
+function inquiryIdOf(state: unknown) {
+  return state &&
+    typeof state === 'object' &&
+    'inquiryId' in state &&
+    typeof state.inquiryId === 'string'
+    ? state.inquiryId
+    : null;
 }
 
 const STATUS_CHIP: Record<
@@ -53,8 +52,15 @@ export function InquirySentPage() {
   const { offerId = '' } = useParams();
   const location = useLocation();
   const [confirmationOpen, setConfirmationOpen] = useState(true);
-  const inquiry = inquiryOf(location.state, offerId);
+  const inquiryId = inquiryIdOf(location.state);
+  // Po reloadu, přímém odkazu nebo změně relace v cache nic není → potvrzení se neukáže.
+  const sent = useQuery({
+    ...sentInquiryQuery(inquiryId ?? ''),
+    enabled: inquiryId !== null,
+  });
+  const inquiry = sent.data?.offerId === offerId ? sent.data : null;
 
+  if (inquiryId !== null && sent.isPending) return null;
   if (!inquiry)
     return (
       <StatePanel
@@ -76,7 +82,7 @@ export function InquirySentPage() {
 
   return (
     <section className="mx-auto max-w-3xl space-y-8">
-      {/* Zavření jen skryje zprávu; data obrazovky ze state zůstanou. */}
+      {/* Zavření jen skryje zprávu; údaje poptávky na obrazovce zůstanou. */}
       {confirmationOpen && (
         <Alert onDismiss={() => setConfirmationOpen(false)}>
           <p className="flex items-start gap-2">

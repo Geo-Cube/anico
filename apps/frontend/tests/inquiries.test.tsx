@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createQueryClient } from '@/app/query-client';
+import { sentInquiryQuery } from '@/features/inquiries/api';
 import { dogBreed, offerFixture, offerId } from './fixtures';
 import { heldResponse, settle } from './helpers';
 import { renderApp, withoutRetry } from './render-app';
@@ -569,17 +570,58 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it('state jiné nabídky nebo neplatný state nezobrazí', async () => {
-    renderApp({
-      pathname: sentPath,
-      state: { inquiry: { ...inquiry, offerId: '64f000000000000000000099' } },
-    });
+  it.each([
+    ['ID poptávky bez obsahu v cache (reload)', null],
+    ['potvrzení jiné nabídky', '64f000000000000000000099'],
+  ])('%s potvrzení nezobrazí', async (_, cachedOfferId) => {
+    const client = createQueryClient();
+    if (cachedOfferId) {
+      const cached: SubmitInquiryResponse = {
+        ...inquiry,
+        offerId: cachedOfferId,
+      };
+      client.setQueryData(sentInquiryQuery(inquiry.id).queryKey, cached);
+    }
+    renderApp({ pathname: sentPath, state: { inquiryId: inquiry.id } }, client);
 
     expect(
       await screen.findByRole('heading', {
         name: 'Potvrzení už není k dispozici',
       }),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Ozvěte se/)).not.toBeInTheDocument();
+  });
+
+  it('po přepnutí na jiný účet tlačítko Zpět neukáže text poptávky předchozího účtu', async () => {
+    answerWith(() => HttpResponse.json(inquiry, { status: 201 }));
+    const client = createQueryClient();
+    const { router } = renderApp(formPath, client);
+
+    await writeAndSubmit('Zajímá mě krytí.');
+    expect(await screen.findByText(/Ozvěte se/)).toBeVisible();
+    // Historie prohlížeče nese jen ID, ne obsah poptávky.
+    expect(JSON.stringify(router.state.location.state)).not.toMatch(
+      /Zajímá|Ozvěte/,
+    );
+
+    await router.navigate('/');
+    const base = sessionFor();
+    const other = {
+      ...base,
+      identity: { ...base.identity, userId: crypto.randomUUID() },
+    };
+    server.use(http.get('/api/auth/session', () => HttpResponse.json(other)));
+    client.setQueryData(['session'], other);
+    await router.navigate(-1);
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Potvrzení už není k dispozici',
+      }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(sentPath);
+    expect(screen.queryByText(/Ozvěte se/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Luna')).not.toBeInTheDocument();
   });
 
   it('zavření potvrzení skryje zprávu, zbytek obrazovky zůstane', async () => {

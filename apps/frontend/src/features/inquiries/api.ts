@@ -3,7 +3,9 @@ import {
   SubmitInquiryResponseSchema,
   type CreateInquiryInput,
   type InquiryStatus,
+  type SubmitInquiryResponse,
 } from '@anico/shared-schemas';
+import { queryOptions } from '@tanstack/react-query';
 import { ANIMAL_API_BASE, isUnverifiedBreeder } from '@/features/animals/api';
 import { offerPath } from '@/features/offers/api';
 import { apiRequest, isApiError } from '@/shared/lib/http';
@@ -17,6 +19,20 @@ export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
   PENDING: 'Čeká na vyřízení',
   EXPIRED: 'Vypršela',
 };
+
+/**
+ * Potvrzení odeslané poptávky (WF 02). Odpověď serveru drží jen query cache, kterou
+ * `discardUserData` při změně relace (jiný účet, odhlášení, 401) smaže; historie
+ * prohlížeče nese jen ID poptávky, nikdy text zprávy.
+ */
+export const sentInquiryQuery = (inquiryId: string) =>
+  queryOptions({
+    queryKey: ['inquiries', 'sent', inquiryId] as const,
+    // Nic se nenačítá: bez odpovědi uložené při odeslání potvrzení není.
+    queryFn: (): SubmitInquiryResponse | null => null,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
 
 /** Odeslání poptávky (UC-07); identitu odesílatele bere server ze session. */
 export const submitInquiry = (

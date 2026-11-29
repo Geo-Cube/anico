@@ -32,6 +32,7 @@ import {
   inquiryOutcome,
   inquiryProblem,
   inquirySentPath,
+  sentInquiryQuery,
   submitInquiry,
   type InquiryBlockedState,
 } from './api';
@@ -200,10 +201,12 @@ function InquiryForm({
     onSuccess: ({ inquiry, guard }) => {
       // Mezitím přihlášený jiný účet nesmí vidět potvrzení předchozího uživatele.
       if (!guard.isCurrent()) return;
+      // Text poptávky jen do cache mazané při změně relace, do historie jen ID.
+      client.setQueryData(sentInquiryQuery(inquiry.id).queryKey, inquiry);
       // `replace`: Zpět v prohlížeči nevrátí vyplněný formulář.
       void navigate(inquirySentPath(offer.id), {
         replace: true,
-        state: { inquiry } satisfies InquirySentState,
+        state: { inquiryId: inquiry.id } satisfies InquirySentState,
       });
     },
     onError: (error) => {
