@@ -31,6 +31,9 @@ export function AppLayout() {
             <NavLink to="/nabidky" className={navClass}>
               Nabídky
             </NavLink>
+            <NavLink to="/moje-nabidky" className={navClass}>
+              Moje nabídky
+            </NavLink>
             {canAdminister(session) && (
               <NavLink to="/administrace/chovatele" className={navClass}>
                 Administrace

@@ -1,12 +1,11 @@
 # Co máme a co zbývá
 
-**Stav k 29. 11. 2026.** Poslední úspěšné nasazení na dev je `e206a55` (merge PR #62, UC-07 frontend), job
-`deploy-dev` 29. 11. prošel. Zdraví aplikací po tomto nasazení tu ověřené není; naposledy potvrzené `healthy`
-je release `eab2989` (PR #61). Všechny PR do #63 jsou v `dev`; otevřený PR ani issue není. Kód UC-01–UC-03,
-backend nabídek (US-04, US-05, US-06, UC-07) a frontend detailu nabídky jsou nasazené. **Kolo testování
-v prohlížeči proti devu nemá zapsaný žádný výsledek** (protokol 0/88). Připravený kód nebo uložené credentials
-nejsou totéž jako ověřené nasazení. PR #63 (napojení vyhledávání US-05) je v `dev`, ale CI po merge (`1073e4e`)
-selhalo v E2E, takže na dev nasazený není (§ 5).
+**Stav k 29. 11. 2026.** Poslední úspěšné nasazení na dev je `2af9bd5` (merge PR #64), job `deploy-dev` 29. 11.
+prošel. Zdraví aplikací po tomto nasazení tu ověřené není; naposledy potvrzené `healthy` je release `eab2989`
+(PR #61). Všechny PR do #64 jsou v `dev`. Kód UC-01–UC-03, backend nabídek (US-04, US-05, US-06, UC-07),
+frontend detailu a vyhledávání nabídek jsou nasazené; frontend US-04 zatím není v `dev`. **Kolo testování
+v prohlížeči proti devu nemá zapsaný žádný výsledek** (protokol 0/97). Připravený kód nebo uložené credentials
+nejsou totéž jako ověřené nasazení.
 
 ## 1. Funguje a je ověřené
 
@@ -41,7 +40,8 @@ Scénáře a protokol: [testování na devu](qa/dev-testovani.md) – pokrývá 
 | US-05 Vyhledávání (backend)  | `GET /offers` (PR #59): aktivní nabídky ověřeným chovatelům, filtry `species`, `breedId` (jen s odpovídajícím `species`), `regionId`, `sex`, řazení od nejnovější nabídky, stránkování `limit` + `before`/`nextCursor`, kontrakt `OfferListSchema` ([návrh](design/uc-05-vyhledavani-nabidek.md), [testovací plán](qa/uc-05-test-plan.md)) |
 | US-06 Detail nabídky         | `GET /offers/:offerId` a soubor fotografie nabídky (PR #57, [návrh](design/uc-06-detail-nabidky.md)); frontend `/nabidky/:offerId` napojený na API a úklid duplicit frontendu (PR #58, [plán](design/frontend-dry-a-uc-06.md)); tlačítko **Odeslat poptávku** podle `canSendInquiry` (PR #62)                                              |
 | UC-07 Odeslání poptávky      | Backend `POST /offers/:offerId/inquiries`, vnořené `animals.offers[].inquiries[]`, stav `PENDING` (PR #56, [příručka pro frontend](../apps/animal-service/docs/UC-07-FRONTEND.md)); frontend formulář a potvrzení (PR #62), E2E v `nabidky.spec.ts`                                                                                        |
-| US-05 frontend               | `/nabidky` volá `GET /api/animal/offers` (PR #61 prototyp, PR #63 napojení): filtry v URL, **Vyhledat**/**Vymazat filtry**, **Načíst další**, prázdný a chybový stav; **Zpět na nabídky** z detailu, formuláře i potvrzení poptávky zachová filtry. V `dev`, na devu zatím nenasazeno (§ 5)                                                |
+| US-05 frontend               | `/nabidky` volá `GET /api/animal/offers` (PR #61 prototyp, PR #63 napojení): filtry v URL, **Vyhledat**/**Vymazat filtry**, **Načíst další**, prázdný a chybový stav; **Zpět na nabídky** z detailu, formuláře i potvrzení poptávky zachová filtry. Nasazeno s `2af9bd5`                                                                   |
+| US-04 frontend               | `/zvirata/:animalId/nabidka` (**Zveřejnit nabídku** z detailu zvířete; kraj, začátek **Ihned** nebo zadaný, nepovinný konec a zpráva), `/moje-nabidky` (seznam ze `GET /offers/mine` se stavem, **Stáhnout nabídku** s potvrzením), odkaz v navigaci a na přehledu; 409 odkáže na stávající nabídku. Zatím není v `dev`                    |
 | Testovací účty               | Admin/owner založí účet bez Google/Microsoft a přepne se do něj (`/testovaci-ucty`, PR #43); jen na devu, pojistka v kódu i IaC. `npm run qa:fixtures` generuje soubory k nahrání                                                                                                                                                          |
 | API dokumentace              | OpenAPI + Swagger UI mimo produkci pro breeder, auth a animal (PR #42)                                                                                                                                                                                                                                                                     |
 | Auth za proxy                | Allowlist důvěryhodných proxy pro IP limit (PR #51) je v releasu auth i v konfiguraci devu ([hranice důvěry](AUTENTIZACE.md#ip-limit-a-důvěra-proxy)); gateway nepředává session cookie backendům (PR #49)                                                                                                                                 |
@@ -62,13 +62,13 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 1. **US-05 výkon vyhledávání** – `GET /offers` nemá specializovaný index; podle rozhodnutí z 29. 11. se pro MVP neřeší
    ([návrh §4](design/uc-05-vyhledavani-nabidek.md#4-datový-přístup)).
 2. **Zátěžové a kontraktní testy nabídek** – `load/` ani `npm run test:contract` `GET /offers` zatím nekryjí.
-3. **US-04 frontend** – vytvoření nabídky, Moje nabídky a stažení nabídky ve frontendu nejsou
-   (`GET /offers/mine` ani `withdraw` frontend nevolá). Úprava, reaktivace a smazání nabídky nejsou ani v backendu.
+3. **US-04 rozšíření** – úprava, reaktivace a smazání nabídky nejsou ani v backendu; Moje nabídky nestránkují
+   (`nextCursor` je vždy `null`).
 4. **Důvod vypršení poptávky** – stav „Vypršela“ se odvozuje ze stavu nabídky (`inquiryStatus`), důvod
    („Nabídka byla stažena“, „Platnost nabídky skončila“) se zatím nevrací; doplní se se čtením poptávek (US-08).
-5. **Testy nabídek mimo jednotkové/integrační** – E2E `nabidky.spec.ts` kryje vyhledání, detail, návrat s filtry
-   a odeslání poptávky napříč rolemi; sada je těsně pod limitem auth (111/120 za minutu, `e2e/README.md`); vytvoření a stažení nabídky ve frontendu (US-04) ani kontrakty
-   frontend/API nabídek pokryté nejsou.
+5. **Kontrakty nabídek frontend/API** – E2E `nabidky.spec.ts` kryje zveřejnění a stažení nabídky v UI (US-04),
+   vyhledání, detail, návrat s filtry a odeslání poptávky napříč rolemi; sada je těsně pod limitem auth
+   (108/120 za minutu, `e2e/README.md`). Kontrakty frontend/API nabídek pokryté nejsou.
 6. **UC-03 rozšíření** ([návrh §5](design/uc-03-doklady.md#5-co-chybí-možná-budoucí-rozšíření)): filtr podle stavu
    dokladů a další. Neblokují DoD UC-03. Úklid osiřelých souborů v GridFS se podle rozhodnutí 9. 11. 2026
    zatím nedělá: soubory zůstávají, nic se automaticky nemaže a historie dokladů zůstává celá.
@@ -94,14 +94,10 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 
 ## 5. Probíhá – ověření
 
-1. **Kolo testování UC-01–UC-03, US-05 a US-06 na devu** podle [dev-testovani.md](qa/dev-testovani.md) – v protokolu
-   zatím není zapsaný žádný výsledek (88 scénářů, sloupec Výsledek všude „—“).
+1. **Kolo testování UC-01–UC-03, US-04–US-06 na devu** podle [dev-testovani.md](qa/dev-testovani.md) – v protokolu
+   zatím není zapsaný žádný výsledek (97 scénářů, sloupec Výsledek všude „—“). US-04 (§7) až po nasazení jeho frontendu.
 2. **První skutečné schválení chovatele** a jeho propsání do animal API (projekce přes NATS) – součást kola.
-3. **Doplnit scénáře nabídek** US-04 a UC-07 do protokolu testování na devu (US-06 je v §5, US-05 v §6 protokolu).
-4. **Nasazení PR #63:** push CI na `1073e4e` selhalo v jobu `e2e`, `deploy-dev` se nespustil. Šest specifikací
-   dostalo z animal API 404, i na existující routě `/api/animal/document-reviews`. CI PR #63 na shodném stromu
-   (`9d70ba0`) prošlo a `nabidky.spec.ts` prochází lokálně, chyba je tedy nejspíš v prostředí běhu, ne v kódu.
-   Job spustit znovu; při opakování prošetřit `stack-logs`.
+3. **Doplnit scénáře UC-07** do protokolu testování na devu (US-06 je v §5, US-05 v §6, US-04 v §7 protokolu).
 
 ## 6. Zatím neřešíme (rozhodnutí 9. 11. 2026)
 

@@ -48,6 +48,10 @@ export const server = setupServer(
   http.get('/api/breeder/breeders/me', () =>
     HttpResponse.json(unsubmittedAccount),
   ),
+  // Detail zvířete se ptá na vlastní nabídky (US-04); výchozí je žádná.
+  http.get('/api/animal/offers/mine', () =>
+    HttpResponse.json({ items: [], nextCursor: null }),
+  ),
 );
 
 export const approvedAccount: MyAccount = {

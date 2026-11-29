@@ -1,0 +1,686 @@
+import type { MyOffer, Offer } from '@anico/shared-schemas';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from '@/app/query-client';
+import { animalFixture, animalId, dogBreed, offerId } from './fixtures';
+import { heldResponse, settle } from './helpers';
+import { renderApp, withoutRetry } from './render-app';
+import {
+  server,
+  switchAccount,
+  unsubmittedAccount,
+  useApprovedBreeder,
+} from './server';
+
+const withdrawnId = '6740a1b2c3d4e5f60123abcd';
+
+function myOffer(overrides: Partial<MyOffer> = {}): MyOffer {
+  return {
+    id: offerId,
+    animalId,
+    regionId: 'jihomoravsky',
+    validFrom: '2026-11-18T15:30:00.000Z',
+    validTo: null,
+    message: null,
+    status: 'ACTIVE',
+    canWithdraw: true,
+    createdAt: '2026-11-18T15:30:00.000Z',
+    withdrawnAt: null,
+    animal: {
+      id: animalId,
+      name: 'Argo',
+      species: 'dog',
+      breedId: dogBreed.id,
+    },
+    ...overrides,
+  };
+}
+
+const created = (overrides: Partial<Offer> = {}): Offer => {
+  const { animal: _animal, ...offer } = myOffer(overrides);
+  return offer;
+};
+
+const mine = (items: MyOffer[]) =>
+  server.use(
+    http.get('/api/animal/offers/mine', () =>
+      HttpResponse.json({ items, nextCursor: null }),
+    ),
+  );
+
+const formPath = `/zvirata/${animalId}/nabidka`;
+
+beforeEach(() => {
+  useApprovedBreeder();
+  server.use(
+    http.get(`/api/animal/animals/${animalId}`, () =>
+      HttpResponse.json(animalFixture()),
+    ),
+    http.get(`/api/animal/animals/${animalId}/documents`, () =>
+      HttpResponse.json({
+        animalId,
+        documentsState: 'NOT_SUBMITTED',
+        documents: [],
+      }),
+    ),
+  );
+});
+
+describe('Zveřejnění nabídky (US-04)', () => {
+  it('z detailu zvířete odešle jen podmínky nabídky a ukáže ji v Mých nabídkách', async () => {
+    const requests: { csrf: string | null; body: unknown }[] = [];
+    let items: MyOffer[] = [];
+    server.use(
+      http.get('/api/animal/offers/mine', () =>
+        HttpResponse.json({ items, nextCursor: null }),
+      ),
+      http.post('/api/animal/offers', async ({ request }) => {
+        requests.push({
+          csrf: request.headers.get('X-CSRF-Token'),
+          body: await request.json(),
+        });
+        items = [myOffer({ message: 'Krytí v Brně.' })];
+        return HttpResponse.json(created({ message: 'Krytí v Brně.' }), {
+          status: 201,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const { router } = renderApp(`/zvirata/${animalId}`, withoutRetry());
+
+    await user.click(
+      await screen.findByRole('link', { name: 'Zveřejnit nabídku' }),
+    );
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'jihomoravsky',
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Zpráva' }),
+      '  Krytí v Brně.  ',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla zveřejněna.'),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/moje-nabidky');
+    // Historie nese jen ID nabídky, nikdy jméno zvířete ani termín.
+    expect(router.state.location.state).toEqual({ createdOfferId: offerId });
+    expect(requests).toEqual([
+      {
+        csrf: 'csrf-token',
+        body: {
+          animalId,
+          regionId: 'jihomoravsky',
+          validTo: null,
+          message: 'Krytí v Brně.',
+        },
+      },
+    ]);
+    const list = await screen.findByRole('list', { name: 'Moje nabídky' });
+    expect(within(list).getByRole('link', { name: 'Argo' })).toHaveAttribute(
+      'href',
+      `/nabidky/${offerId}`,
+    );
+    expect(within(list).getByText('Aktivní')).toBeVisible();
+  });
+
+  it('naplánovaná nabídka pošle začátek i konec jako okamžik', async () => {
+    const body = vi.fn();
+    server.use(
+      http.post('/api/animal/offers', async ({ request }) => {
+        body(await request.json());
+        return HttpResponse.json(
+          created({
+            status: 'SCHEDULED',
+            validFrom: '2099-01-01T08:00:00.000Z',
+          }),
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(
+      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+    );
+    await user.type(
+      screen.getByLabelText(/Datum a čas začátku/),
+      '2099-01-01T09:00',
+    );
+    await user.type(
+      screen.getByLabelText('Konec platnosti'),
+      '2099-02-01T09:00',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(
+      await screen.findByText(/Nabídka zvířete Argo je naplánovaná od/),
+    ).toBeVisible();
+    expect(body).toHaveBeenCalledWith({
+      animalId,
+      regionId: 'plzensky',
+      validFrom: new Date('2099-01-01T09:00').toISOString(),
+      validTo: new Date('2099-02-01T09:00').toISOString(),
+      message: null,
+    });
+  });
+
+  it('neúplný formulář ani konec v minulosti neodešle', async () => {
+    const post = vi.fn(() => HttpResponse.json({}, { status: 201 }));
+    server.use(http.post('/api/animal/offers', post));
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+
+    await user.type(
+      await screen.findByLabelText('Konec platnosti'),
+      '2020-01-01T09:00',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(screen.getByText('Vyberte kraj.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Konec platnosti musí být po začátku platnosti i po současném čase.',
+      ),
+    ).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('chybu pole ze serveru (400) ukáže u pole', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          {
+            error: 'Validation failed',
+            issues: [{ code: 'custom', path: ['validFrom'], message: 'past' }],
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(
+      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+    );
+    await user.type(
+      screen.getByLabelText(/Datum a čas začátku/),
+      '2099-01-01T09:00',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(
+      await screen.findByText('Začátek platnosti nesmí být v minulosti.'),
+    ).toBeVisible();
+    expect(screen.getByLabelText(/Datum a čas začátku/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+  });
+
+  it('souběžně vzniklá nabídka (409) odkáže na tu stávající', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          {
+            error: 'Animal already has an active offer',
+            current: { id: offerId, status: 'SCHEDULED' },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Zvíře už má zveřejněnou nabídku',
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(/Stav nabídky: Naplánovaná\./)).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Zobrazit nabídku' }),
+    ).toHaveAttribute('href', `/nabidky/${offerId}`);
+  });
+
+  it('zvíře s aktivní nabídkou nabídne její detail místo nové', async () => {
+    mine([myOffer()]);
+    renderApp(`/zvirata/${animalId}`, withoutRetry());
+
+    expect(
+      await screen.findByRole('link', { name: 'Zobrazit nabídku' }),
+    ).toHaveAttribute('href', `/nabidky/${offerId}`);
+    expect(
+      screen.queryByRole('link', { name: 'Zveřejnit nabídku' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('přímo otevřený formulář u zvířete s naplánovanou nabídkou místo formuláře odkáže na ni', async () => {
+    mine([myOffer({ status: 'SCHEDULED' })]);
+    renderApp(formPath, withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Zvíře už má zveřejněnou nabídku',
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(/Stav nabídky: Naplánovaná\./)).toBeVisible();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('volba začátku bez data a času nic neodešle', async () => {
+    const post = vi.fn(() => HttpResponse.json({}, { status: 201 }));
+    server.use(http.post('/api/animal/offers', post));
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(
+      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(screen.getByText('Zadejte začátek platnosti.')).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'neověřený chovatel (403)',
+      { error: 'Breeder is not verified' },
+      403,
+      'Nejdřív musí být ověřen váš chovatelský účet. Nabídku zatím nelze zveřejnit.',
+    ],
+    [
+      'výpadek (503)',
+      { error: 'Breeder verification unavailable' },
+      503,
+      'Ověření chovatelského účtu je dočasně nedostupné. Zkuste to později.',
+    ],
+    [
+      'zvíře mezitím smazané (404)',
+      { error: 'Animal not found' },
+      404,
+      'Zvíře nebylo nalezeno, nebo k němu nemáte přístup.',
+    ],
+  ] as const)(
+    '%s ohlásí nad formulářem a vyplněné údaje ponechá',
+    async (_, body, status, text) => {
+      server.use(
+        http.post('/api/animal/offers', () =>
+          HttpResponse.json(body, { status }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderApp(formPath, withoutRetry());
+
+      const region = await screen.findByRole('combobox', { name: /Kraj/ });
+      await user.selectOptions(region, 'plzensky');
+      await user.click(
+        screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
+      );
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(region).toHaveValue('plzensky');
+    },
+  );
+
+  it('po přihlášení jiného účtu během zveřejňování nepřesměruje', async () => {
+    const response = heldResponse(() =>
+      HttpResponse.json(created(), { status: 201 }),
+    );
+    server.use(http.post('/api/animal/offers', response.handler));
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    const { router } = renderApp(formPath, client);
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    await screen.findByRole('button', { name: /Zveřejňuji…/ });
+    await switchAccount(client);
+    response.release();
+    await response.done;
+    await settle();
+
+    expect(router.state.location.pathname).not.toBe('/moje-nabidky');
+    expect(
+      screen.queryByText('Nabídka zvířete Argo byla zveřejněna.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('potvrzení zveřejnění po přepnutí na jiný účet zmizí a historie ho nevrátí', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          created({
+            status: 'SCHEDULED',
+            validFrom: '2099-01-01T08:00:00.000Z',
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    const { router } = renderApp(formPath, client);
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    const confirmation = /Nabídka zvířete Argo je naplánovaná od/;
+    expect(await screen.findByText(confirmation)).toBeVisible();
+
+    await switchAccount(client);
+    await waitFor(() =>
+      expect(screen.queryByText(confirmation)).not.toBeInTheDocument(),
+    );
+    // Návrat v historii na stejný záznam (stejný `state`) potvrzení neukáže.
+    await router.navigate('/zvirata');
+    await router.navigate(-1);
+    await screen.findByRole('heading', { level: 1, name: 'Moje nabídky' });
+    expect(router.state.location.state).toEqual({ createdOfferId: offerId });
+    expect(screen.queryByText(confirmation)).not.toBeInTheDocument();
+  });
+
+  it('neexistující čas při přechodu na letní čas odmítne a nic neodešle', async () => {
+    // Node čte `TZ` při každém výpočtu místního času; `stubEnv` ho po testu vrátí.
+    vi.stubEnv('TZ', 'Europe/Prague');
+    try {
+      // V Praze 28. 3. 2027 hodiny skočí z 02:00 na 03:00; 02:30 neexistuje.
+      expect(new Date('2027-03-28T02:30').getHours()).toBe(3);
+      const post = vi.fn(() => HttpResponse.json({}, { status: 201 }));
+      server.use(http.post('/api/animal/offers', post));
+      const user = userEvent.setup();
+      renderApp(formPath, withoutRetry());
+
+      await user.selectOptions(
+        await screen.findByRole('combobox', { name: /Kraj/ }),
+        'plzensky',
+      );
+      await user.click(
+        screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+      );
+      await user.type(
+        screen.getByLabelText(/Datum a čas začátku/),
+        '2027-03-28T02:30',
+      );
+      // 29. 3. 2099 je také den přechodu: konec se kontroluje stejně.
+      await user.type(
+        screen.getByLabelText('Konec platnosti'),
+        '2099-03-29T02:30',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
+      );
+
+      expect(
+        screen.getAllByText(
+          'Tento čas v daný den neexistuje (přechod na letní čas). Zvolte jiný.',
+        ),
+      ).toHaveLength(2);
+      expect(screen.getByLabelText('Konec platnosti')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('Moje nabídky a stažení (US-04)', () => {
+  const withdrawn = myOffer({
+    id: withdrawnId,
+    status: 'WITHDRAWN',
+    canWithdraw: false,
+    withdrawnAt: '2026-11-10T10:00:00.000Z',
+  });
+
+  it('stažení po potvrzení pošle požadavek a seznam načte znovu', async () => {
+    let items = [myOffer(), withdrawn];
+    const csrf = vi.fn();
+    server.use(
+      http.get('/api/animal/offers/mine', () =>
+        HttpResponse.json({ items, nextCursor: null }),
+      ),
+      http.post(`/api/animal/offers/${offerId}/withdraw`, ({ request }) => {
+        csrf(request.headers.get('X-CSRF-Token'));
+        items = [
+          myOffer({
+            status: 'WITHDRAWN',
+            canWithdraw: false,
+            withdrawnAt: '2026-11-20T10:00:00.000Z',
+          }),
+          withdrawn,
+        ];
+        return HttpResponse.json(
+          created({ status: 'WITHDRAWN', canWithdraw: false }),
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', withoutRetry());
+
+    const buttons = await screen.findAllByRole('button', {
+      name: 'Stáhnout nabídku',
+    });
+    expect(buttons).toHaveLength(1);
+    await user.click(buttons[0]!);
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Stáhnout nabídku zvířete Argo?',
+    });
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla stažena.'),
+    ).toBeVisible();
+    expect(csrf).toHaveBeenCalledWith('csrf-token');
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Stáhnout nabídku' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getAllByText('Stažená')).toHaveLength(2);
+  });
+
+  it('nabídku staženou mezitím jinde (409) vysvětlí v dialogu', async () => {
+    mine([myOffer()]);
+    server.use(
+      http.post(`/api/animal/offers/${offerId}/withdraw`, () =>
+        HttpResponse.json(
+          {
+            error: 'Offer cannot be withdrawn',
+            current: { id: offerId, status: 'EXPIRED' },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', withoutRetry());
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        'Nabídku už nelze stáhnout. Stav: Platnost skončila.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('bez nabídek nasměruje na výběr zvířete', async () => {
+    renderApp('/moje-nabidky', withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Zatím nemáte žádnou nabídku',
+      }),
+    ).toBeVisible();
+  });
+
+  it('zrušení potvrzení nabídku nestáhne', async () => {
+    mine([myOffer()]);
+    const post = vi.fn(() => HttpResponse.json(created()));
+    server.use(http.post(`/api/animal/offers/${offerId}/withdraw`, post));
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', withoutRetry());
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Zrušit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByText('Aktivní')).toBeVisible();
+  });
+
+  it('nenačtený seznam nabídne opakování', async () => {
+    let fail = true;
+    server.use(
+      http.get('/api/animal/offers/mine', () =>
+        fail
+          ? HttpResponse.json({ error: 'unavailable' }, { status: 503 })
+          : HttpResponse.json({ items: [myOffer()], nextCursor: null }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', withoutRetry());
+
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    fail = false;
+    await user.click(retry);
+
+    expect(await screen.findByRole('link', { name: 'Argo' })).toBeVisible();
+  });
+
+  it('neověřenému chovateli vysvětlí ověření a seznam nenačítá', async () => {
+    const list = vi.fn(() =>
+      HttpResponse.json({ items: [], nextCursor: null }),
+    );
+    server.use(
+      http.get('/api/breeder/breeders/me', () =>
+        HttpResponse.json(unsubmittedAccount),
+      ),
+      http.get('/api/animal/offers/mine', list),
+    );
+    renderApp('/moje-nabidky', withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Nejdřív ověřte chovatelský účet',
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(/Nabídky krytí svých zvířat/)).toBeVisible();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('otevřený dialog stažení se po přepnutí účtu zavře a jméno zvířete zmizí', async () => {
+    mine([myOffer({ animal: { ...myOffer().animal, name: 'Rex' } })]);
+    const withdraw = vi.fn(() => HttpResponse.json(created()));
+    server.use(http.post(`/api/animal/offers/${offerId}/withdraw`, withdraw));
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    expect(
+      await screen.findByRole('dialog', {
+        name: 'Stáhnout nabídku zvířete Rex?',
+      }),
+    ).toBeVisible();
+
+    mine([]);
+    await switchAccount(client);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Zatím nemáte žádnou nabídku',
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Rex/)).not.toBeInTheDocument();
+    expect(withdraw).not.toHaveBeenCalled();
+  });
+
+  it('hláška o stažení po přepnutí účtu zmizí', async () => {
+    mine([myOffer()]);
+    server.use(
+      http.post(`/api/animal/offers/${offerId}/withdraw`, () =>
+        HttpResponse.json(created({ status: 'WITHDRAWN', canWithdraw: false })),
+      ),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Stáhnout nabídku',
+      }),
+    );
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla stažena.'),
+    ).toBeVisible();
+
+    mine([]);
+    await switchAccount(client);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Nabídka zvířete Argo byla stažena.'),
+      ).not.toBeInTheDocument(),
+    );
+  });
+});
