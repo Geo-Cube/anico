@@ -6,7 +6,8 @@ jednu blokující (`SCHEDULED`/`ACTIVE`) nabídku; stav se odvozuje z časů a s
 Stažení je nevratné, nabídku nelze upravit ani smazat.
 
 - `domain`: `OfferRecord`, `InquiryRecord`, odvození stavu (`offerStatus`), pravidla platnosti
-  (`planValidity`), viditelnost detailu (`offerVisibleTo`), možnost poptávky (`hasPendingInquiry`,
+  (`planValidity`), viditelnost detailu (`offerVisibleTo`), odvozený stav poptávky (`inquiryStatus`:
+  `PENDING` stažené či vypršelé nabídky je `EXPIRED`), možnost poptávky (`hasPendingInquiry`,
   `inquiryAvailability`), `OfferError` a port `OfferRepository`, bez frameworků.
 - `application`: `offerUseCases` (`create`, `listMine`, `withdraw`, `detail`, `openPhoto`,
   `submitInquiry`) s kontrolou ověřeného chovatele z modulu `animal`; jedno `now()` na operaci,

@@ -4,6 +4,7 @@ import {
   AnimalSexSchema,
   AnimalSpeciesSchema,
   AssessmentStatusSchema,
+  MAX_INQUIRY_MESSAGE_LENGTH,
   MAX_OFFER_MESSAGE_LENGTH,
   InquiryStatusSchema,
   RegionIdSchema,
@@ -219,7 +220,7 @@ const offerSchema = new Schema<StoredOffer>(
               required: true,
               trim: true,
               minlength: 1,
-              maxlength: MAX_OFFER_MESSAGE_LENGTH,
+              maxlength: MAX_INQUIRY_MESSAGE_LENGTH,
             },
             status: {
               type: String,

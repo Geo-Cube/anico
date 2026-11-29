@@ -1,5 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { VerifiedBreederGate } from '@/features/animals/VerifiedBreederGate';
+import { InquiryFormPage } from '@/features/inquiries/InquiryFormPage';
+import { InquirySentPage } from '@/features/inquiries/InquirySentPage';
 import { OfferDetailPage } from './OfferDetailPage';
 import { OfferSearchPage } from './OfferSearchPage';
 
@@ -12,6 +14,8 @@ export const offersRoutes: RouteObject[] = [
     children: [
       { index: true, element: <OfferSearchPage /> },
       { path: ':offerId', element: <OfferDetailPage /> },
+      { path: ':offerId/poptavka', element: <InquiryFormPage /> },
+      { path: ':offerId/poptavka/odeslano', element: <InquirySentPage /> },
     ],
   },
 ];

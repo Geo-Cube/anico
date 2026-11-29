@@ -7,6 +7,9 @@ import {
 import { ANIMAL_API_BASE } from '@/features/animals/api';
 import { apiRequest } from '@/shared/lib/http';
 
+export const OFFERS_PATH = '/nabidky';
+export const offerPath = (offerId: string) => `${OFFERS_PATH}/${offerId}`;
+
 /**
  * Nabídky mají vlastní klíč, ne pod `animalKey`: změna zvířete nemá bez důvodu
  * zneplatnit detail cizí nabídky (UC-06 čte aktuální data při každém otevření).

@@ -63,11 +63,27 @@ export function offerVisibleTo(status: OfferStatus, isOwner: boolean): boolean {
   return isOwner || status === 'ACTIVE';
 }
 
+/**
+ * Platný stav poptávky: `PENDING` u stažené nebo vypršelé nabídky je `EXPIRED` (UC-04, Vypršela).
+ * Odvozuje se ze stavu nabídky při čtení, nic se nepřepisuje.
+ */
+export function inquiryStatus(
+  stored: InquiryStatus,
+  offer: OfferStatus,
+): InquiryStatus {
+  return stored === 'PENDING' && (offer === 'WITHDRAWN' || offer === 'EXPIRED')
+    ? 'EXPIRED'
+    : stored;
+}
+
 /** Má čtenář k nabídce neodpovězenou (`PENDING`) poptávku? Vstupem jsou jen jeho vlastní poptávky. */
 export function hasPendingInquiry(
   inquiries: readonly Pick<InquiryRecord, 'status'>[],
+  offer: OfferStatus,
 ): boolean {
-  return inquiries.some((inquiry) => inquiry.status === 'PENDING');
+  return inquiries.some(
+    (inquiry) => inquiryStatus(inquiry.status, offer) === 'PENDING',
+  );
 }
 
 /**
