@@ -1,28 +1,10 @@
 import { expect, test } from './support/fixtures.ts';
 import {
   createAnimal,
+  createOffer,
   unique,
   verifiedBreeder,
-  type Breeder,
 } from './support/flows.ts';
-
-/** Nabídku zatím nejde vytvořit ve frontendu (US-04), proto přímo přes API za gateway. */
-async function createOffer(breeder: Breeder, animalId: string) {
-  const { page } = breeder;
-  const session = await (await page.request.get('/api/auth/session')).json();
-  const response = await page.request.post('/api/animal/offers', {
-    headers: {
-      'X-CSRF-Token': session.csrfToken,
-      Origin: new URL(page.url()).origin,
-    },
-    data: { animalId, regionId: 'praha', message: 'Nabízím krytí.' },
-  });
-  expect(response.status()).toBe(201);
-  const offer: unknown = await response.json();
-  expect(offer).toMatchObject({ id: expect.any(String) });
-  const { id } = offer as { id: string }; // ověřeno o řádek výš
-  return id;
-}
 
 test.describe('UC-07 Odeslání poptávky', () => {
   test('ověřený chovatel pošle poptávku k cizí nabídce a podruhé už nemůže', async ({

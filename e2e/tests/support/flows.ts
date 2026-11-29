@@ -163,3 +163,43 @@ export async function verifiedBreeder(
   await waitForAnimalAccess(breeder);
   return breeder;
 }
+
+/** Požadavek na API za gateway s CSRF tokenem relace chovatele. */
+async function postApi(breeder: Breeder, path: string, data?: object) {
+  const { page } = breeder;
+  const session = await (await page.request.get('/api/auth/session')).json();
+  return page.request.post(path, {
+    headers: {
+      'X-CSRF-Token': session.csrfToken,
+      Origin: new URL(page.url()).origin,
+    },
+    ...(data ? { data } : {}),
+  });
+}
+
+/** Nabídku zatím nejde vytvořit ve frontendu (US-04), proto přímo přes API za gateway. */
+export async function createOffer(
+  breeder: Breeder,
+  animalId: string,
+  regionId = 'praha',
+) {
+  const response = await postApi(breeder, '/api/animal/offers', {
+    animalId,
+    regionId,
+    message: 'Nabízím krytí.',
+  });
+  expect(response.status()).toBe(201);
+  const offer: unknown = await response.json();
+  expect(offer).toMatchObject({ id: expect.any(String) });
+  const { id } = offer as { id: string }; // ověřeno o řádek výš
+  return id;
+}
+
+/** Vlastník stáhne nabídku (US-04, zatím bez frontendu). */
+export async function withdrawOffer(breeder: Breeder, offerId: string) {
+  const response = await postApi(
+    breeder,
+    `/api/animal/offers/${offerId}/withdraw`,
+  );
+  expect(response.status()).toBe(200);
+}

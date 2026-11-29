@@ -56,7 +56,7 @@ export function InquiryFormPage() {
   const location = useLocation();
   const offer = useQuery(offerQuery(offerId));
   const [blocked, setBlocked] = useState<InquiryBlockedState | null>(null);
-  // Detail nabídky i se zachovanými parametry (např. filtry seznamu).
+  // Detail i výsledky nabídek se zachovanými parametry (filtry vyhledávání).
   const detail = { pathname: offerPath(offerId), search: location.search };
 
   const state =
@@ -70,7 +70,10 @@ export function InquiryFormPage() {
       <div className="space-y-4">
         <Breadcrumb
           items={[
-            { label: 'Nabídky', to: OFFERS_PATH },
+            {
+              label: 'Nabídky',
+              to: { pathname: OFFERS_PATH, search: location.search },
+            },
             ...(offer.data
               ? [{ label: offer.data.animal.name, to: detail }]
               : []),
@@ -110,8 +113,12 @@ function DetailLink({ to }: { to: Detail }) {
 }
 
 function OffersLink() {
+  const { search } = useLocation();
   return (
-    <Link to={OFFERS_PATH} className={buttonVariants({ variant: 'outline' })}>
+    <Link
+      to={{ pathname: OFFERS_PATH, search }}
+      className={buttonVariants({ variant: 'outline' })}
+    >
       Zpět na nabídky
     </Link>
   );
@@ -207,10 +214,13 @@ function InquiryForm({
         inquiry,
       );
       // `replace`: Zpět v prohlížeči nevrátí vyplněný formulář.
-      void navigate(inquirySentPath(offer.id), {
-        replace: true,
-        state: { inquiryId: inquiry.id } satisfies InquirySentState,
-      });
+      void navigate(
+        { pathname: inquirySentPath(offer.id), search: detail.search },
+        {
+          replace: true,
+          state: { inquiryId: inquiry.id } satisfies InquirySentState,
+        },
+      );
     },
     onError: (error) => {
       const outcome = inquiryOutcome(error);

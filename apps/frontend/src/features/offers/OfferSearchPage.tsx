@@ -1,320 +1,281 @@
-import { CheckCircle2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { Button } from '@/shared/ui/button';
-import { Card } from '@/shared/ui/card';
 import {
-  INITIAL_OFFER_FILTERS,
-  type BreedingOffer,
-  type OfferSearchFilters,
-} from './types';
+  animalBreeds,
+  regions,
+  type AnimalSex,
+  type AnimalSpecies,
+  type OfferListItem,
+  type RegionId,
+} from '@anico/shared-schemas';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { PawPrint, SearchX } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import {
+  breedLabel,
+  offerPhotoUrl,
+  SEX_OPTIONS,
+  sexLabel,
+  SPECIES_OPTIONS,
+  speciesLabel,
+} from '@/features/animals/api';
+import { Button, buttonVariants } from '@/shared/ui/button';
+import { Card } from '@/shared/ui/card';
+import { controlClassName } from '@/shared/ui/field';
+import { PageHeader } from '@/shared/ui/page-header';
+import {
+  LoadingText,
+  QueryErrorState,
+  StatePanel,
+} from '@/shared/ui/state-panel';
+import {
+  listOffers,
+  offerListKey,
+  offerPath,
+  parseOfferFilter,
+  regionName,
+  type OfferFilter,
+} from './api';
+import { VerificationChip } from './VerificationChip';
 
-const SPECIES_BREEDS: Record<string, string[]> = {
-  Pes: ['Labradorský retrívr', 'Zlatý retrívr', 'Německý ovčák'],
-  Kůň: ['Český teplokrevník', 'Fríský kůň'],
-};
-
-const REGIONS = [
-  'Jihomoravský kraj',
-  'Jihočeský kraj',
-  'Liberecký kraj',
-  'Středočeský kraj',
-];
-
-const INITIAL_OFFERS: BreedingOffer[] = [
-  {
-    offer_id: 'off-1',
-    animal_id: 'a-1',
-    region: 'Jihomoravský kraj',
-    valid_from: '2026-10-30T08:00:00Z',
-    valid_to: null,
-    message: null,
-    status: 'ACTIVE',
-    created_at: '2026-10-30T10:00:00Z',
-    animal_name: 'Rex z Modrého údolí',
-    species: 'Pes',
-    breed: 'Labradorský retrívr',
-    sex: 'MALE',
-    primary_photo_url: null,
-    has_approved_doc: true,
-  },
-  {
-    offer_id: 'off-2',
-    animal_id: 'a-2',
-    region: 'Jihočeský kraj',
-    valid_from: '2026-10-30T08:00:00Z',
-    valid_to: null,
-    message: null,
-    status: 'ACTIVE',
-    created_at: '2026-10-30T09:30:00Z',
-    animal_name: 'Mia od Rybníka',
-    species: 'Pes',
-    breed: 'Labradorský retrívr',
-    sex: 'FEMALE',
-    primary_photo_url: null,
-    has_approved_doc: false,
-  },
-  {
-    offer_id: 'off-3',
-    animal_id: 'a-3',
-    region: 'Liberecký kraj',
-    valid_from: '2026-10-30T08:00:00Z',
-    valid_to: null,
-    message: null,
-    status: 'ACTIVE',
-    created_at: '2026-10-30T09:00:00Z',
-    animal_name: 'Bruno z Horského dvora',
-    species: 'Pes',
-    breed: 'Labradorský retrívr',
-    sex: 'MALE',
-    primary_photo_url: null,
-    has_approved_doc: true,
-  },
-];
-
-const SELECT_CLASS =
-  'h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
-
-export function OfferSearchPage() {
-  const [draftFilters, setDraftFilters] = useState<OfferSearchFilters>(
-    INITIAL_OFFER_FILTERS,
-  );
-  const [appliedFilters, setAppliedFilters] = useState<OfferSearchFilters>(
-    INITIAL_OFFER_FILTERS,
-  );
-  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
-
-  const breedOptions = draftFilters.species
-    ? (SPECIES_BREEDS[draftFilters.species] ?? [])
-    : [];
-
-  const filteredOffers = useMemo(() => {
-    return INITIAL_OFFERS.filter((offer) => offer.status === 'ACTIVE')
-      .filter((offer) => {
-        if (
-          appliedFilters.species &&
-          offer.species !== appliedFilters.species
-        ) {
-          return false;
-        }
-        if (appliedFilters.breed && offer.breed !== appliedFilters.breed) {
-          return false;
-        }
-        if (appliedFilters.region && offer.region !== appliedFilters.region) {
-          return false;
-        }
-        if (appliedFilters.sex && offer.sex !== appliedFilters.sex) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }, [appliedFilters]);
-
-  const handleSpeciesChange = (species: string) => {
-    setDraftFilters((prev) => ({
-      ...prev,
-      species,
-      breed: '',
-    }));
+/**
+ * Kritéria před potvrzením „Vyhledat“. Platný filtr drží adresa; formulář se při
+ * její změně (např. návrat z detailu) založí znovu z jejích hodnot.
+ */
+function FilterForm({
+  filter,
+  onSearch,
+}: {
+  filter: OfferFilter;
+  onSearch: (next: OfferFilter) => void;
+}) {
+  const [draft, setDraft] = useState(filter);
+  const set = <K extends keyof OfferFilter>(
+    key: K,
+    value: OfferFilter[K] | '',
+  ) => {
+    const { [key]: _removed, ...rest } = draft;
+    setDraft(value ? { ...rest, [key]: value } : rest);
   };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setAppliedFilters(draftFilters);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSearch(draft);
   };
-
-  const handleReset = () => {
-    setDraftFilters(INITIAL_OFFER_FILTERS);
-    setAppliedFilters(INITIAL_OFFER_FILTERS);
-  };
-
   return (
-    <section className="flex flex-col gap-6" aria-labelledby="offers-title">
-      <div>
-        <p className="text-[11px] font-bold tracking-[0.14em] text-muted-foreground uppercase">
-          Nabídky
-        </p>
-        <h1
-          id="offers-title"
-          className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-brand"
-        >
-          Nabídky
-        </h1>
+    <Card className="p-5">
+      <form
+        onSubmit={submit}
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="offer-species" className="text-sm font-medium">
+            Druh
+          </label>
+          <select
+            id="offer-species"
+            className={controlClassName}
+            value={draft.species ?? ''}
+            onChange={(event) => {
+              // plemeno patří k druhu, změna druhu ho proto vždy zruší
+              const { species: _species, breedId: _breed, ...rest } = draft;
+              const species = event.target.value as AnimalSpecies | '';
+              setDraft(species ? { ...rest, species } : rest);
+            }}
+          >
+            <option value="">Všechny druhy</option>
+            {SPECIES_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="offer-breed" className="text-sm font-medium">
+            Plemeno
+          </label>
+          <select
+            id="offer-breed"
+            className={controlClassName}
+            value={draft.breedId ?? ''}
+            disabled={!draft.species}
+            onChange={(event) => set('breedId', event.target.value)}
+          >
+            <option value="">Všechna plemena</option>
+            {draft.species &&
+              animalBreeds(draft.species).map((breed) => (
+                <option key={breed.id} value={breed.id}>
+                  {breed.name}
+                </option>
+              ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="offer-region" className="text-sm font-medium">
+            Kraj
+          </label>
+          <select
+            id="offer-region"
+            className={controlClassName}
+            value={draft.regionId ?? ''}
+            onChange={(event) =>
+              set('regionId', event.target.value as RegionId | '')
+            }
+          >
+            <option value="">Všechny kraje</option>
+            {regions().map((region) => (
+              <option key={region.id} value={region.id}>
+                {region.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="offer-sex" className="text-sm font-medium">
+            Pohlaví
+          </label>
+          <select
+            id="offer-sex"
+            className={controlClassName}
+            value={draft.sex ?? ''}
+            onChange={(event) =>
+              set('sex', event.target.value as AnimalSex | '')
+            }
+          >
+            <option value="">Všechna</option>
+            {SEX_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2 sm:col-span-2 lg:col-span-4">
+          <Button type="button" variant="outline" onClick={() => onSearch({})}>
+            Vymazat filtry
+          </Button>
+          <Button type="submit">Vyhledat</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function OfferCard({
+  offer,
+  search,
+}: {
+  offer: OfferListItem;
+  search: string;
+}) {
+  const { animal } = offer;
+  return (
+    <Card className="flex h-full flex-col overflow-hidden rounded-2xl">
+      <div className="relative aspect-[16/11] bg-muted">
+        {animal.primaryPhotoId ? (
+          <img
+            src={offerPhotoUrl(offer.id, animal.primaryPhotoId, 'thumbnail')}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+          />
+        ) : (
+          <div className="flex size-full flex-col items-center justify-center gap-2 text-muted-foreground">
+            <PawPrint className="size-8" aria-hidden />
+            <span className="text-xs">Bez fotografie</span>
+          </div>
+        )}
+        <VerificationChip
+          verified={offer.verification.verified}
+          className="absolute top-3 left-3"
+        />
       </div>
-
-      <Card className="p-5">
-        <form
-          onSubmit={handleSubmit}
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-        >
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="offer-species" className="text-sm font-medium">
-              Druh
-            </label>
-            <select
-              id="offer-species"
-              value={draftFilters.species}
-              onChange={(e) => handleSpeciesChange(e.target.value)}
-              className={SELECT_CLASS}
-            >
-              <option value="">Všechny druhy</option>
-              {Object.keys(SPECIES_BREEDS).map((species) => (
-                <option key={species} value={species}>
-                  {species}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="offer-breed" className="text-sm font-medium">
-              Plemeno
-            </label>
-            <select
-              id="offer-breed"
-              value={draftFilters.breed}
-              disabled={!draftFilters.species}
-              onChange={(e) =>
-                setDraftFilters((prev) => ({ ...prev, breed: e.target.value }))
-              }
-              className={SELECT_CLASS}
-            >
-              <option value="">Všechna plemena</option>
-              {breedOptions.map((breed) => (
-                <option key={breed} value={breed}>
-                  {breed}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="offer-region" className="text-sm font-medium">
-              Kraj
-            </label>
-            <select
-              id="offer-region"
-              value={draftFilters.region}
-              onChange={(e) =>
-                setDraftFilters((prev) => ({ ...prev, region: e.target.value }))
-              }
-              className={SELECT_CLASS}
-            >
-              <option value="">Všechny kraje</option>
-              {REGIONS.map((region) => (
-                <option key={region} value={region}>
-                  {region}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="offer-sex" className="text-sm font-medium">
-              Pohlaví
-            </label>
-            <select
-              id="offer-sex"
-              value={draftFilters.sex}
-              onChange={(e) =>
-                setDraftFilters((prev) => ({
-                  ...prev,
-                  sex: e.target.value as OfferSearchFilters['sex'],
-                }))
-              }
-              className={SELECT_CLASS}
-            >
-              <option value="">Všechna</option>
-              <option value="MALE">Samec</option>
-              <option value="FEMALE">Samice</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 sm:col-span-2 lg:col-span-4">
-            <Button type="button" variant="outline" onClick={handleReset}>
-              Vymazat filtry
-            </Button>
-            <Button type="submit">Vyhledat</Button>
-          </div>
-        </form>
-      </Card>
-
-      <div className="flex items-center justify-between gap-4 text-sm">
-        <p className="font-medium">Nalezené nabídky: {filteredOffers.length}</p>
-        <span className="text-muted-foreground">Od nejnovějších</span>
+      <div className="flex flex-1 flex-col gap-3 p-5">
+        <div>
+          <h2 className="truncate text-lg font-semibold text-brand">
+            {animal.name}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {speciesLabel(animal.species)} · {breedLabel(animal)}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {sexLabel(animal.sex)} · {regionName(offer.regionId)}
+          </p>
+        </div>
+        <div className="mt-auto border-t border-border pt-4">
+          <Link
+            to={{ pathname: offerPath(offer.id), search }}
+            aria-label={`Zobrazit nabídku: ${animal.name}`}
+            className={buttonVariants({
+              variant: 'outline',
+              className: 'w-full',
+            })}
+          >
+            Zobrazit nabídku
+          </Link>
+        </div>
       </div>
+    </Card>
+  );
+}
 
-      {filteredOffers.length === 0 ? (
-        <Card className="p-8 text-center text-sm text-muted-foreground">
-          Nenašli jsme žádnou nabídku.
-        </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-3">
-          {filteredOffers.map((offer) => (
-            <Card
-              key={offer.offer_id}
-              className="flex flex-col justify-between gap-4 p-4"
-            >
-              <div className="flex flex-col gap-3">
-                {offer.primary_photo_url ? (
-                  <img
-                    src={offer.primary_photo_url}
-                    alt={offer.animal_name}
-                    className="h-44 w-full rounded-lg object-cover"
-                  />
-                ) : (
-                  <div className="flex h-44 w-full items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground">
-                    Hlavní fotografie
-                  </div>
-                )}
-
-                <div>
-                  <h2 className="text-base font-semibold text-brand">
-                    {offer.animal_name}
-                  </h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {offer.species} · {offer.breed}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {offer.sex === 'MALE' ? 'Samec' : 'Samice'} · {offer.region}
-                  </p>
-                </div>
-
-                <div>
-                  {offer.has_approved_doc ? (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-accent-foreground/20 bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground">
-                      <CheckCircle2 className="size-3.5" aria-hidden />
-                      Ověřeno
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      Bez ověřených dokladů
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => setSelectedOfferId(offer.offer_id)}
-              >
-                Zobrazit nabídku
-              </Button>
-            </Card>
+/** WF 01 UC-05: aktivní nabídky od nejnovějších s filtry; karta otevře UC-06. */
+export function OfferSearchPage() {
+  const [params, setParams] = useSearchParams();
+  const filter = parseOfferFilter(params);
+  const search = params.toString();
+  const query = useInfiniteQuery({
+    queryKey: offerListKey(filter),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => listOffers(filter, pageParam, signal),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+  const offers = query.data?.pages.flatMap((page) => page.items) ?? [];
+  return (
+    <section className="space-y-6">
+      <PageHeader
+        eyebrow="Nabídky"
+        title="Nabídky"
+        description="Zobrazují se pouze aktuálně platné nabídky ověřených chovatelů."
+      />
+      <FilterForm
+        key={search}
+        filter={filter}
+        onSearch={(next) => setParams(new URLSearchParams(next))}
+      />
+      {query.isPending && <LoadingText spinner>Načítám nabídky…</LoadingText>}
+      {query.isError && (
+        <QueryErrorState
+          error={query.error}
+          onRetry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      )}
+      {query.isSuccess && offers.length === 0 && (
+        <StatePanel icon={<SearchX />} title="Nenašli jsme žádnou nabídku">
+          Zkuste změnit nebo vymazat filtry.
+        </StatePanel>
+      )}
+      {offers.length > 0 && (
+        <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {offers.map((offer) => (
+            <li key={offer.id}>
+              <OfferCard offer={offer} search={search} />
+            </li>
           ))}
+        </ul>
+      )}
+      {query.hasNextPage && (
+        <div className="flex justify-center">
+          <Button
+            variant="outline"
+            disabled={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+          >
+            {query.isFetchingNextPage ? 'Načítám…' : 'Načíst další'}
+          </Button>
         </div>
       )}
-
-      {selectedOfferId && (
-        <p className="text-xs text-muted-foreground">
-          Vybraná nabídka: {selectedOfferId} (přechod na UC-06).
-        </p>
-      )}
-
-      <p className="text-xs text-muted-foreground">
-        Zobrazují se pouze aktuálně platné nabídky.
-      </p>
     </section>
   );
 }

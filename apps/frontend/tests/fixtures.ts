@@ -2,6 +2,7 @@ import {
   animalBreeds,
   type Animal,
   type OfferDetail,
+  type OfferListItem,
 } from '@anico/shared-schemas';
 import { sessionFor } from './server';
 
@@ -73,6 +74,32 @@ export function offerFixture(
     },
     canSendInquiry: true,
     inquiryUnavailableReason: null,
+    ...overrides,
+  };
+}
+
+/** Karta aktivní nabídky ve výsledcích vyhledávání (US-05) ke stejné nabídce jako detail. */
+export function offerListItemFixture(
+  overrides: Partial<OfferListItem> = {},
+): OfferListItem {
+  const detail = offerFixture();
+  return {
+    id: detail.id,
+    animalId: detail.animalId,
+    regionId: detail.regionId,
+    validFrom: detail.validFrom,
+    validTo: detail.validTo,
+    message: detail.message,
+    animal: {
+      name: detail.animal.name,
+      species: detail.animal.species,
+      breedId: detail.animal.breedId,
+      sex: detail.animal.sex,
+      birthDate: detail.animal.birthDate,
+      city: detail.animal.city,
+      primaryPhotoId: offerPhotoIds[0],
+    },
+    verification: detail.verification,
     ...overrides,
   };
 }
