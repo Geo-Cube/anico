@@ -150,7 +150,15 @@ function FilterForm({
           </select>
         </div>
         <div className="flex flex-wrap justify-end gap-2 sm:col-span-2 lg:col-span-4">
-          <Button type="button" variant="outline" onClick={() => onSearch({})}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              // Při prázdné adrese se formulář nezaloží znovu; nepotvrzený výběr se smaže zde.
+              setDraft({});
+              onSearch({});
+            }}
+          >
             Vymazat filtry
           </Button>
           <Button type="submit">Vyhledat</Button>

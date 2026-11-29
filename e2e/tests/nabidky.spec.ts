@@ -2,15 +2,21 @@ import { expect, test } from './support/fixtures.ts';
 import {
   createAnimal,
   createOffer,
-  createTestBreeder,
   unique,
   verifiedBreeder,
   withdrawOffer,
 } from './support/flows.ts';
 
-test.describe('US-06 Detail nabídky napříč rolemi', () => {
-  test('cizí chovatel najde nabídku, vidí detail bez kontaktů a vrátí se na výsledky se stejnými filtry; vlastník vidí i staženou', async ({
+/**
+ * Jeden průchod nabídek napříč rolemi (US-05, US-06, UC-07). Auth má limit
+ * 120 požadavků/min na IP (e2e/README.md), proto jeden prodávající a jeden
+ * kupující pro všechny kroky a navigace v aplikaci místo `page.goto`.
+ */
+test.describe('Nabídky: vyhledání, detail a poptávka', () => {
+  test('cizí chovatel najde nabídku, vrátí se se stejnými filtry a pošle poptávku; vlastník a nepřihlášený mají svá omezení', async ({
     signIn,
+    browser,
+    baseURL,
   }) => {
     const admin = await signIn('admin');
     const seller = await verifiedBreeder(
@@ -21,7 +27,7 @@ test.describe('US-06 Detail nabídky napříč rolemi', () => {
     const buyer = await verifiedBreeder(
       await signIn('owner'),
       admin,
-      'Hledající',
+      'Poptávající',
     );
     const name = `Bella ${unique()}`;
     // Karlovarský kraj jiné E2E testy nepoužívají, výsledky jsou proto jen tohoto testu.
@@ -31,8 +37,12 @@ test.describe('US-06 Detail nabídky napříč rolemi', () => {
       'karlovarsky',
     );
     const { page } = buyer;
+    const card = page.getByRole('link', { name: `Zobrazit nabídku: ${name}` });
 
-    await page.goto('/nabidky');
+    await page
+      .getByRole('navigation', { name: 'Hlavní navigace' })
+      .getByRole('link', { name: 'Nabídky' })
+      .click();
     await page.getByRole('combobox', { name: 'Druh' }).selectOption('dog');
     await page
       .getByRole('combobox', { name: 'Plemeno' })
@@ -47,7 +57,7 @@ test.describe('US-06 Detail nabídky napříč rolemi', () => {
     await expect(page).toHaveURL(/\/nabidky\?.*regionId=karlovarsky/);
     const filters = new URL(page.url()).search;
 
-    await page.getByRole('link', { name: `Zobrazit nabídku: ${name}` }).click();
+    await card.click();
     await expect(page).toHaveURL(`/nabidky/${offerId}${filters}`);
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     await expect(page.getByText(/Karlovarský kraj/)).toBeVisible();
@@ -57,67 +67,56 @@ test.describe('US-06 Detail nabídky napříč rolemi', () => {
         'Kontaktní údaje ani soubory dokladů nejsou v nabídce dostupné.',
       ),
     ).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: 'Odeslat poptávku' }),
-    ).toBeVisible();
 
     await page.getByRole('link', { name: 'Zpět na nabídky' }).click();
     await expect(page).toHaveURL(`/nabidky${filters}`);
     await expect(page.getByRole('combobox', { name: 'Kraj' })).toHaveValue(
       'karlovarsky',
     );
-    await expect(
-      page.getByRole('link', { name: `Zobrazit nabídku: ${name}` }),
-    ).toBeVisible();
 
-    // Stažená nabídka: cizí chovatel ji nevidí (404), vlastník ano se stavem.
-    await withdrawOffer(seller, offerId);
-    await page.goto(`/nabidky/${offerId}`);
-    await expect(
-      page.getByRole('heading', { name: 'Nabídka není dostupná' }),
-    ).toBeVisible();
-    await page.goto(`/nabidky${filters}`);
-    await expect(
-      page.getByRole('heading', { name: 'Nenašli jsme žádnou nabídku' }),
-    ).toBeVisible();
+    // UC-07: poptávka z detailu; filtry zůstávají v adrese.
+    await card.click();
+    await page.getByRole('link', { name: 'Odeslat poptávku' }).click();
+    await expect(page).toHaveURL(`/nabidky/${offerId}/poptavka${filters}`);
+    await expect(page.getByText('Pes · Mops · Karlovarský kraj')).toBeVisible();
+    const message = `Zajímá mě krytí ${unique()}.`;
+    await page.getByRole('textbox', { name: /Zpráva/ }).fill(`  ${message}  `);
+    await page.getByRole('button', { name: 'Odeslat poptávku' }).click();
+    await expect(page.getByText('Poptávka byla odeslána.')).toBeVisible();
+    await expect(page).toHaveURL(
+      `/nabidky/${offerId}/poptavka/odeslano${filters}`,
+    );
+    await expect(page.getByText('Čeká na vyřízení')).toBeVisible();
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
 
+    // Detail i formulář teď berou stav ze serveru: druhá poptávka nejde.
+    await page.getByRole('link', { name: 'Zpět na nabídky' }).click();
+    await card.click();
+    await expect(
+      page.getByText(
+        'Poptávku k této nabídce jste již odeslali. Čeká na vyřízení.',
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Odeslat poptávku' }),
+    ).toHaveCount(0);
+    await page.goto(`/nabidky/${offerId}/poptavka`);
+    await expect(
+      page.getByRole('heading', { name: 'Poptávka už čeká na vyřízení' }),
+    ).toBeVisible();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+
+    // Vlastník svou nabídku nepoptává.
     await seller.page.goto(`/nabidky/${offerId}`);
     await expect(
-      seller.page.getByText('Toto je vaše nabídka. Stav: Stažená.'),
+      seller.page.getByText('Toto je vaše nabídka. Stav: Aktivní.'),
     ).toBeVisible();
     await expect(
       seller.page.getByRole('link', { name: 'Odeslat poptávku' }),
     ).toHaveCount(0);
-  });
 
-  test('neověřený chovatel detail nevidí a nepřihlášený musí na přihlášení', async ({
-    signIn,
-    browser,
-    baseURL,
-  }) => {
-    const admin = await signIn('admin');
-    const seller = await verifiedBreeder(
-      await signIn('owner'),
-      admin,
-      'Nabízející',
-    );
-    const offerId = await createOffer(
-      seller,
-      await createAnimal(seller, `Mia ${unique()}`),
-    );
-
-    const { page } = await createTestBreeder(
-      await signIn('owner'),
-      'Neověřený',
-    );
-    await page.goto(`/nabidky/${offerId}`);
-    await expect(
-      page.getByRole('heading', { name: 'Nejdřív ověřte chovatelský účet' }),
-    ).toBeVisible();
-    expect(
-      (await page.request.get(`/api/animal/offers/${offerId}`)).status(),
-    ).toBe(403);
-
+    // Nepřihlášený návštěvník detail neuvidí. Neověřeného chovatele kryjí frontendové
+    // a integrační testy: další testovací účet by sadu dostal přes limit auth.
     const context = await browser.newContext({ baseURL: baseURL! });
     try {
       const anonymous = await context.newPage();
@@ -129,5 +128,16 @@ test.describe('US-06 Detail nabídky napříč rolemi', () => {
     } finally {
       await context.close();
     }
+
+    // Stažená nabídka: cizí chovatel ji nevidí (404), vlastník ano se stavem.
+    await withdrawOffer(seller, offerId);
+    await page.goto(`/nabidky/${offerId}`);
+    await expect(
+      page.getByRole('heading', { name: 'Nabídka není dostupná' }),
+    ).toBeVisible();
+    await seller.page.reload();
+    await expect(
+      seller.page.getByText('Toto je vaše nabídka. Stav: Stažená.'),
+    ).toBeVisible();
   });
 });

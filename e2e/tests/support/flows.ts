@@ -46,7 +46,12 @@ export async function createTestBreeder(
 /** Chovatel podá žádost o ověření s certifikátem (PDF) z přehledu. */
 export async function submitVerificationRequest(breeder: Breeder) {
   const { page } = breeder;
-  await page.goto('/');
+  // Navigace v aplikaci, ne `page.goto`: každé načtení stránky stojí požadavek
+  // na limitovanou auth-service (120/min na IP, e2e/README.md).
+  await page
+    .getByRole('navigation', { name: 'Hlavní navigace' })
+    .getByRole('link', { name: 'Přehled' })
+    .click();
   await expect(
     page.getByRole('heading', { name: 'Účet neověřen' }),
   ).toBeVisible();

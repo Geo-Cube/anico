@@ -291,6 +291,32 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(select('Kraj')).toHaveValue('');
   });
 
+  it('Vymazat filtry smaže i nepotvrzený výběr, další Vyhledat ho nepoužije', async () => {
+    const queries: Record<string, string>[] = [];
+    server.use(
+      http.get('/api/animal/offers', ({ request }) => {
+        queries.push(Object.fromEntries(new URL(request.url).searchParams));
+        return page([listItem()]);
+      }),
+    );
+    renderApp('/nabidky', withoutRetry());
+    await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
+
+    await userEvent.selectOptions(select('Druh'), 'dog');
+    await userEvent.selectOptions(select('Kraj'), 'praha');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Vymazat filtry' }),
+    );
+    expect(select('Druh')).toHaveValue('');
+    expect(select('Kraj')).toHaveValue('');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
+    await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+    expect(
+      queries.every((query) => Object.keys(query).join() === 'limit'),
+    ).toBe(true);
+  });
+
   it('prázdný výsledek oznámí a filtry ponechá', async () => {
     server.use(http.get('/api/animal/offers', () => page([])));
     renderApp('/nabidky?regionId=praha&sex=female', withoutRetry());

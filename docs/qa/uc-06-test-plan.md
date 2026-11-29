@@ -55,10 +55,11 @@ vstřikované `now`. Stavy nabídek se zakládají přímým zápisem (`storeOff
 - **Frontend:** detail a návrat na výsledky pokrývá `apps/frontend/tests/offers.test.tsx` (zobrazení kontraktu,
   URL fotek bez originálu, důvody nedostupnosti poptávky, 404, výpadek, odmítnutí pole mimo kontrakt,
   neověřený a nepřihlášený uživatel, karta → detail → „Zpět na nabídky“ se zachovanými filtry).
-  Prohlížečový průchod přes celý stack pokrývá `e2e/tests/nabidky.spec.ts` (cizí chovatel: vyhledání,
-  detail bez kontaktů, návrat s filtry, stažená nabídka 404; vlastník: stažená nabídka se stavem;
-  neověřený 403; nepřihlášený přesměrování a 401) a `e2e/tests/poptavky.spec.ts`. Vizuální podoba
-  se ručně ověří na devu.
+  Prohlížečový průchod přes celý stack pokrývá `e2e/tests/nabidky.spec.ts` jedním scénářem (cizí chovatel:
+  vyhledání, detail bez kontaktů, návrat s filtry, poptávka a její zablokování; vlastník: aktivní i stažená
+  nabídka se stavem; nepřihlášený přesměrování a 401; stažená nabídka cizímu 404). Neověřený chovatel je
+  v E2E vynechaný kvůli limitu auth (`e2e/README.md`); kryjí ho frontendové testy, UC06-ACC-2 a DEV-UC06-11.
+  Vizuální podoba se ručně ověří na devu.
 - **Výkon:** index `animals_offer_id` se ověřuje existencí a počtem dotazů, ne dobou odezvy nad velkým objemem.
 - **Skutečné plynutí času:** přechody `SCHEDULED → ACTIVE → EXPIRED` se testují vstřikovaným `now`.
 - **Přechod poptávek stažené nabídky na `EXPIRED`:** neukládá se; poptávka `PENDING` u stažené nebo vypršelé nabídky
