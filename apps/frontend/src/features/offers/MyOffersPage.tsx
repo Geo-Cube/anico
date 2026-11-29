@@ -1,11 +1,10 @@
 import type { MyOffer } from '@anico/shared-schemas';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Megaphone } from 'lucide-react';
+import { CircleCheck, Megaphone } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { breedLabel, speciesLabel } from '@/features/animals/api';
 import { AnimalError } from '@/features/animals/AnimalError';
-import { ResultMessage } from '@/features/animals/ResultMessage';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { Alert } from '@/shared/ui/alert';
 import { Button, buttonVariants } from '@/shared/ui/button';
@@ -15,6 +14,9 @@ import { ConfirmDialog } from '@/shared/ui/dialog';
 import { PageHeader } from '@/shared/ui/page-header';
 import { LoadingText, StatePanel } from '@/shared/ui/state-panel';
 import {
+  createdOfferIdOf,
+  createdOfferQuery,
+  createdOfferText,
   myOffersQuery,
   offerKey,
   offerPath,
@@ -23,6 +25,37 @@ import {
   withdrawOffer,
 } from './api';
 import { OfferStatusChip } from './OfferStatusChip';
+
+/**
+ * Potvrzení zveřejnění. Historie nese jen ID nabídky; text se skládá z cache pod ID
+ * aktuálního uživatele, takže po přepnutí účtu (i návratem v historii) se nezobrazí.
+ */
+function CreatedOfferMessage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { identity } = useCurrentSession();
+  const offerId = createdOfferIdOf(location.state);
+  const created = useQuery({
+    ...createdOfferQuery(identity.userId, offerId ?? ''),
+    enabled: offerId !== null,
+  });
+  if (!created.data) return null;
+  return (
+    <Alert
+      onDismiss={() =>
+        void navigate(
+          { pathname: location.pathname, search: location.search },
+          { replace: true, state: null },
+        )
+      }
+    >
+      <p className="flex items-start gap-2">
+        <CircleCheck aria-hidden />
+        {createdOfferText(created.data)}
+      </p>
+    </Alert>
+  );
+}
 
 function OfferRow({
   offer,
@@ -79,18 +112,26 @@ export function MyOffersPage() {
   const session = useCurrentSession();
   const client = useQueryClient();
   const [withdrawing, setWithdrawing] = useState<MyOffer | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  // Hláška patří účtu, který stahoval; po přepnutí účtu na otevřené stránce zmizí.
+  const [result, setResult] = useState<{
+    userId: string;
+    text: string;
+  } | null>(null);
+  const userId = session.identity.userId;
 
   const withdraw = useMutation({
     mutationFn: async (offer: MyOffer) => {
       const guard = sessionGuard(client);
       await withdrawOffer(offer.id, session.csrfToken);
-      return { guard, name: offer.animal.name };
+      return { guard, name: offer.animal.name, userId };
     },
-    onSuccess: async ({ guard, name }) => {
+    onSuccess: async ({ guard, name, userId: owner }) => {
       if (!guard.isCurrent()) return;
       setWithdrawing(null);
-      setResult(`Nabídka zvířete ${name} byla stažena.`);
+      setResult({
+        userId: owner,
+        text: `Nabídka zvířete ${name} byla stažena.`,
+      });
       await client.invalidateQueries({ queryKey: offerKey });
     },
     // 409: stav se mezitím změnil (stažená/vypršelá jinde), seznam je zastaralý.
@@ -112,10 +153,10 @@ export function MyOffersPage() {
         description="Nabídku zveřejníte z detailu svého zvířete. Zveřejněnou nabídku nelze upravit, jen stáhnout."
         actions={animalsLink}
       />
-      <ResultMessage />
-      {result && (
+      <CreatedOfferMessage />
+      {result?.userId === userId && (
         <Alert onDismiss={() => setResult(null)}>
-          <p>{result}</p>
+          <p>{result.text}</p>
         </Alert>
       )}
       {query.isPending ? (

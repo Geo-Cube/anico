@@ -8,9 +8,11 @@ import {
   RegionIdSchema,
   regions,
   type CreateOfferInput,
+  type Offer,
   type OfferStatus,
   type RegionId,
 } from '@anico/shared-schemas';
+import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
 import {
   ANIMAL_API_BASE,
@@ -19,6 +21,7 @@ import {
   type AnimalFilter,
 } from '@/features/animals/api';
 import { apiErrorText } from '@/shared/lib/error-text';
+import { formatDateTime } from '@/shared/lib/format';
 import { apiRequest, conflictCurrent, isApiError } from '@/shared/lib/http';
 
 export const OFFERS_PATH = '/nabidky';
@@ -92,6 +95,39 @@ export const myOffersQuery = {
       schema: MyOfferListSchema,
     }),
 };
+
+/** History state po zveřejnění: jen ID nabídky, obsah potvrzení je v `createdOfferQuery`. */
+export type CreatedOfferState = { createdOfferId: string };
+
+export const createdOfferIdOf = (state: unknown) =>
+  state &&
+  typeof state === 'object' &&
+  'createdOfferId' in state &&
+  typeof state.createdOfferId === 'string'
+    ? state.createdOfferId
+    : null;
+
+export type CreatedOffer = { animalName: string; offer: Offer };
+
+/**
+ * Potvrzení zveřejnění (US-04) jako u odeslané poptávky (`sentInquiryQuery`): data jen
+ * v cache pod ID přihlášeného uživatele, kterou `discardUserData` při změně relace smaže.
+ * Jiný účet ve stejném prohlížeči potvrzení nenajde, ani když se vrátí v historii.
+ * Mimo `offerKey`, aby ho invalidace nabídek nepřepsala na `null`.
+ */
+export const createdOfferQuery = (userId: string, offerId: string) =>
+  queryOptions({
+    queryKey: ['offer-confirmations', userId, offerId] as const,
+    // Nic se nenačítá: bez odpovědi uložené při zveřejnění potvrzení není.
+    queryFn: (): CreatedOffer | null => null,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+export const createdOfferText = ({ animalName, offer }: CreatedOffer) =>
+  offer.status === 'SCHEDULED'
+    ? `Nabídka zvířete ${animalName} je naplánovaná od ${formatDateTime(offer.validFrom)}.`
+    : `Nabídka zvířete ${animalName} byla zveřejněna.`;
 
 /** Vytvoření nabídky; vlastníka určuje server ze session a zvířete, nikdy tělo. */
 export const createOffer = (input: CreateOfferInput, csrfToken: string) =>

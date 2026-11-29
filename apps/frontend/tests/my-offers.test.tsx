@@ -107,6 +107,8 @@ describe('Zveřejnění nabídky (US-04)', () => {
       await screen.findByText('Nabídka zvířete Argo byla zveřejněna.'),
     ).toBeVisible();
     expect(router.state.location.pathname).toBe('/moje-nabidky');
+    // Historie nese jen ID nabídky, nikdy jméno zvířete ani termín.
+    expect(router.state.location.state).toEqual({ createdOfferId: offerId });
     expect(requests).toEqual([
       {
         csrf: 'csrf-token',
@@ -371,6 +373,88 @@ describe('Zveřejnění nabídky (US-04)', () => {
     expect(
       screen.queryByText('Nabídka zvířete Argo byla zveřejněna.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('potvrzení zveřejnění po přepnutí na jiný účet zmizí a historie ho nevrátí', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          created({
+            status: 'SCHEDULED',
+            validFrom: '2099-01-01T08:00:00.000Z',
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    const { router } = renderApp(formPath, client);
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    const confirmation = /Nabídka zvířete Argo je naplánovaná od/;
+    expect(await screen.findByText(confirmation)).toBeVisible();
+
+    await switchAccount(client);
+    await waitFor(() =>
+      expect(screen.queryByText(confirmation)).not.toBeInTheDocument(),
+    );
+    // Návrat v historii na stejný záznam (stejný `state`) potvrzení neukáže.
+    await router.navigate('/zvirata');
+    await router.navigate(-1);
+    await screen.findByRole('heading', { level: 1, name: 'Moje nabídky' });
+    expect(router.state.location.state).toEqual({ createdOfferId: offerId });
+    expect(screen.queryByText(confirmation)).not.toBeInTheDocument();
+  });
+
+  it('neexistující čas při přechodu na letní čas odmítne a nic neodešle', async () => {
+    // Node čte `TZ` při každém výpočtu místního času; `stubEnv` ho po testu vrátí.
+    vi.stubEnv('TZ', 'Europe/Prague');
+    try {
+      // V Praze 28. 3. 2027 hodiny skočí z 02:00 na 03:00; 02:30 neexistuje.
+      expect(new Date('2027-03-28T02:30').getHours()).toBe(3);
+      const post = vi.fn(() => HttpResponse.json({}, { status: 201 }));
+      server.use(http.post('/api/animal/offers', post));
+      const user = userEvent.setup();
+      renderApp(formPath, withoutRetry());
+
+      await user.selectOptions(
+        await screen.findByRole('combobox', { name: /Kraj/ }),
+        'plzensky',
+      );
+      await user.click(
+        screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+      );
+      await user.type(
+        screen.getByLabelText(/Datum a čas začátku/),
+        '2027-03-28T02:30',
+      );
+      // 29. 3. 2099 je také den přechodu: konec se kontroluje stejně.
+      await user.type(
+        screen.getByLabelText('Konec platnosti'),
+        '2099-03-29T02:30',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
+      );
+
+      expect(
+        screen.getAllByText(
+          'Tento čas v daný den neexistuje (přechod na letní čas). Zvolte jiný.',
+        ),
+      ).toHaveLength(2);
+      expect(screen.getByLabelText('Konec platnosti')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

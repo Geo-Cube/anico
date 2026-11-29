@@ -11,10 +11,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { animalQuery, breedLabel, speciesLabel } from '@/features/animals/api';
 import { AnimalError } from '@/features/animals/AnimalError';
-import type { ResultState } from '@/features/animals/ResultMessage';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
-import { formatDateTime } from '@/shared/lib/format';
 import { Alert } from '@/shared/ui/alert';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
 import { Button, buttonVariants } from '@/shared/ui/button';
@@ -22,6 +20,7 @@ import { controlClassName, Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
 import { LoadingText, StatePanel } from '@/shared/ui/state-panel';
 import {
+  createdOfferQuery,
   createOffer,
   createOfferOutcome,
   isBlockingOffer,
@@ -31,6 +30,8 @@ import {
   OFFER_STATUS_LABEL,
   offerKey,
   offerPath,
+  type CreatedOffer,
+  type CreatedOfferState,
   type CreateOfferOutcome,
   type OfferFormField,
 } from './api';
@@ -61,28 +62,65 @@ const EMPTY: Draft = {
 
 type Problems = Partial<Record<OfferFormField, string>>;
 
-/** `datetime-local` se čte v časové zóně prohlížeče. */
-const instant = (local: string) => {
-  const ms = new Date(local).getTime();
-  return Number.isNaN(ms) ? null : ms;
-};
+const LOCAL_INPUT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * Okamžik z `datetime-local` v časové zóně prohlížeče. `Date` čas v mezeře při
+ * přechodu na letní čas (např. 28. 3. 2027 02:30 v Praze) tiše posune o hodinu;
+ * takový čas neexistuje a formulář ho musí odmítnout, ne uložit jiný.
+ */
+function localInstant(local: string): number | 'invalid' | 'nonexistent' {
+  const match = LOCAL_INPUT.exec(local);
+  if (!match) return 'invalid';
+  const [year, month, day, hours, minutes, seconds = 0] = match
+    .slice(1)
+    .map((part) => (part === undefined ? undefined : Number(part)));
+  const date = new Date(2000, 0, 1);
+  // `setFullYear` místo konstruktoru: roky 0–99 by konstruktor převedl na 19xx.
+  date.setFullYear(year!, month! - 1, day!);
+  date.setHours(hours!, minutes!, seconds, 0);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month! - 1 ||
+    date.getDate() !== day
+  )
+    return 'invalid';
+  if (date.getHours() !== hours || date.getMinutes() !== minutes)
+    return 'nonexistent';
+  return date.getTime();
+}
+
+const INVALID_TIME = 'Zadejte platné datum a čas.';
+const NONEXISTENT_TIME =
+  'Tento čas v daný den neexistuje (přechod na letní čas). Zvolte jiný.';
+
+/** Chyba pole pro neplatný nebo neexistující místní čas, jinak `null`. */
+const timeProblem = (parsed: ReturnType<typeof localInstant>) =>
+  parsed === 'invalid'
+    ? INVALID_TIME
+    : parsed === 'nonexistent'
+      ? NONEXISTENT_TIME
+      : null;
 
 /** Klientská obdoba `planValidity` a `CreateOfferSchema`; rozhoduje server. */
 function draftProblems(draft: Draft, now: number): Problems {
   const problems: Problems = {};
   if (!draft.regionId) problems.regionId = OFFER_FIELD_TEXT.regionId;
-  let from: number | null = now;
+  let from = now;
   if (!draft.startNow) {
-    from = draft.validFrom ? instant(draft.validFrom) : null;
-    if (!draft.validFrom) problems.validFrom = 'Zadejte začátek platnosti.';
-    else if (from === null) problems.validFrom = 'Zadejte platné datum a čas.';
-    else if (from < now - START_TOLERANCE_MS)
+    const parsed = draft.validFrom ? localInstant(draft.validFrom) : null;
+    if (parsed === null) problems.validFrom = 'Zadejte začátek platnosti.';
+    else if (typeof parsed !== 'number')
+      problems.validFrom = timeProblem(parsed)!;
+    else if (parsed < now - START_TOLERANCE_MS)
       problems.validFrom = OFFER_FIELD_TEXT.validFrom;
+    else from = parsed;
   }
   if (draft.validTo) {
-    const to = instant(draft.validTo);
-    if (to === null) problems.validTo = 'Zadejte platné datum a čas.';
-    else if (to <= Math.max(from ?? now, now))
+    const to = localInstant(draft.validTo);
+    if (typeof to !== 'number') problems.validTo = timeProblem(to)!;
+    else if (to <= Math.max(from, now))
       problems.validTo = OFFER_FIELD_TEXT.validTo;
   }
   if (draft.message.trim().length > MAX_OFFER_MESSAGE_LENGTH)
@@ -90,13 +128,15 @@ function draftProblems(draft: Draft, now: number): Problems {
   return problems;
 }
 
+/** Jen po `draftProblems` bez chyb: oba časy jsou existující místní okamžiky. */
+const isoOf = (local: string) =>
+  new Date(localInstant(local) as number).toISOString();
+
 const toInput = (animalId: string, draft: Draft): CreateOfferInput => ({
   animalId,
   regionId: draft.regionId as RegionId,
-  ...(draft.startNow
-    ? {}
-    : { validFrom: new Date(draft.validFrom).toISOString() }),
-  validTo: draft.validTo ? new Date(draft.validTo).toISOString() : null,
+  ...(draft.startNow ? {} : { validFrom: isoOf(draft.validFrom) }),
+  validTo: draft.validTo ? isoOf(draft.validTo) : null,
   message: draft.message.trim() || null,
 });
 
@@ -213,14 +253,17 @@ function OfferForm({ animal }: { animal: Animal }) {
       if (!guard.isCurrent()) return;
       await client.invalidateQueries({ queryKey: offerKey });
       if (!guard.isCurrent()) return;
-      const result =
-        offer.status === 'SCHEDULED'
-          ? `Nabídka zvířete ${animal.name} je naplánovaná od ${formatDateTime(offer.validFrom)}.`
-          : `Nabídka zvířete ${animal.name} byla zveřejněna.`;
+      // Údaje potvrzení jen do cache svázané s účtem (mazané při změně relace);
+      // historie prohlížeče nese jen ID nabídky, nikdy jméno zvířete ani termín.
+      const confirmation: CreatedOffer = { animalName: animal.name, offer };
+      client.setQueryData(
+        createdOfferQuery(session.identity.userId, offer.id).queryKey,
+        confirmation,
+      );
       // `replace`: Zpět v prohlížeči nevrátí odeslaný formulář.
       void navigate(MY_OFFERS_PATH, {
         replace: true,
-        state: { result } satisfies ResultState,
+        state: { createdOfferId: offer.id } satisfies CreatedOfferState,
       });
     },
   });
