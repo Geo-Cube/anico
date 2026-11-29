@@ -1,15 +1,16 @@
 import type { OfferDetail } from '@anico/shared-schemas';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Send } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { AnimalFacts } from '@/features/animals/AnimalFacts';
 import { offerPhotoUrl, speciesLabel } from '@/features/animals/api';
 import { PhotoGallery } from '@/features/animals/PhotoGallery';
 import { DOCUMENT_TYPE_LABEL } from '@/features/documents/api';
+import { inquiryPath } from '@/features/inquiries/api';
 import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
-import { Button } from '@/shared/ui/button';
+import { Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { chipClassName, chipTone } from '@/shared/ui/chip';
 import { DateTime } from '@/shared/ui/date-time';
@@ -140,8 +141,14 @@ function OfferView({ offer }: { offer: OfferDetail }) {
           Kontaktní údaje ani soubory dokladů nejsou v nabídce dostupné.
         </p>
       </div>
-      <div className="border-t border-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         <BackButton>Zpět</BackButton>
+        {offer.canSendInquiry && (
+          <Link to={inquiryPath(offer.id)} className={buttonVariants()}>
+            <Send aria-hidden />
+            Odeslat poptávku
+          </Link>
+        )}
       </div>
     </section>
   );
@@ -150,8 +157,8 @@ function OfferView({ offer }: { offer: OfferDetail }) {
 /**
  * Detail nabídky pro ověřeného chovatele (US-06, WF 01). Cizí neaktivní nabídka
  * je pro server neexistující (404), proto má společnou hlášku s neexistující.
- * Odeslání poptávky (UC-07) frontend zatím nenabízí; `canSendInquiry` jen
- * vysvětluje, proč by nešla odeslat.
+ * Poptávku (UC-07) nabízí jen při `canSendInquiry`; jinak `InquiryNotice`
+ * vysvětlí proč.
  */
 export function OfferDetailPage() {
   const { offerId = '' } = useParams();

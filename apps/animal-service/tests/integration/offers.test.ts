@@ -1657,6 +1657,38 @@ describe('US-04 offers over HTTP with MongoDB', () => {
         .send({ message: '   ' })
         .expect(400);
     });
+
+    it('lets exactly one of two concurrent inquiries of the same sender win, 20 times in a row', async () => {
+      for (let round = 0; round < 20; round += 1) {
+        const animalId = await createAnimal(owner);
+        const created = await post(fixed, owner, {
+          animalId,
+          regionId: 'praha',
+        }).expect(201);
+        const responses = await Promise.all(
+          ['První', 'Druhá'].map((message) =>
+            request(fixed)
+              .post(`/offers/${created.body.id}/inquiries`)
+              .set(auth(stranger))
+              .send({ message }),
+          ),
+        );
+        expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+          201, 409,
+        ]);
+        expect(responses.find((r) => r.status === 409)!.body).toEqual({
+          error: 'Inquiry is already pending',
+        });
+
+        const doc = await animals().findOne({
+          _id: new Types.ObjectId(animalId),
+        });
+        const [stored] = doc?.offers as (StoredOfferDocument & {
+          inquiries: unknown[];
+        })[];
+        expect(stored!.inquiries).toHaveLength(1);
+      }
+    });
   });
 
   describe('UC06 GET /offers/:offerId', () => {

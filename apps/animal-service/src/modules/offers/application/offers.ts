@@ -196,7 +196,6 @@ export function offerUseCases(dependencies: {
     ): Promise<OfferView> {
       const identity = await breeder(actor);
       const now = clock();
-      // TODO(UC-07): nevyřízené (PENDING) poptávky stažené nabídky přejdou do „Vypršela“ s důvodem „Nabídka byla stažena“ – odvozením z withdrawnAt, bez zápisu (products.md:277).
       const withdrawn = await repository.withdraw(offerId, identity.userId, {
         at: now,
         by: identity.userId,
@@ -230,7 +229,7 @@ export function offerUseCases(dependencies: {
       const availability = inquiryAvailability({
         isOwner,
         status,
-        pendingInquiry: hasPendingInquiry(source.viewerInquiries),
+        pendingInquiry: hasPendingInquiry(source.viewerInquiries, status),
       });
       return {
         offer: source.offer,
@@ -285,6 +284,13 @@ export function offerUseCases(dependencies: {
       if (!target || target.ownerUserId === identity.userId)
         throw new OfferError(404, 'Offer not found');
 
+      // Neaktivní nabídka (A4) má přednost: na ni poptávku nepošle nikdo, ověření vlastníka je zbytečné.
+      const status = offerStatus(target.offer, now);
+      if (status !== 'ACTIVE')
+        throw new OfferError(409, 'Offer is no longer active', {
+          current: { id: target.offer.id, status },
+        });
+
       let ownerVerified: boolean;
       try {
         ownerVerified = await dependencies.verification.isVerified(
@@ -295,12 +301,6 @@ export function offerUseCases(dependencies: {
       }
       if (!ownerVerified)
         throw new OfferError(403, 'Offer owner is not verified');
-
-      const status = offerStatus(target.offer, now);
-      if (status !== 'ACTIVE')
-        throw new OfferError(409, 'Offer is no longer active', {
-          current: { id: target.offer.id, status },
-        });
 
       const inquiry: InquiryRecord = {
         id: newId(),

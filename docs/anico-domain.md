@@ -112,7 +112,7 @@ Přesná adresa se neeviduje.
 5. Nabídku **nelze upravit, znovu aktivovat ani smazat.** Stáhnout lze jen `SCHEDULED` a `ACTIVE`; stažená a skončená je konečná. Po stažení nebo skončení lze vytvořit novou.
 6. Smazání zvířete (UC-02/6) smaže i jeho nabídky.
 7. Cizí i neexistující zvíře/nabídka → 404, neověřený chovatel → 403.
-8. Poptávky: UC-07 (odeslání, `POST /offers/:offerId/inquiries`) existuje – poptávky jsou vnořené v nabídce (`animals.offers[].inquiries[]`), stav `PENDING`/`EXPIRED`, kontakty se nezpřístupňují. Vyřízení poptávek a sdílení kontaktů (US-08 až US-10) neexistuje. Doporučení: stav poptávky „Vypršela – Nabídka byla stažena“ odvodit z `withdrawn_at` nabídky; přechod při stažení zatím není implementován (komentář `TODO` ve stažení nabídky).
+8. Poptávky: UC-07 (odeslání, `POST /offers/:offerId/inquiries`) existuje – poptávky jsou vnořené v nabídce (`animals.offers[].inquiries[]`), stav `PENDING`/`EXPIRED`, kontakty se nezpřístupňují. Vyřízení poptávek a sdílení kontaktů (US-08 až US-10) neexistuje. `senderBreederId` nese **ID uživatele** odesílatele z přihlášení (`req.auth.userId`, stejný klíč jako `ownerUserId`), ne `breederId` z breeder-service; příjemce se neukládá, je to vlastník zvířete nabídky. Platný stav poptávky odvozuje `inquiryStatus` při čtení, bez zápisu: `PENDING` u nabídky `WITHDRAWN` nebo `EXPIRED` je `EXPIRED` („Vypršela“). Důvod vypršení se neukládá ani nevrací; doplní se se čtením poptávek v US-08.
 
 ### US-06 – Detail nabídky
 

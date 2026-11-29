@@ -1,47 +1,14 @@
-import type { OfferDetail } from '@anico/shared-schemas';
 import { screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { animalId, dogBreed } from './fixtures';
+import {
+  dogBreed,
+  offerFixture as offer,
+  offerId,
+  offerPhotoIds as photoIds,
+} from './fixtures';
 import { renderApp, withoutRetry } from './render-app';
 import { server, useApprovedBreeder } from './server';
-
-const offerId = '6740a1b2c3d4e5f601234567';
-const photoIds = ['6740a1b2c3d4e5f601234501', '6740a1b2c3d4e5f601234502'];
-
-const offer = (overrides: Partial<OfferDetail> = {}): OfferDetail => ({
-  id: offerId,
-  animalId,
-  regionId: 'jihomoravsky',
-  validFrom: '2026-11-18T15:30:00.000Z',
-  validTo: null,
-  message: 'Nabízím krytí.\nPodrobnosti domluvíme.',
-  status: 'ACTIVE',
-  animal: {
-    name: 'Rex z Modrého údolí',
-    species: 'dog',
-    breedId: dogBreed.id,
-    sex: 'male',
-    birthDate: '2022-05-14',
-    coatColor: null,
-    weightKg: 31,
-    city: 'Brno',
-    pedigreeNumber: 'CZ 123456',
-    microchipNumber: '203098100123456',
-    description: null,
-    photos: [
-      { id: photoIds[0]!, isPrimary: true },
-      { id: photoIds[1]!, isPrimary: false },
-    ],
-  },
-  verification: {
-    verified: true,
-    documentTypes: ['PEDIGREE', 'BREEDING_APPROVAL'],
-  },
-  canSendInquiry: true,
-  inquiryUnavailableReason: null,
-  ...overrides,
-});
 
 const respond = (body: object, status = 200) =>
   server.use(
@@ -134,6 +101,9 @@ describe('Detail nabídky (US-06)', () => {
       open();
 
       expect(await screen.findByText(text)).toBeVisible();
+      expect(
+        screen.queryByRole('link', { name: 'Odeslat poptávku' }),
+      ).not.toBeInTheDocument();
     },
   );
 

@@ -11,6 +11,7 @@ import {
   endedByLogout,
   useSession,
   useSessionExpiryCheck,
+  useSessionTabsSync,
   type LoginPageState,
 } from './session';
 
@@ -32,6 +33,11 @@ export function RequireSession({ loading }: { loading: ReactNode }) {
   const location = useLocation();
   const client = useQueryClient();
   const hadSession = useRef(false);
+  useSessionTabsSync(
+    session.data === undefined
+      ? undefined
+      : (session.data?.identity.userId ?? null),
+  );
   if (session.data) {
     hadSession.current = true;
     return (

@@ -17,6 +17,7 @@ import {
   canWithdraw,
   hasPendingInquiry,
   inquiryAvailability,
+  inquiryStatus,
   offerStatus,
   offerVisibleTo,
   planValidity,
@@ -923,6 +924,13 @@ describe('UC04-ACC guard', () => {
       offers: ReturnType<typeof useCases>['offers'],
       actor?: typeof owner,
     ) => offers.withdraw(actor, 'e'.repeat(24)),
+    submitInquiry: (
+      offers: ReturnType<typeof useCases>['offers'],
+      actor?: typeof owner,
+    ) =>
+      offers.submitInquiry(actor, 'e'.repeat(24), async () => ({
+        message: 'Ahoj',
+      })),
   };
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(
@@ -1112,6 +1120,58 @@ describe('UC-07 submit inquiry', () => {
     });
     expect(repository.appendInquiry).not.toHaveBeenCalled();
   });
+
+  it('answers 503 without writing when the offer owner cannot be verified', async () => {
+    const foreign = activeForeignOffer();
+    const { repository } = memoryRepository([
+      { animalId: ANIMAL_ID, ownerUserId: stranger.userId, offers: [foreign] },
+    ]);
+    const result = useCases(repository, {
+      isVerified: async (userId) => {
+        if (userId === stranger.userId) throw new Error('projection down');
+        return true;
+      },
+    }).offers.submitInquiry(owner, foreign.id, async () => ({
+      message: 'Ahoj',
+    }));
+
+    await expect(result).rejects.toMatchObject({
+      status: 503,
+      message: 'Breeder verification unavailable',
+    });
+    expect(repository.appendInquiry).not.toHaveBeenCalled();
+  });
+
+  it('reports an inactive offer (409) before checking its owner', async () => {
+    const withdrawn = record({
+      id: '3'.repeat(24),
+      ownerUserId: stranger.userId,
+      withdrawnAt: at(-1),
+      withdrawnBy: stranger.userId,
+    });
+    const { repository } = memoryRepository([
+      {
+        animalId: ANIMAL_ID,
+        ownerUserId: stranger.userId,
+        offers: [withdrawn],
+      },
+    ]);
+    const isVerified = vi.fn(async (userId: string) => userId === owner.userId);
+
+    await expect(
+      useCases(repository, { isVerified }).offers.submitInquiry(
+        owner,
+        withdrawn.id,
+        async () => ({ message: 'Ahoj' }),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'Offer is no longer active',
+      details: { current: { id: withdrawn.id, status: 'WITHDRAWN' } },
+    });
+    expect(isVerified).not.toHaveBeenCalledWith(stranger.userId);
+    expect(repository.appendInquiry).not.toHaveBeenCalled();
+  });
 });
 
 /** Pole nabídky, která v `NOW` dávají daný stav (ověřeno v testu `STATUS_FIELDS`). */
@@ -1143,18 +1203,45 @@ describe('UC06-VIS-4 offerVisibleTo', () => {
 
 describe('UC06-INQ-7 hasPendingInquiry', () => {
   it('is false for no inquiries and for expired ones only', () => {
-    expect(hasPendingInquiry([])).toBe(false);
-    expect(hasPendingInquiry([{ status: 'EXPIRED' }])).toBe(false);
+    expect(hasPendingInquiry([], 'ACTIVE')).toBe(false);
+    expect(hasPendingInquiry([{ status: 'EXPIRED' }], 'ACTIVE')).toBe(false);
     expect(
-      hasPendingInquiry([{ status: 'EXPIRED' }, { status: 'EXPIRED' }]),
+      hasPendingInquiry(
+        [{ status: 'EXPIRED' }, { status: 'EXPIRED' }],
+        'ACTIVE',
+      ),
     ).toBe(false);
   });
 
   it('is true when at least one inquiry is pending', () => {
-    expect(hasPendingInquiry([{ status: 'PENDING' }])).toBe(true);
+    expect(hasPendingInquiry([{ status: 'PENDING' }], 'ACTIVE')).toBe(true);
     expect(
-      hasPendingInquiry([{ status: 'EXPIRED' }, { status: 'PENDING' }]),
+      hasPendingInquiry(
+        [{ status: 'EXPIRED' }, { status: 'PENDING' }],
+        'ACTIVE',
+      ),
     ).toBe(true);
+  });
+});
+
+describe('UC-07 inquiryStatus', () => {
+  it.each([
+    ['ACTIVE', 'PENDING'],
+    ['SCHEDULED', 'PENDING'],
+    ['WITHDRAWN', 'EXPIRED'],
+    ['EXPIRED', 'EXPIRED'],
+  ] as const)(
+    'a PENDING inquiry of a %s offer reads as %s, without a write',
+    (offer, expected) => {
+      expect(inquiryStatus('PENDING', offer)).toBe(expected);
+      expect(hasPendingInquiry([{ status: 'PENDING' }], offer)).toBe(
+        expected === 'PENDING',
+      );
+    },
+  );
+
+  it('keeps a stored EXPIRED inquiry expired whatever the offer state', () => {
+    expect(inquiryStatus('EXPIRED', 'ACTIVE')).toBe('EXPIRED');
   });
 });
 
