@@ -113,19 +113,19 @@ S kurzorem jde o dva příkazy nad `animals`, bez kurzoru o jeden; nic se nezapi
      (`createdAt < c` ∨ (`createdAt = c` ∧ `_id < c_id`)). Bez druhého `$match` by se zvíře se starou staženou nabídkou
      v kraji A a aktivní nabídkou v kraji B vrátilo i pro filtr A.
    - `$sort { offers.createdAt: -1, offers._id: -1 }` → `$limit` → inkluzní `$project`: profil zvířete,
-     `photos._id`/`isPrimary`, `documents.documentType`/`isCurrent`/`assessmentStatus` a `offers`. Reference na
-     soubory, `variants`, `rejectionReason`, `reviewedBy` ani `submittedBy` se nečtou.
-3. `ownerUserId` se načte jen kvůli doménovému `OfferRecord`; router ho do odpovědi nepřevezme.
+     `photos._id`/`isPrimary`, `documents.documentType`/`isCurrent`/`assessmentStatus` a vyjmenovaná pole nabídky
+     (`_id`, `regionId`, `validFrom`, `validTo`, `message`, `createdAt`, `createdBy`, `withdrawnAt`, `withdrawnBy`).
+     Poptávky (`offers.inquiries`), reference na soubory, `variants`, `rejectionReason`, `reviewedBy` ani `submittedBy`
+     se z DB nečtou.
+3. `ownerUserId` a audit nabídky se načtou jen kvůli doménovému `OfferRecord`; router je do odpovědi nepřevezme.
 
-**Indexy a objem.** Pro vyhledávání neexistuje žádný specializovaný index. První `$match` prochází kolekci `animals`
-a řazení probíhá v paměti nad aktivními nabídkami. Pro objem MVP to stačí: na zvíře připadá nejvýše jedna blokující
-nabídka, takže počet aktivních nabídek ≤ počet zvířat. Až to přestane stačit, je dalším krokem multikey index
-`{ 'offers.withdrawnAt': 1, 'offers.regionId': 1, 'offers.createdAt': -1 }` nebo vyčlenění nabídek do vlastní kolekce
-(ADR-0008, „Důsledky“). Obojí znamená novou migraci a měření.
-
-**Známá nadbytečnost.** `$project` bere celé `offers`, tedy i `offers.inquiries` rozbalené nabídky. Poptávky
-repozitář neopustí (`toDomain` mapuje jen pole nabídky), jen se zbytečně přenášejí z DB. Zúžení projekce na pole
-nabídky je bezpečná optimalizace bez změny kontraktu.
+**Indexy a objem (rozhodnutí 29. 11. 2026: neřešit).** Pro vyhledávání neexistuje žádný specializovaný index. První
+`$match` prochází kolekci `animals` a řazení probíhá v paměti nad aktivními nabídkami. Pro objem MVP to stačí: na zvíře
+připadá nejvýše jedna blokující nabídka, takže počet aktivních nabídek ≤ počet zvířat. Prostý multikey index nad
+`offers.*` by nepomohl: řazení po `$unwind` index neobslouží a podmínka `withdrawnAt: null` sedí i na zvířata bez
+nabídek. Až vyhledávání zpomalí (desítky tisíc zvířat nebo pomalé `GET /offers` v monitoringu), dalším krokem je
+vyčlenění nabídek do vlastní kolekce s indexem (ADR-0008, „Důsledky“), nebo částečný index s podmínkou na existenci
+nabídky. Obojí znamená novou migraci a měření.
 
 ## 5. Frontend (`apps/frontend/src/features/offers/`)
 

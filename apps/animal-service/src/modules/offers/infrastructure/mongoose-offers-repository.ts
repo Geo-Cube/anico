@@ -376,7 +376,7 @@ export function mongooseOffersRepository(
           isCurrent: boolean;
           assessmentStatus: string;
         }[];
-        offers: StoredOffer;
+        offers: Omit<StoredOffer, 'inquiries'>;
       }
 
       const rows = await model.aggregate<AggregatedOfferRow>([
@@ -399,7 +399,16 @@ export function mongooseOffersRepository(
             'documents.documentType': 1,
             'documents.isCurrent': 1,
             'documents.assessmentStatus': 1,
-            offers: 1,
+            // pole nabídky vyjmenovaná: poptávky (odesílatelé, zprávy) se z DB nečtou
+            'offers._id': 1,
+            'offers.regionId': 1,
+            'offers.validFrom': 1,
+            'offers.validTo': 1,
+            'offers.message': 1,
+            'offers.createdAt': 1,
+            'offers.createdBy': 1,
+            'offers.withdrawnAt': 1,
+            'offers.withdrawnBy': 1,
           },
         },
       ]);

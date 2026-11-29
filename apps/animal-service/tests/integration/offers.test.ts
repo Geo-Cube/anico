@@ -3089,9 +3089,9 @@ describe('US-04 offers over HTTP with MongoDB', () => {
         client.off('commandStarted', listener);
       }
 
-      const pipeline = JSON.stringify(
-        commands.find((c) => c.name === 'aggregate')!.command.pipeline,
-      );
+      const pipeline = commands.find((c) => c.name === 'aggregate')!.command
+        .pipeline as Record<string, unknown>[];
+      const serialized = JSON.stringify(pipeline);
       for (const unwanted of [
         'fileReference',
         'variants',
@@ -3100,8 +3100,32 @@ describe('US-04 offers over HTTP with MongoDB', () => {
         'rejectionReason',
         'reviewedBy',
         'submittedBy',
+        'inquiries',
       ])
-        expect(pipeline).not.toContain(unwanted);
+        expect(serialized).not.toContain(unwanted);
+      // nabídka jen po polích: celé `offers` by s sebou neslo poptávky (odesílatele a zprávy)
+      const projection = pipeline.find((stage) => '$project' in stage)!
+        .$project as Record<string, unknown>;
+      expect(Object.values(projection).every((value) => value === 1)).toBe(
+        true,
+      );
+      expect(
+        Object.keys(projection)
+          .filter((path) => path === 'offers' || path.startsWith('offers.'))
+          .sort(),
+      ).toEqual(
+        [
+          'offers._id',
+          'offers.regionId',
+          'offers.validFrom',
+          'offers.validTo',
+          'offers.message',
+          'offers.createdAt',
+          'offers.createdBy',
+          'offers.withdrawnAt',
+          'offers.withdrawnBy',
+        ].sort(),
+      );
     });
   });
 });

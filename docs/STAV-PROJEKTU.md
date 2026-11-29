@@ -59,8 +59,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 
 ## 4. Zbývá – implementace
 
-1. **US-05 výkon vyhledávání** – `GET /offers` nemá specializovaný index a `$project` zbytečně čte i poptávky
-   rozbalené nabídky ([návrh §4](design/uc-05-vyhledavani-nabidek.md#4-datový-přístup)). Pro objem MVP to nevadí.
+1. **US-05 výkon vyhledávání** – `GET /offers` nemá specializovaný index; podle rozhodnutí z 29. 11. se pro MVP neřeší
+   ([návrh §4](design/uc-05-vyhledavani-nabidek.md#4-datový-přístup)).
 2. **Zátěžové a kontraktní testy nabídek** – `load/` ani `npm run test:contract` `GET /offers` zatím nekryjí.
 3. **US-04 frontend** – vytvoření nabídky, Moje nabídky a stažení nabídky ve frontendu nejsou
    (`GET /offers/mine` ani `withdraw` frontend nevolá). Úprava, reaktivace a smazání nabídky nejsou ani v backendu.
