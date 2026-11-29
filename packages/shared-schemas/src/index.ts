@@ -221,7 +221,6 @@ export const VerificationSummarySchema = z.strictObject({
 });
 export type VerificationSummary = z.infer<typeof VerificationSummarySchema>;
 export {
-  IdentityEmailSchema,
   IdentitySchema,
   RoleSchema,
   type Identity,

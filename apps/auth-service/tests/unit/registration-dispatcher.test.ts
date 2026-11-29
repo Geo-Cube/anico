@@ -124,6 +124,17 @@ describe('registration dispatcher', () => {
     await dispatcher.stop();
   });
 
+  it('publishes a stored event whose email is longer than 254 characters', async () => {
+    const { dispatcher, outbox, publisher, claim } = setup();
+    (claim.event as { data: { email: string | null } }).data.email =
+      `${'x'.repeat(255)}@example.test`;
+    outbox.claim.mockResolvedValueOnce(claim);
+    expect(await dispatcher.once()).toBe(true);
+    expect(publisher.publish).toHaveBeenCalledOnce();
+    expect(outbox.published).toHaveBeenCalledWith(claim, now);
+    expect(outbox.invalid).not.toHaveBeenCalled();
+  });
+
   it('stop wakes an idle pause immediately and closes the publisher', async () => {
     const { dispatcher, outbox, publisher } = setup();
     dispatcher.start();
@@ -164,21 +175,17 @@ describe('registration dispatcher', () => {
     },
   );
 
-  it.each(['contract', 'eventId', 'userId', 'legacy email', 'size'])(
+  it.each(['contract', 'eventId', 'userId', 'size'])(
     'quarantines an event with invalid %s without publishing',
     async (kind) => {
       const { dispatcher, outbox, publisher, claim } = setup();
-      const event = claim.event as {
-        occurredAt: string;
-        data: { email: string | null };
-      };
+      const event = claim.event as { data: { email: string | null } };
       if (kind === 'contract') claim.event = { ...event, type: 'other' };
       if (kind === 'eventId') claim.eventId = randomUUID();
       if (kind === 'userId') claim.userId = randomUUID();
-      if (kind === 'legacy email') event.data.email = `${'x'.repeat(255)}@a.cz`;
+      // Schéma délku e-mailu neomezuje (starší účty); zachytí ho až limit velikosti zprávy.
       if (kind === 'size') {
-        // ISO schéma dovoluje libovolnou přesnost zlomku sekundy; limit zprávy platí i pro platný JSON.
-        event.occurredAt = `2026-11-06T12:00:00.${'1'.repeat(16384)}Z`;
+        event.data.email = `${'x'.repeat(16384)}@a.cz`;
         expect(UserRegisteredEventSchema.safeParse(event).success).toBe(true);
       }
       outbox.claim.mockResolvedValueOnce(claim);

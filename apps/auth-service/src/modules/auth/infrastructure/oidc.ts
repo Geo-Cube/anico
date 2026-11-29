@@ -2,7 +2,6 @@ import * as oidc from 'openid-client';
 import { importPKCS8, SignJWT } from 'jose';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { IdentityEmailSchema } from '@anico/shared-schemas';
 import type {
   ExternalIdentity,
   Provider,
@@ -24,7 +23,7 @@ const issuers: Record<Provider, string> = {
 const claimsSchema = z.object({
   iss: z.string(),
   sub: z.string().min(1).max(512),
-  email: IdentityEmailSchema.optional(),
+  email: z.email().optional(),
   given_name: z.string().max(200).optional(),
   family_name: z.string().max(200).optional(),
 });
@@ -136,7 +135,10 @@ export function oidcProvider(
         subject: claims.sub,
         givenName,
         familyName,
-        email: claims.email ?? null,
+        // Adresu nad 254 znaků (RFC 5321) neukládáme: nový účet vznikne bez e-mailu a jeho
+        // registrační událost nepřeroste limit zprávy. Existující účet se nemění (upsert jen
+        // při vložení), takže přihlášení nikoho nezablokuje a čtecí schémata limit nemají.
+        email: claims.email && claims.email.length <= 254 ? claims.email : null,
       };
     },
   };

@@ -63,12 +63,9 @@ describe('IdentitySchema', () => {
     roles: ['breeder'],
   };
 
-  it('přijme maximálně 254 znaků e-mailové adresy', () => {
-    const email = `${'x'.repeat(241)}@example.test`;
+  it('přijme uložený e-mail delší než 254 znaků (účty z doby před limitem na vstupu OIDC)', () => {
+    const email = `${'x'.repeat(255)}@example.test`;
     expect(IdentitySchema.parse({ ...identity, email }).email).toBe(email);
-    expect(
-      IdentitySchema.safeParse({ ...identity, email: `x${email}` }).success,
-    ).toBe(false);
   });
 
   it.each(['is_verified', 'isVerified', 'breeder_id', 'reviewed_by'])(

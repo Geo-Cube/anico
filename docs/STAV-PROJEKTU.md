@@ -9,22 +9,22 @@ nejsou totéž jako ověřené nasazení.
 
 ## 1. Funguje a je ověřené
 
-| Oblast                  | Co máme                                                                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vývojový základ         | npm workspaces + Turborepo, React/Vite, Express/TypeScript, MongoDB/Mongoose, sdílené Zod kontrakty, generátory služeb/modulů/FE funkcí                                            |
-| Kontroly změn           | Prettier, Husky, Vitest/Supertest, dočasná testovací MongoDB a NATS, coverage, Gitleaks, chráněné `dev`/`main` a code-owner review; akce v CI připnuté na SHA, Dependabot (PR #50) |
-| Automatizace testů      | CI před publikací image spouští kontrakty a Playwright. Aktuální větev navíc ověřuje US-04–UC-07 samostatným kontraktem nabídek, rozšířeným E2E a orientační zátěží vyhledávání.   |
-| Opravy v aktuální větvi | E-mail OIDC přes 254 znaků se odmítá před registrací, zkrácený soubor nepůjde dokončit a doplnění dokladu po souběhu zobrazí hlášku i po obnovení historie.                        |
-| QA nabídek              | [US-04](qa/uc-04-test-plan.md), [US-05](qa/uc-05-test-plan.md), [US-06](qa/uc-06-test-plan.md), [UC-07](qa/uc-07-test-plan.md).                                                    |
-| Týmový dev              | Automatické CI → GHCR → Coolify; frontend, auth, breeder, animal a ukázkový backend ze stejného commitu                                                                            |
-| Přístup týmu            | Cloudflare GitHub Access pro dev a administraci, databázový tunel a osobní DB oprávnění podle služby; osobní DB konfigurace týmu fungují (potvrzeno 9. 11.)                        |
-| Google a Microsoft      | Skutečné přihlášení a odhlášení obou poskytovatelů na `dev.anico.online` potvrzené v prohlížeči                                                                                    |
-| Ochrana API             | Gateway ověřuje relaci, backendy ověřují podepsaný JWT přes `@anico/auth`; anonymní a podvržené požadavky odmítnuté (401), aplikační a DB porty nejsou veřejné                     |
-| Lokální přihlášení      | Google/Microsoft login, osobní DB, podepsaná identita do lokálního i sdíleného API a logout jsou ověřené. Gateway 3 i migrace jsou nasazené; po logoutu chráněná API vracejí 401   |
-| Role                    | Nový účet dostává `breeder`. První Google vlastník je jmenovaný a audit ověřený; API pro jmenování admina existuje a je testované. Vlastník nechal Google/Microsoft účty oddělené  |
-| Události (NATS)         | Privátní JetStream, outbox a publisher registrací (PR #25/#26); stream `ANICO_BREEDER_VERIFICATIONS` a consumer `animal-verified-breeders` nasazené 6. 11. (PR #37), pending 0     |
-| Konfigurace serveru     | Pulumi + Ansible, firewall, Docker log rotation, oddělené sítě a secrets; ověřený release zaregistrovaný pro obnovu                                                                |
-| Monitoring devu         | [GlitchTip](../infrastructure/MONITORING.md) na VPS (kontejnery `anico-glitchtip*` healthy) a `anico-watchdog.timer` pro Healthchecks.io běží (29. 11.); DSN jako secret soubor    |
+| Oblast                  | Co máme                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vývojový základ         | npm workspaces + Turborepo, React/Vite, Express/TypeScript, MongoDB/Mongoose, sdílené Zod kontrakty, generátory služeb/modulů/FE funkcí                                                                                |
+| Kontroly změn           | Prettier, Husky, Vitest/Supertest, dočasná testovací MongoDB a NATS, coverage, Gitleaks, chráněné `dev`/`main` a code-owner review; akce v CI připnuté na SHA, Dependabot (PR #50)                                     |
+| Automatizace testů      | CI před publikací image spouští kontrakty a Playwright. Aktuální větev navíc ověřuje US-04–UC-07 samostatným kontraktem nabídek, rozšířeným E2E a orientační zátěží vyhledávání.                                       |
+| Opravy v aktuální větvi | E-mail z OIDC nad 254 znaků se k novému účtu neuloží (starší účty, tokeny i čekající události zůstávají platné), zkrácený soubor nepůjde dokončit a doplnění dokladu po souběhu zobrazí hlášku i po obnovení historie. |
+| QA nabídek              | [US-04](qa/uc-04-test-plan.md), [US-05](qa/uc-05-test-plan.md), [US-06](qa/uc-06-test-plan.md), [UC-07](qa/uc-07-test-plan.md).                                                                                        |
+| Týmový dev              | Automatické CI → GHCR → Coolify; frontend, auth, breeder, animal a ukázkový backend ze stejného commitu                                                                                                                |
+| Přístup týmu            | Cloudflare GitHub Access pro dev a administraci, databázový tunel a osobní DB oprávnění podle služby; osobní DB konfigurace týmu fungují (potvrzeno 9. 11.)                                                            |
+| Google a Microsoft      | Skutečné přihlášení a odhlášení obou poskytovatelů na `dev.anico.online` potvrzené v prohlížeči                                                                                                                        |
+| Ochrana API             | Gateway ověřuje relaci, backendy ověřují podepsaný JWT přes `@anico/auth`; anonymní a podvržené požadavky odmítnuté (401), aplikační a DB porty nejsou veřejné                                                         |
+| Lokální přihlášení      | Google/Microsoft login, osobní DB, podepsaná identita do lokálního i sdíleného API a logout jsou ověřené. Gateway 3 i migrace jsou nasazené; po logoutu chráněná API vracejí 401                                       |
+| Role                    | Nový účet dostává `breeder`. První Google vlastník je jmenovaný a audit ověřený; API pro jmenování admina existuje a je testované. Vlastník nechal Google/Microsoft účty oddělené                                      |
+| Události (NATS)         | Privátní JetStream, outbox a publisher registrací (PR #25/#26); stream `ANICO_BREEDER_VERIFICATIONS` a consumer `animal-verified-breeders` nasazené 6. 11. (PR #37), pending 0                                         |
+| Konfigurace serveru     | Pulumi + Ansible, firewall, Docker log rotation, oddělené sítě a secrets; ověřený release zaregistrovaný pro obnovu                                                                                                    |
+| Monitoring devu         | [GlitchTip](../infrastructure/MONITORING.md) na VPS (kontejnery `anico-glitchtip*` healthy) a `anico-watchdog.timer` pro Healthchecks.io běží (29. 11.); DSN jako secret soubor                                        |
 
 ## 2. Nasazené na devu, ale neověřené průchodem v prohlížeči
 
