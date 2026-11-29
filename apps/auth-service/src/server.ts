@@ -13,6 +13,7 @@ if (process.env.AUTH_TRUSTED_PROXY_CIDRS_FILE)
 import { pino } from 'pino';
 import { z } from 'zod';
 import { createApp } from './app.js';
+import { rateLimitPerMinute } from './config.js';
 import { createModules } from './modules/index.js';
 import { migrateDatabase } from './database/engine.js';
 import { loadMigrations } from './database/registry.js';
@@ -105,6 +106,7 @@ try {
     modules: await createModules(connection),
     apiDocs: apiDocsEnabled(process.env),
     trustedProxyCidrs: env.AUTH_TRUSTED_PROXY_CIDRS,
+    rateLimitPerMinute: rateLimitPerMinute(process.env),
     isReady: () => !stopping && connection.readyState === 1,
   });
   const server = app.listen(env.PORT, env.HOST, () =>

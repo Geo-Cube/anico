@@ -213,6 +213,10 @@ jen `/health`, `/ready`, `/internal/verify`. JWKS není výjimka: vyčerpaný
 veřejný klient jej už nenačte, interní backend s odlišným socketem má vlastní
 bucket (ověřeno HTTP boundary testem, nikoli zátěží v nasazení).
 
+`AUTH_RATE_LIMIT_PER_MINUTE` limit mění (celé číslo 1–10000, výchozí 120). V produkci
+(`NODE_ENV=production`) ho lze jen snížit; vyšší hodnota zastaví start služby. Zvyšuje ho
+jen lokální E2E stack, kde všechny prohlížeče sdílí jednu IP (`e2e/README.md`).
+
 `AUTH_TRUSTED_PROXY_CIDRS` je explicitní čárkami oddělený seznam IPv4/IPv6
 CIDR. Bez konfigurace je prázdný: klienta určuje socket, nikoli hlavička.
 `AUTH_TRUSTED_PROXY_CIDRS_FILE` načte tentýž seznam ze souboru při startu a

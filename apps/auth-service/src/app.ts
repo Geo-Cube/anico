@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
+import { DEFAULT_RATE_LIMIT_PER_MINUTE } from './config.js';
 import { ZodError } from 'zod';
 import { AuthError } from './modules/auth/domain/auth.js';
 import { healthRouter } from './health/health-router.js';
@@ -17,6 +18,8 @@ export function createApp(dependencies: {
   apiDocs?: boolean;
   /** Explicitní CIDR proxy; neznámý socket nikdy nesmí určovat klienta hlavičkou. */
   trustedProxyCidrs?: string[];
+  /** Požadavky na klienta za minutu (`rateLimitPerMinute` z konfigurace). */
+  rateLimitPerMinute?: number;
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -40,7 +43,7 @@ export function createApp(dependencies: {
   app.use(
     rateLimit({
       windowMs: 60000,
-      limit: 120,
+      limit: dependencies.rateLimitPerMinute ?? DEFAULT_RATE_LIMIT_PER_MINUTE,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       // Express ignoruje nedůvěryhodné hlavičky; validátor je nesmí vypisovat.

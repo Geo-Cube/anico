@@ -49,11 +49,12 @@ try {
 
 `startStack(options?)`:
 
-| Volba            | Význam                                                 |
-| ---------------- | ------------------------------------------------------ |
-| `logDir`         | adresář pro `auth.log`, `breeder.log`, `animal.log`    |
-| `logLevel`       | úroveň pino logů služeb (výchozí `info`)               |
-| `readyTimeoutMs` | limit čekání na `/ready` všech služeb (výchozí 60 000) |
+| Volba                    | Význam                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `logDir`                 | adresář pro `auth.log`, `breeder.log`, `animal.log`                                |
+| `logLevel`               | úroveň pino logů služeb (výchozí `info`)                                           |
+| `readyTimeoutMs`         | limit čekání na `/ready` všech služeb (výchozí 60 000)                             |
+| `authRateLimitPerMinute` | limit auth na klienta za minutu; bez volby produkční 120 (sada E2E nastavuje 1000) |
 
 Vrací `Stack`:
 
@@ -124,12 +125,13 @@ ostatní `/api/*` proto vrací 404.
 
 ## Známá omezení
 
-- auth-service má rate limit 120 požadavků/min na IP; za gateway jde vše
-  z `127.0.0.1` (stejně jako v nasazení za Traefikem jeden bucket) a celá sada
-  doběhne do minuty. K 29. 11. 2026 udělá 108 limitovaných požadavků (`/session`,
-  `/test-accounts`); nad limitem auth vrací 429 a selžou i nesouvisející testy.
-  Nové testy mají preferovat navigaci v aplikaci před `page.goto` a nezakládat
-  testovací účty navíc. Počet: `GET`/`POST` mimo `/health`, `/ready`
-  a `/internal/verify` v `stack-logs/auth.log`.
+- auth-service má v nasazení limit 120 požadavků/min na IP (`AUTH_RATE_LIMIT_PER_MINUTE`,
+  v produkci jen snížitelný). V E2E jdou všechny prohlížeče z `127.0.0.1` do jednoho
+  bucketu, proto `global-setup.ts` limit zvyšuje na 1000; samotný limit ověřuje
+  `apps/auth-service/tests/unit/rate-limit.test.ts` a zátěžová sonda (`load/`, výchozí 120).
+- Chovatele pro testy mimo UC-01 připravuje fixture `seedBreeder` přímo v DB auth
+  a přes API breeder-service (žádost, schválení, čekání na projekci v animal-service).
+  Tok ověření v UI i testovací účty pokrývá `overeni-chovatele.spec.ts`; jinde se
+  neopakuje. `breeder.api(...)` slouží k přípravě dat, ověřované kroky jdou přes UI.
 - Po `SIGKILL` launcheru zůstanou dočasné adresáře v `$TMPDIR`
   (`anico-e2e-*`, `anico-dev-verification-*`); procesy ne.
