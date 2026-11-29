@@ -71,7 +71,7 @@ export function InquirySentPage() {
         title="Potvrzení už není k dispozici"
         action={
           <Link
-            to={offerPath(offerId)}
+            to={{ pathname: offerPath(offerId), search: location.search }}
             className={buttonVariants({ variant: 'outline' })}
           >
             Zpět na detail nabídky
@@ -97,7 +97,10 @@ export function InquirySentPage() {
       <div className="space-y-4">
         <Breadcrumb
           items={[
-            { label: 'Nabídky', to: OFFERS_PATH },
+            {
+              label: 'Nabídky',
+              to: { pathname: OFFERS_PATH, search: location.search },
+            },
             { label: 'Odeslaná poptávka' },
           ]}
         />
@@ -131,7 +134,10 @@ export function InquirySentPage() {
         pozdější schválení poptávky.
       </p>
       <div className="flex justify-end">
-        <Link to={OFFERS_PATH} className={buttonVariants()}>
+        <Link
+          to={{ pathname: OFFERS_PATH, search: location.search }}
+          className={buttonVariants()}
+        >
           Zpět na nabídky
         </Link>
       </div>

@@ -1,18 +1,15 @@
 import type { OfferDetail } from '@anico/shared-schemas';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, CheckCircle2, Send } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { ArrowLeft, Check, Send } from 'lucide-react';
+import { Link, useLocation, useParams } from 'react-router';
 import { AnimalFacts } from '@/features/animals/AnimalFacts';
 import { offerPhotoUrl, speciesLabel } from '@/features/animals/api';
 import { PhotoGallery } from '@/features/animals/PhotoGallery';
 import { DOCUMENT_TYPE_LABEL } from '@/features/documents/api';
 import { inquiryPath } from '@/features/inquiries/api';
-import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { chipClassName, chipTone } from '@/shared/ui/chip';
 import { DateTime } from '@/shared/ui/date-time';
 import { PageHeader } from '@/shared/ui/page-header';
 import {
@@ -20,24 +17,8 @@ import {
   NotFoundPanel,
   QueryErrorState,
 } from '@/shared/ui/state-panel';
-import { OFFER_STATUS_LABEL, offerQuery, regionName } from './api';
-
-/** Bez seznamu nabídek (US-05) vede „Zpět“ na předchozí stránku, jinak na zvířata. */
-function BackButton({ children }: { children: ReactNode }) {
-  const navigate = useNavigate();
-  const { key } = useLocation();
-  return (
-    <Button
-      variant="outline"
-      onClick={() =>
-        void (key === 'default' ? navigate('/zvirata') : navigate(-1))
-      }
-    >
-      <ArrowLeft aria-hidden />
-      {children}
-    </Button>
-  );
-}
+import { OFFER_STATUS_LABEL, OFFERS_PATH, offerQuery, regionName } from './api';
+import { VerificationChip } from './VerificationChip';
 
 /** Proč nelze poslat poptávku; aktivní cizí nabídka (`null`) hlášku nemá. */
 function InquiryNotice({ offer }: { offer: OfferDetail }) {
@@ -65,22 +46,11 @@ function InquiryNotice({ offer }: { offer: OfferDetail }) {
   }
 }
 
-function VerificationChip({ verified }: { verified: boolean }) {
-  return (
-    <span
-      className={cn(
-        chipClassName,
-        'gap-1.5 text-xs font-semibold',
-        verified ? chipTone.ok : chipTone.neutral,
-      )}
-    >
-      {verified && <CheckCircle2 className="size-4" aria-hidden />}
-      {verified ? 'Ověřeno' : 'Bez ověřených dokladů'}
-    </span>
-  );
-}
-
-function OfferView({ offer }: { offer: OfferDetail }) {
+/**
+ * Adresa detailu nese filtry vyhledávání (`?species=…`); „Zpět na nabídky“
+ * i formulář poptávky je předávají dál, takže se výsledky vrátí se stejnými filtry.
+ */
+function OfferView({ offer, search }: { offer: OfferDetail; search: string }) {
   const { animal, verification } = offer;
   return (
     <section className="space-y-8">
@@ -142,9 +112,18 @@ function OfferView({ offer }: { offer: OfferDetail }) {
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-        <BackButton>Zpět</BackButton>
+        <Link
+          to={{ pathname: OFFERS_PATH, search }}
+          className={buttonVariants({ variant: 'outline' })}
+        >
+          <ArrowLeft aria-hidden />
+          Zpět na nabídky
+        </Link>
         {offer.canSendInquiry && (
-          <Link to={inquiryPath(offer.id)} className={buttonVariants()}>
+          <Link
+            to={{ pathname: inquiryPath(offer.id), search }}
+            className={buttonVariants()}
+          >
             <Send aria-hidden />
             Odeslat poptávku
           </Link>
@@ -162,6 +141,7 @@ function OfferView({ offer }: { offer: OfferDetail }) {
  */
 export function OfferDetailPage() {
   const { offerId = '' } = useParams();
+  const { search } = useLocation();
   const query = useQuery(offerQuery(offerId));
   if (query.isPending) return <LoadingText>Načítám nabídku…</LoadingText>;
   if (query.isError)
@@ -173,13 +153,13 @@ export function OfferDetailPage() {
         notFound={
           <NotFoundPanel
             title="Nabídka není dostupná"
-            to="/zvirata"
-            backLabel="Moje zvířata"
+            to={{ pathname: OFFERS_PATH, search }}
+            backLabel="Zpět na nabídky"
           >
             Nabídka není dostupná nebo již není aktivní.
           </NotFoundPanel>
         }
       />
     );
-  return <OfferView offer={query.data} />;
+  return <OfferView offer={query.data} search={search} />;
 }

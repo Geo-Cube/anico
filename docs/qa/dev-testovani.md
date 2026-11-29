@@ -1,9 +1,10 @@
-# Testování na devu – UC-01, UC-02, UC-03
+# Testování na devu – UC-01, UC-02, UC-03, US-06
 
 Ruční scénáře pro `https://dev.anico.online` (prohlížeč + skutečné API, gateway, NATS).
-Doplňují automatické plány [UC-01](uc-01-test-plan.md) a [UC-03](uc-03-test-plan.md);
-pravidla jsou v [doméně](../anico-domain.md), [návrhu UC-02](../design/uc-02-zvirata.md)
-a [návrhu UC-03](../design/uc-03-doklady.md).
+Doplňují automatické plány [UC-01](uc-01-test-plan.md), [UC-03](uc-03-test-plan.md)
+a [US-06](uc-06-test-plan.md); pravidla jsou v [doméně](../anico-domain.md),
+[návrhu UC-02](../design/uc-02-zvirata.md), [návrhu UC-03](../design/uc-03-doklady.md)
+a [návrhu UC-06](../design/uc-06-detail-nabidky.md).
 
 Automatická obdoba hlavních toků běží přes `npm run test:e2e` v Chromiu nad vlastním
 lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty API a NATS ověřuje
@@ -12,7 +13,7 @@ lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty AP
 Ruční kolo zůstává potřebné pro skutečné OIDC, Access, Traefik a konfiguraci nasazení.
 
 Výsledek zapisuj do sloupce **Výsledek**: `OK`, `CHYBA #číslo-úkolu`, `BLOKOVÁNO (důvod)`
-nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §6).
+nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §7).
 Kritická chyba (přístup bez oprávnění, ztráta nebo napůl uložená data) se opravuje
 nebo eskaluje vlastníkovi ihned, nečeká na konec kola.
 
@@ -250,13 +251,37 @@ Formulářové kroky DEV-UC01-F\* vyžadují nasazený formulář; konzolové DE
 | DEV-UC03-14 | Chovatel na frontu a rozhodnutí: `call('GET','/api/animal/document-reviews')`, `call('POST','/api/animal/animals/<id>/documents/<docId>/decision', JSON.stringify({decision:'APPROVED'}))` | 403                                                                                                           | —        |
 | DEV-UC03-15 | Stažení vlastního souboru otevře prohlížeč jako přílohu (ne HTML stránku), i pro `skutecne-pdf-pojmenovane.exe`                                                                            | `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`                                          | —        |
 
-## 5. Protokol provedení
+## 5. US-06 – Detail nabídky napříč rolemi
+
+Role: vlastník `Tester Chovatel A`, cizí ověřený `Tester Chovatel B`, `Tester Neověřený` a anonymní okno.
+Nabídky ve frontendu zatím nejdou založit ani stáhnout (US-04), proto kroky A v konzoli (§1.4).
+Kraj `karlovarsky` (Karlovarský kraj) volíme, aby ve výsledcích nebyly cizí nabídky.
+Stav **Vypršelá** se na devu nevyvolává (`validTo` musí být v budoucnosti); pokrývají ho
+integrační testy (UC06-VIS-3).
+
+| ID          | Scénář a kroky                                                                                                                                                                                                           | Očekávání                                                                                                                                                                                                                                                                         | Výsledek |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| DEV-UC06-1  | A: zvíře se všemi údaji, 2+ fotografiemi a schváleným Průkazem původu (DEV-UC02-2, DEV-UC03-7) → `call('POST','/api/animal/offers', JSON.stringify({animalId:'<id>',regionId:'karlovarsky',message:'Krytí na jaře'}))`   | 201, `status: ACTIVE`, `validTo: null`                                                                                                                                                                                                                                            | —        |
+| DEV-UC06-2  | B: **Nabídky** → Druh, Plemeno, Kraj Karlovarský, Pohlaví → **Vyhledat**                                                                                                                                                 | Plemena jen zvoleného druhu, změna druhu plemeno zruší; filtry v URL; karta s hlavní fotografií, jménem, druhem, plemenem, pohlavím, krajem a zeleným **Ověřeno**                                                                                                                 | —        |
+| DEV-UC06-3  | B: **Zobrazit nabídku**                                                                                                                                                                                                  | Kraj, Platí od, „Do: Bez omezení“, zpráva; všechny údaje zvířete včetně města, čipu, průkazu původu a popisu; galerie začíná hlavní fotografií; **Ověřeno** u fotografie; v Ověřených dokladech jen schválené typy; věta o nedostupných kontaktech; tlačítko **Odeslat poptávku** | —        |
+| DEV-UC06-4  | B: **Zpět na nabídky**                                                                                                                                                                                                   | Stejná URL s filtry, formulář má stejné hodnoty, stejné výsledky                                                                                                                                                                                                                  | —        |
+| DEV-UC06-5  | B: konzole `call('GET','/api/animal/offers/<id>')`; otevřít adresu fotografie z galerie; `…/photos/<photoId>/file?size=original`                                                                                         | JSON bez `ownerUserId`, kontaktů, `fileName`, `documents`, `inquiries`; fotografie je JPEG zmenšenina (ne originál); neplatné `size` 400                                                                                                                                          | —        |
+| DEV-UC06-6  | A: otevře `/nabidky/<id>`                                                                                                                                                                                                | „Toto je vaše nabídka. Stav: Aktivní.“, bez **Odeslat poptávku**                                                                                                                                                                                                                  | —        |
+| DEV-UC06-7  | A: upraví jméno a město zvířete → B obnoví detail                                                                                                                                                                        | Detail ukazuje nové hodnoty (aktuální data, ne snapshot)                                                                                                                                                                                                                          | —        |
+| DEV-UC06-8  | B: pošle poptávku (UC-07) → znovu detail                                                                                                                                                                                 | „Poptávku k této nabídce jste již odeslali. Čeká na vyřízení.“, tlačítko chybí                                                                                                                                                                                                    | —        |
+| DEV-UC06-9  | A: `call('POST','/api/animal/offers/<id>/withdraw')` → B: detail, konzole `call('GET','/api/animal/offers/<id>')` a `call('GET','/api/animal/offers/ffffffffffffffffffffffff')`, adresa fotografie, výsledky vyhledávání | B: „Nabídka není dostupná“ s **Zpět na nabídky**; obě API 404 se stejným tělem; fotografie 404; karta ve výsledcích chybí. A: detail „Toto je vaše nabídka. Stav: Stažená.“                                                                                                       | —        |
+| DEV-UC06-10 | A: nabídka jiného zvířete s `validFrom` zítra (`new Date(Date.now()+864e5).toISOString()`) → B a A otevřou detail                                                                                                        | B: 404 „Nabídka není dostupná“; A: „Stav: Naplánovaná.“                                                                                                                                                                                                                           | —        |
+| DEV-UC06-11 | `Tester Neověřený`: `/nabidky`, `/nabidky/<id>`; konzole `call('GET','/api/animal/offers/<id>')`                                                                                                                         | „Nejdřív ověřte chovatelský účet“; API 403 `Breeder is not verified`                                                                                                                                                                                                              | —        |
+| DEV-UC06-12 | Anonymní okno: `/nabidky/<id>` → přihlásit se; bez relace `curl -i https://dev.anico.online/api/animal/offers/<id>` (s Access tokenem)                                                                                   | Přesměrování na `/prihlaseni?returnTo=…` a po přihlášení návrat na detail; API 401                                                                                                                                                                                                | —        |
+| DEV-UC06-13 | B: filtr bez výsledku (např. Kůň + Karlovarský kraj) → **Vymazat filtry**                                                                                                                                                | „Nenašli jsme žádnou nabídku“, filtry zůstanou; po vymazání výchozí seznam aktivních nabídek                                                                                                                                                                                      | —        |
+
+## 6. Protokol provedení
 
 | Datum | Release (commit na devu) | Tester | Provedeno | OK  | Chyby | Blokováno |
 | ----- | ------------------------ | ------ | --------- | --- | ----- | --------- |
 | —     | —                        | —      | —         | —   | —     | —         |
 
-## 6. Hlášení chyby
+## 7. Hlášení chyby
 
 GitHub issue s názvem `[QA dev] <ID scénáře>: <co je špatně>`:
 
