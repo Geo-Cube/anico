@@ -618,4 +618,69 @@ describe('Moje nabídky a stažení (US-04)', () => {
     expect(screen.getByText(/Nabídky krytí svých zvířat/)).toBeVisible();
     expect(list).not.toHaveBeenCalled();
   });
+
+  it('otevřený dialog stažení se po přepnutí účtu zavře a jméno zvířete zmizí', async () => {
+    mine([myOffer({ animal: { ...myOffer().animal, name: 'Rex' } })]);
+    const withdraw = vi.fn(() => HttpResponse.json(created()));
+    server.use(http.post(`/api/animal/offers/${offerId}/withdraw`, withdraw));
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    expect(
+      await screen.findByRole('dialog', {
+        name: 'Stáhnout nabídku zvířete Rex?',
+      }),
+    ).toBeVisible();
+
+    mine([]);
+    await switchAccount(client);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Zatím nemáte žádnou nabídku',
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Rex/)).not.toBeInTheDocument();
+    expect(withdraw).not.toHaveBeenCalled();
+  });
+
+  it('hláška o stažení po přepnutí účtu zmizí', async () => {
+    mine([myOffer()]);
+    server.use(
+      http.post(`/api/animal/offers/${offerId}/withdraw`, () =>
+        HttpResponse.json(created({ status: 'WITHDRAWN', canWithdraw: false })),
+      ),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Stáhnout nabídku',
+      }),
+    );
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla stažena.'),
+    ).toBeVisible();
+
+    mine([]);
+    await switchAccount(client);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Nabídka zvířete Argo byla stažena.'),
+      ).not.toBeInTheDocument(),
+    );
+  });
 });

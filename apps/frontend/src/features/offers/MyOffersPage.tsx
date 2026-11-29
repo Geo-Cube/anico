@@ -108,30 +108,30 @@ function OfferRow({
  * Novou nabídku chovatel zveřejní z detailu zvířete.
  */
 export function MyOffersPage() {
+  const { identity } = useCurrentSession();
+  // Výběr v dialogu stažení i hláška patří účtu, který je vytvořil. Po změně
+  // identity (i na otevřené stránce) se stránka připojí znovu: dialog se zavře
+  // a lokální stav s jménem zvířete předchozího účtu zmizí.
+  return <MyOffersView key={identity.userId} />;
+}
+
+function MyOffersView() {
   const query = useQuery(myOffersQuery);
   const session = useCurrentSession();
   const client = useQueryClient();
   const [withdrawing, setWithdrawing] = useState<MyOffer | null>(null);
-  // Hláška patří účtu, který stahoval; po přepnutí účtu na otevřené stránce zmizí.
-  const [result, setResult] = useState<{
-    userId: string;
-    text: string;
-  } | null>(null);
-  const userId = session.identity.userId;
+  const [result, setResult] = useState<string | null>(null);
 
   const withdraw = useMutation({
     mutationFn: async (offer: MyOffer) => {
       const guard = sessionGuard(client);
       await withdrawOffer(offer.id, session.csrfToken);
-      return { guard, name: offer.animal.name, userId };
+      return { guard, name: offer.animal.name };
     },
-    onSuccess: async ({ guard, name, userId: owner }) => {
+    onSuccess: async ({ guard, name }) => {
       if (!guard.isCurrent()) return;
       setWithdrawing(null);
-      setResult({
-        userId: owner,
-        text: `Nabídka zvířete ${name} byla stažena.`,
-      });
+      setResult(`Nabídka zvířete ${name} byla stažena.`);
       await client.invalidateQueries({ queryKey: offerKey });
     },
     // 409: stav se mezitím změnil (stažená/vypršelá jinde), seznam je zastaralý.
@@ -154,9 +154,9 @@ export function MyOffersPage() {
         actions={animalsLink}
       />
       <CreatedOfferMessage />
-      {result?.userId === userId && (
+      {result && (
         <Alert onDismiss={() => setResult(null)}>
-          <p>{result.text}</p>
+          <p>{result}</p>
         </Alert>
       )}
       {query.isPending ? (
