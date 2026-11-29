@@ -1,7 +1,8 @@
 import { Readable } from 'node:stream';
 import type { AnimalPhotoSize } from '@anico/shared-schemas';
 import type { FileStorage } from '../../../files/file-storage.js';
-import type { AnimalPhoto, PhotoResizer } from '../domain/entity.js';
+import type { AnimalPhoto } from '../domain/entity.js';
+import type { PhotoResizer } from '../domain/ports.js';
 
 async function readAll(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];

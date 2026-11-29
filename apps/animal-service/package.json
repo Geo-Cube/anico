@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
-    "test:integration": "vitest run tests/integration",
+    "test:integration": "vitest run tests/integration tests/http",
     "test:coverage": "vitest run --coverage",
     "openapi": "tsx scripts/openapi.ts",
     "db:status": "tsx --env-file-if-exists=.env src/database/cli.ts status",

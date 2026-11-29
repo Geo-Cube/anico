@@ -20,7 +20,7 @@ import {
   sanitizeFileName,
 } from '../../../files/file-content.js';
 import type { FileStorage } from '../../../files/file-storage.js';
-import type { BreederVerification } from '../../animal/domain/entity.js';
+import type { BreederVerification } from '../../animal/domain/ports.js';
 import {
   isReviewer,
   verifiedBreeder,

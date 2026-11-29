@@ -10,10 +10,8 @@ import {
   animalUseCases,
   type PhotoUpload,
 } from '../../src/modules/animal/application/animals.js';
-import type {
-  AnimalRecord,
-  AnimalRepository,
-} from '../../src/modules/animal/domain/entity.js';
+import type { AnimalRecord } from '../../src/modules/animal/domain/entity.js';
+import type { AnimalRepository } from '../../src/modules/animal/domain/ports.js';
 import type { FileStorage } from '../../src/files/file-storage.js';
 
 const actor = testIdentity();

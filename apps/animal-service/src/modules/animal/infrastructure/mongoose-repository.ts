@@ -3,40 +3,22 @@ import { documentsState } from '../../documents/domain/animal-documents.js';
 import type {
   AnimalPhoto,
   AnimalRecord,
-  AnimalRepository,
   ProfileValues,
 } from '../domain/entity.js';
+import type { AnimalRepository } from '../domain/ports.js';
 import {
   animalModel,
+  toAnimalPhoto,
   PROFILE_WITH_DOCUMENT_STATUSES,
   type StoredAnimal,
   type StoredDocumentVersion,
   type StoredPhoto,
-} from './animal-model.js';
+} from '../../../database/animal-model.js';
 
 type StoredProfile = Omit<StoredAnimal, 'documents' | 'documentsRevision'> & {
   _id: Types.ObjectId;
   documents?: Pick<StoredDocumentVersion, 'isCurrent' | 'assessmentStatus'>[];
 };
-
-export function toAnimalPhoto(photo: StoredPhoto): AnimalPhoto {
-  return {
-    id: photo._id.toString(),
-    file: {
-      fileName: photo.file.fileName,
-      fileReference: photo.file.fileReference,
-      contentType: photo.file.contentType,
-      size: photo.file.size,
-    },
-    variants: photo.variants
-      ? {
-          thumbnail: { ...photo.variants.thumbnail },
-          preview: { ...photo.variants.preview },
-        }
-      : null,
-    isPrimary: photo.isPrimary,
-  };
-}
 
 /** Záznamy z doby před UC-02 nová pole nemají; chybějící údaj je `null`. */
 function toRecord(doc: StoredProfile): AnimalRecord {

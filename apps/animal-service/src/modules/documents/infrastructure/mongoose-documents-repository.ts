@@ -3,7 +3,7 @@ import type { Animal, DocumentAnimal } from '@anico/shared-schemas';
 import {
   animalModel,
   type StoredDocumentVersion,
-} from '../../animal/infrastructure/animal-model.js';
+} from '../../../database/animal-model.js';
 import type { DocumentVersion } from '../domain/animal-documents.js';
 import type { AnimalDocumentsRepository } from '../domain/ports.js';
 

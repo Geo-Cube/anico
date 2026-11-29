@@ -16,7 +16,7 @@ Stav: implementováno v modulu `apps/animal-service/src/modules/animal`. Závazn
 | Úprava (profil + fotografie, UC-02/4, 5)          | `PATCH /animals/:animalId` (JSON, nebo multipart)  |
 | Odstranění (UC-02/6)                              | `DELETE /animals/:animalId`                        |
 | Otevření fotografie po kontrole oprávnění         | `GET /animals/:animalId/photos/:photoId/file`      |
-| Fotografie zvířete (i pro posuzovatele, ADR-0008) | `GET /animals/:animalId/photos`                    |
+| Fotografie zvířete (i pro posuzovatele, ADR-0009) | `GET /animals/:animalId/photos`                    |
 | Číselník druhů a plemen                           | `GET /breeds/:species`                             |
 
 ## 2. Datový model
@@ -55,7 +55,7 @@ jako `GET /animals/:id/documents`) pro kartu WF 01; čtení projektuje z doklad�
    který nejde dekódovat, je také 415). Až pak se ukládají soubory a zapisuje dokument.
 
 Role `admin` | `owner` nemá u správy zvířat výjimku z vlastnictví. Výjimkou je jen čtení fotografií
-(seznam a soubory) pro posouzení dokladů ([ADR-0008](../adr/0008-posuzovatel-cte-fotografie-zvirete.md)).
+(seznam a soubory) pro posouzení dokladů ([ADR-0009](../adr/0009-posuzovatel-cte-fotografie-zvirete.md)).
 
 ## 4. Pravidla hlavní fotografie
 

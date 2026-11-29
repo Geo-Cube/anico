@@ -8,7 +8,7 @@ import { pinoHttp } from 'pino-http';
 import { AuthorizationError } from '@anico/auth';
 import { ZodError } from 'zod';
 import { AnimalError } from './modules/animal/domain/entity.js';
-import { OfferError } from './modules/offers/domain/offer.js';
+import { respondToOfferError } from './modules/offers/http/domain-errors.js';
 import { UploadError } from './http/files.js';
 import { healthRouter } from './health/health-router.js';
 import { captureServerError } from './observability.js';
@@ -57,10 +57,7 @@ export function createApp(dependencies: {
       res.status(error.status).json({ error: error.message });
       return;
     }
-    if (error instanceof OfferError) {
-      res.status(error.status).json({ error: error.message, ...error.details });
-      return;
-    }
+    if (respondToOfferError(error, res)) return;
     if (error instanceof AnimalError || error instanceof UploadError) {
       res.status(error.status).json({ error: error.message });
       return;

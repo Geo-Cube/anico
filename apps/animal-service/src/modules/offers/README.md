@@ -9,14 +9,13 @@ Stažení je nevratné, nabídku nelze upravit ani smazat.
   (`planValidity`), viditelnost detailu (`offerVisibleTo`), odvozený stav poptávky (`inquiryStatus`:
   `PENDING` stažené či vypršelé nabídky je `EXPIRED`), možnost poptávky (`hasPendingInquiry`,
   `inquiryAvailability`), `OfferError` a port `OfferRepository`, bez frameworků.
-- `application`: `offerUseCases` (`create`, `listMine`, `listActive`, `withdraw`, `detail`, `openPhoto`,
-  `submitInquiry`) s kontrolou ověřeného chovatele z modulu `animal`; jedno `now()` na operaci,
-  bez Expressu a Mongoose.
-- `infrastructure`: Mongoose adaptér nad polem `offers[]` v dokumentu zvířete (kolekce `animals`,
-  jako doklady v ADR-0005); „blokující nabídka“ se do Mongo překládá jen v `offer-filters.ts`.
-  Vytvoření i stažení je jeden podmíněný atomický zápis.
+- `application`: jeden soubor na operaci. `offerUseCases` jednou sestaví závislosti, případy použití
+  ověřují chovatele přes port a neznají Express ani Mongoose.
+- `infrastructure`: Mongoose adaptér nad `offers[]`; společný model `animals` pro zvířata, doklady
+  a nabídky je v `src/database/animal-model.ts`. Vytvoření, stažení i odeslání poptávky jsou
+  samostatné podmíněné atomické zápisy.
 - `http`: `POST /offers` (201), `GET /offers/mine`, `POST /offers/:offerId/withdraw`;
-  `OfferError` mapuje centrální handler v `src/app.ts` (400, 404, 409 s `current`).
+  `http/domain-errors.ts` převádí význam doménové chyby na HTTP stav při zachování `current` a `issues`.
   UC-07 přidává `POST /offers/:offerId/inquiries` (201); vstupní a potvrzovací kontrakt
   je popsán v [frontend integrační příručce](../../../docs/UC-07-FRONTEND.md).
   UC-06 přidává `GET /offers/:offerId` (detail) a `GET /offers/:offerId/photos/:photoId/file`.

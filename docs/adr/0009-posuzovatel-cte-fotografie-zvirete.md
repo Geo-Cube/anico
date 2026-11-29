@@ -1,4 +1,4 @@
-# ADR-0008: Posuzovatel dokladů čte fotografie zvířete
+# ADR-0009: Posuzovatel dokladů čte fotografie zvířete
 
 - Stav: přijato; upřesňuje [UC-02 §3](../design/uc-02-zvirata.md) („admin nemá u správy zvířat výjimku z vlastnictví“)
 - Datum: 2026-11-19

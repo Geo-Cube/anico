@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Types, type Connection } from 'mongoose';
 import { gridFsFileStorage } from '../files/gridfs-file-storage.js';
 import type { WarnLogger } from './animal/application/verified-breeder.js';
-import type { BreederVerification } from './animal/domain/entity.js';
+import type { BreederVerification } from './animal/domain/ports.js';
 import { AnimalRouter } from './animal/http/router.js';
 import { mongooseAnimalRepository } from './animal/infrastructure/mongoose-repository.js';
 import { sharpPhotoResizer } from './animal/infrastructure/sharp-photo-resizer.js';

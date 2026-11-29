@@ -14,7 +14,10 @@ import {
   type AssessmentStatus,
   type RegionId,
 } from '@anico/shared-schemas';
-import type { PhotoContentType } from '../domain/entity.js';
+import type {
+  AnimalPhoto,
+  PhotoContentType,
+} from '../modules/animal/domain/entity.js';
 
 /** Verze dokladu vnořená ve zvířeti (UC-03, ADR-0005). */
 export interface StoredDocumentVersion {
@@ -51,6 +54,24 @@ export interface StoredPhoto {
   };
   variants?: Record<AnimalPhotoSize, StoredPhotoVariant> | null;
   isPrimary: boolean;
+}
+export function toAnimalPhoto(photo: StoredPhoto): AnimalPhoto {
+  return {
+    id: photo._id.toString(),
+    file: {
+      fileName: photo.file.fileName,
+      fileReference: photo.file.fileReference,
+      contentType: photo.file.contentType,
+      size: photo.file.size,
+    },
+    variants: photo.variants
+      ? {
+          thumbnail: { ...photo.variants.thumbnail },
+          preview: { ...photo.variants.preview },
+        }
+      : null,
+    isPrimary: photo.isPrimary,
+  };
 }
 export interface StoredPhotoVariant {
   fileReference: string;

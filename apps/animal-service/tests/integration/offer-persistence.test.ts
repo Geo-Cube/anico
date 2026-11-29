@@ -1,0 +1,326 @@
+import { Types } from 'mongoose';
+import { describe, expect, it } from 'vitest';
+import { MyOfferListSchema } from '@anico/shared-schemas';
+import { loadMigrations } from '../../src/database/registry.js';
+import { mongooseOffersRepository } from '../../src/modules/offers/infrastructure/mongoose-offers-repository.js';
+import { blockingOfferMatch } from '../../src/modules/offers/infrastructure/offer-filters.js';
+import {
+  canWithdraw,
+  offerStatus,
+} from '../../src/modules/offers/domain/offer.js';
+import {
+  setupOfferHttp,
+  owner,
+  stranger,
+  NOW,
+  at,
+  HOUR,
+  DAY,
+  type StoredOfferDocument,
+} from '../support/offer-http.js';
+
+describe('Perzistence nabídek v MongoDB', () => {
+  const fixture = setupOfferHttp();
+  const {
+    animals,
+    createAnimal,
+    pushOffer,
+    storeOffer,
+    storedOffers,
+    withdraw,
+    mine,
+  } = fixture;
+
+  describe('UC04-STS-5 filter and domain function agree', () => {
+    const stored = (overrides: Partial<StoredOfferDocument>) => overrides;
+    const cases: [string, Partial<StoredOfferDocument>][] = [
+      ['ACTIVE without end', stored({ validFrom: at(-DAY) })],
+      ['ACTIVE starting exactly now', stored({ validFrom: NOW })],
+      [
+        'ACTIVE ending in one ms',
+        stored({ validFrom: at(-DAY), validTo: at(1) }),
+      ],
+      [
+        'ACTIVE ending in a day',
+        stored({ validFrom: at(-DAY), validTo: at(DAY) }),
+      ],
+      ['SCHEDULED in one ms', stored({ validFrom: at(1) })],
+      ['SCHEDULED with end', stored({ validFrom: at(HOUR), validTo: at(DAY) })],
+      [
+        'EXPIRED ending exactly now',
+        stored({ validFrom: at(-DAY), validTo: NOW }),
+      ],
+      [
+        'EXPIRED ending one ms ago',
+        stored({ validFrom: at(-DAY), validTo: at(-1) }),
+      ],
+      [
+        'EXPIRED with start in the future',
+        stored({ validFrom: at(HOUR), validTo: at(-1) }),
+      ],
+      [
+        'WITHDRAWN active',
+        stored({ validFrom: at(-DAY), withdrawnAt: at(-1), withdrawnBy: 'u' }),
+      ],
+      [
+        'WITHDRAWN scheduled',
+        stored({ validFrom: at(HOUR), withdrawnAt: at(-1), withdrawnBy: 'u' }),
+      ],
+      [
+        'WITHDRAWN and elapsed',
+        stored({
+          validFrom: at(-DAY),
+          validTo: at(-HOUR),
+          withdrawnAt: at(-2 * HOUR),
+          withdrawnBy: 'u',
+        }),
+      ],
+    ];
+
+    it('selects exactly the offers for which canWithdraw(offerStatus(offer, now)) holds', async () => {
+      const animalId = await createAnimal();
+      const expectations = new Map<string, boolean>();
+      for (const [name, overrides] of cases) {
+        const id = await storeOffer(animalId, overrides);
+        const doc = (await storedOffers(animalId)).find(
+          (o) => o._id.toString() === id,
+        )!;
+        expectations.set(
+          id,
+          canWithdraw(
+            offerStatus(
+              {
+                validFrom: doc.validFrom,
+                validTo: doc.validTo,
+                withdrawnAt: doc.withdrawnAt,
+              },
+              NOW,
+            ),
+          ),
+        );
+        expect(expectations.get(id), name).toBe(
+          name.startsWith('ACTIVE') || name.startsWith('SCHEDULED'),
+        );
+      }
+
+      for (const [id, expected] of expectations) {
+        const matches = await animals().countDocuments({
+          _id: new Types.ObjectId(animalId),
+          offers: {
+            $elemMatch: {
+              _id: new Types.ObjectId(id),
+              ...blockingOfferMatch(NOW),
+            },
+          },
+        });
+        expect(matches, id).toBe(expected ? 1 : 0);
+      }
+    });
+
+    it('agrees for offers lacking the nullable fields completely (missing validTo/withdrawnAt)', async () => {
+      const animalId = await createAnimal();
+      const id = new Types.ObjectId();
+      await pushOffer(animalId, {
+        _id: id,
+        regionId: 'praha',
+        validFrom: at(-DAY),
+        createdAt: at(-DAY),
+        createdBy: owner.userId,
+      });
+      const matches = await animals().countDocuments({
+        _id: new Types.ObjectId(animalId),
+        offers: { $elemMatch: { _id: id, ...blockingOfferMatch(NOW) } },
+      });
+      expect(matches).toBe(1);
+      const list = MyOfferListSchema.parse(
+        (await mine(fixture.fixed).expect(200)).body,
+      );
+      expect(list.items[0]).toMatchObject({
+        id: id.toString(),
+        status: 'ACTIVE',
+        validTo: null,
+        withdrawnAt: null,
+      });
+      await withdraw(fixture.fixed, id.toString()).expect(200);
+    });
+
+    it('agrees for the same offers evaluated at the stored boundary instants', async () => {
+      const animalId = await createAnimal();
+      const id = new Types.ObjectId(
+        await storeOffer(animalId, {
+          validFrom: at(HOUR),
+          validTo: at(2 * HOUR),
+          createdAt: NOW,
+        }),
+      );
+      const record = {
+        validFrom: at(HOUR),
+        validTo: at(2 * HOUR),
+        withdrawnAt: null,
+      };
+      for (const time of [
+        at(0),
+        at(HOUR - 1),
+        at(HOUR),
+        at(2 * HOUR - 1),
+        at(2 * HOUR),
+        at(2 * HOUR + 1),
+      ]) {
+        const matches = await animals().countDocuments({
+          _id: new Types.ObjectId(animalId),
+          offers: { $elemMatch: { _id: id, ...blockingOfferMatch(time) } },
+        });
+        expect(matches, time.toISOString()).toBe(
+          canWithdraw(offerStatus(record, time)) ? 1 : 0,
+        );
+      }
+    });
+  });
+
+  describe('UC-07 podmíněný zápis poptávky', () => {
+    it.each([
+      ['scheduled', { validFrom: at(1) }],
+      ['expired', { validTo: NOW }],
+      ['withdrawn', { withdrawnAt: NOW, withdrawnBy: owner.userId }],
+      ['transferred', {}],
+    ] as const)(
+      'UC07-DB-1 nezapíše do změněné nabídky: %s',
+      async (state, fields) => {
+        const animalId = await createAnimal();
+        const offerId = await storeOffer(animalId);
+        // Vedlejší platná nabídka nesmí splnit podmínky za cílovou nabídku.
+        await storeOffer(animalId);
+        const repository = mongooseOffersRepository(fixture.connection);
+        const target = (await repository.findForInquiry(offerId))!;
+        await animals().updateOne(
+          {
+            _id: new Types.ObjectId(animalId),
+            'offers._id': new Types.ObjectId(offerId),
+          },
+          {
+            $set:
+              state === 'transferred'
+                ? { ownerUserId: stranger.userId }
+                : Object.fromEntries(
+                    Object.entries(fields).map(([key, value]) => [
+                      `offers.$.${key}`,
+                      value,
+                    ]),
+                  ),
+          },
+        );
+        const before = await storedOffers(animalId);
+        const written = await repository.appendInquiry(
+          target,
+          {
+            id: new Types.ObjectId().toString(),
+            offerId,
+            senderBreederId: stranger.userId,
+            message: 'Mám zájem',
+            status: 'PENDING',
+            submittedAt: NOW,
+          },
+          stranger.userId,
+          NOW,
+        );
+        expect(written).toBe(false);
+        expect(await storedOffers(animalId)).toEqual(before);
+      },
+    );
+
+    it('UC07-DB-2 zachová existující nabídku při neplatném zápisu zprávy', async () => {
+      const animalId = await createAnimal();
+      const offerId = await storeOffer(animalId);
+      const repository = mongooseOffersRepository(fixture.connection);
+      const target = (await repository.findForInquiry(offerId))!;
+      const before = await storedOffers(animalId);
+      await expect(
+        repository.appendInquiry(
+          target,
+          {
+            id: new Types.ObjectId().toString(),
+            offerId,
+            senderBreederId: stranger.userId,
+            message: 'x'.repeat(1001),
+            status: 'PENDING',
+            submittedAt: NOW,
+          },
+          stranger.userId,
+          NOW,
+        ),
+      ).rejects.toThrow(/maxlength|maximum/i);
+      expect(await storedOffers(animalId)).toEqual(before);
+    });
+  });
+
+  it('UC07-MIG-1 obnoví indexy poptávek opakovaně a beze změny dat', async () => {
+    const animalId = await createAnimal();
+    await storeOffer(animalId);
+    const before = await storedOffers(animalId);
+    const migration = (await loadMigrations()).find((item) =>
+      item.id.endsWith('-animal-inquiries'),
+    )!;
+    const expected = {
+      animals_offer_inquiry_sender: { 'offers.inquiries.senderBreederId': 1 },
+      animals_offer_inquiry_id: { 'offers.inquiries._id': 1 },
+    };
+    const indexes = async () =>
+      Object.fromEntries(
+        (await animals().indexes())
+          .filter(
+            ({ name }) => name !== undefined && Object.hasOwn(expected, name),
+          )
+          .map(({ name, key }) => [name, key]),
+      );
+    expect(await indexes()).toEqual(expected);
+    for (const name of Object.keys(expected)) await animals().dropIndex(name);
+    await migration.up(fixture.connection);
+    await migration.up(fixture.connection);
+    expect(await indexes()).toEqual(expected);
+    expect(await storedOffers(animalId)).toEqual(before);
+  });
+  describe('UC04-MIG-1 migration', () => {
+    const offersMigration = async () => {
+      const migration = (await loadMigrations()).find((m) =>
+        m.id.endsWith('-animal-offers'),
+      );
+      expect(migration).toBeDefined();
+      return migration!;
+    };
+
+    it('creates the animals_offer_id index on { offers._id: 1 }, not partial', async () => {
+      const indexes = await animals().indexes();
+      const index = indexes.find((i) => i.name === 'animals_offer_id');
+      expect(index).toBeDefined();
+      expect(index!.key).toEqual({ 'offers._id': 1 });
+      expect(index!.partialFilterExpression).toBeUndefined();
+      expect(index!.unique).toBeUndefined();
+    });
+
+    it('is idempotent: running up twice does not fail, change or duplicate the index', async () => {
+      const migration = await offersMigration();
+      const before = (await animals().indexes()).find(
+        (i) => i.name === 'animals_offer_id',
+      );
+      await migration.up(fixture.connection);
+      await migration.up(fixture.connection);
+      const matching = (await animals().indexes()).filter(
+        (i) => i.name === 'animals_offer_id',
+      );
+      expect(matching).toEqual([before]);
+    });
+
+    it('recreates the index after it was dropped and does not touch existing data', async () => {
+      const migration = await offersMigration();
+      const animalId = await createAnimal();
+      await storeOffer(animalId);
+      const stored = await storedOffers(animalId);
+      await animals().dropIndex('animals_offer_id');
+      await migration.up(fixture.connection);
+      expect(
+        (await animals().indexes()).some((i) => i.name === 'animals_offer_id'),
+      ).toBe(true);
+      expect(await storedOffers(animalId)).toEqual(stored);
+    });
+  });
+});
