@@ -126,7 +126,7 @@ ostatní `/api/*` proto vrací 404.
 
 - auth-service má rate limit 120 požadavků/min na IP; za gateway jde vše
   z `127.0.0.1` (stejně jako v nasazení za Traefikem jeden bucket) a celá sada
-  doběhne do minuty. K 29. 11. 2026 udělá 111 limitovaných požadavků (`/session`,
+  doběhne do minuty. K 29. 11. 2026 udělá 108 limitovaných požadavků (`/session`,
   `/test-accounts`); nad limitem auth vrací 429 a selžou i nesouvisející testy.
   Nové testy mají preferovat navigaci v aplikaci před `page.goto` a nezakládat
   testovací účty navíc. Počet: `GET`/`POST` mimo `/health`, `/ready`

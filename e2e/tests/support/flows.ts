@@ -169,42 +169,56 @@ export async function verifiedBreeder(
   return breeder;
 }
 
-/** Požadavek na API za gateway s CSRF tokenem relace chovatele. */
-async function postApi(breeder: Breeder, path: string, data?: object) {
-  const { page } = breeder;
-  const session = await (await page.request.get('/api/auth/session')).json();
-  return page.request.post(path, {
-    headers: {
-      'X-CSRF-Token': session.csrfToken,
-      Origin: new URL(page.url()).origin,
-    },
-    ...(data ? { data } : {}),
-  });
-}
-
-/** Nabídku zatím nejde vytvořit ve frontendu (US-04), proto přímo přes API za gateway. */
+/**
+ * US-04 ve frontendu: z detailu právě založeného zvířete (`createAnimal`) vlastník
+ * zveřejní nabídku ihned a bez konce; vrací její ID z odkazu v Mých nabídkách.
+ */
 export async function createOffer(
   breeder: Breeder,
-  animalId: string,
+  animalName: string,
   regionId = 'praha',
 ) {
-  const response = await postApi(breeder, '/api/animal/offers', {
-    animalId,
-    regionId,
-    message: 'Nabízím krytí.',
-  });
-  expect(response.status()).toBe(201);
-  const offer: unknown = await response.json();
-  expect(offer).toMatchObject({ id: expect.any(String) });
-  const { id } = offer as { id: string }; // ověřeno o řádek výš
-  return id;
+  const { page } = breeder;
+  await page.getByRole('link', { name: 'Zveřejnit nabídku' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Zveřejnit nabídku' }),
+  ).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Ihned' })).toBeChecked();
+  await page.getByRole('combobox', { name: 'Kraj' }).selectOption(regionId);
+  await page.getByRole('textbox', { name: 'Zpráva' }).fill('Nabízím krytí.');
+  await page.getByRole('button', { name: 'Zveřejnit nabídku' }).click();
+  await expect(
+    page.getByText(`Nabídka zvířete ${animalName} byla zveřejněna.`),
+  ).toBeVisible();
+  await expect(page).toHaveURL('/moje-nabidky');
+  const item = page.getByRole('listitem').filter({ hasText: animalName });
+  await expect(item.getByText('Aktivní')).toBeVisible();
+  const href = await item
+    .getByRole('link', { name: animalName })
+    .getAttribute('href');
+  const id = /^\/nabidky\/([a-f0-9]{24})$/.exec(href ?? '')?.[1];
+  expect(id).toBeTruthy();
+  return id!;
 }
 
-/** Vlastník stáhne nabídku (US-04, zatím bez frontendu). */
-export async function withdrawOffer(breeder: Breeder, offerId: string) {
-  const response = await postApi(
-    breeder,
-    `/api/animal/offers/${offerId}/withdraw`,
-  );
-  expect(response.status()).toBe(200);
+/** US-04 ve frontendu: vlastník stáhne nabídku z Mých nabídek (navigací, bez reloadu). */
+export async function withdrawOffer(breeder: Breeder, animalName: string) {
+  const { page } = breeder;
+  await page
+    .getByRole('navigation', { name: 'Hlavní navigace' })
+    .getByRole('link', { name: 'Moje nabídky' })
+    .click();
+  const item = page.getByRole('listitem').filter({ hasText: animalName });
+  await item.getByRole('button', { name: 'Stáhnout nabídku' }).click();
+  const dialog = page.getByRole('dialog', {
+    name: `Stáhnout nabídku zvířete ${animalName}?`,
+  });
+  await dialog.getByRole('button', { name: 'Stáhnout nabídku' }).click();
+  await expect(
+    page.getByText(`Nabídka zvířete ${animalName} byla stažena.`),
+  ).toBeVisible();
+  await expect(item.getByText('Stažená')).toBeVisible();
+  await expect(
+    item.getByRole('button', { name: 'Stáhnout nabídku' }),
+  ).toHaveCount(0);
 }

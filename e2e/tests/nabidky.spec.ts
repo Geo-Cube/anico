@@ -8,12 +8,12 @@ import {
 } from './support/flows.ts';
 
 /**
- * Jeden průchod nabídek napříč rolemi (US-05, US-06, UC-07). Auth má limit
+ * Jeden průchod nabídek napříč rolemi (US-04, US-05, US-06, UC-07). Auth má limit
  * 120 požadavků/min na IP (e2e/README.md), proto jeden prodávající a jeden
  * kupující pro všechny kroky a navigace v aplikaci místo `page.goto`.
  */
-test.describe('Nabídky: vyhledání, detail a poptávka', () => {
-  test('cizí chovatel najde nabídku, vrátí se se stejnými filtry a pošle poptávku; vlastník a nepřihlášený mají svá omezení', async ({
+test.describe('Nabídky: zveřejnění, vyhledání, detail, poptávka a stažení', () => {
+  test('vlastník zveřejní nabídku, cizí chovatel ji najde, vrátí se se stejnými filtry a pošle poptávku; po stažení ji nevidí; vlastník a nepřihlášený mají svá omezení', async ({
     signIn,
     browser,
     baseURL,
@@ -31,17 +31,14 @@ test.describe('Nabídky: vyhledání, detail a poptávka', () => {
     );
     const name = `Bella ${unique()}`;
     // Karlovarský kraj jiné E2E testy nepoužívají, výsledky jsou proto jen tohoto testu.
-    const offerId = await createOffer(
-      seller,
-      await createAnimal(seller, name),
-      'karlovarsky',
-    );
+    await createAnimal(seller, name);
+    const offerId = await createOffer(seller, name, 'karlovarsky');
     const { page } = buyer;
     const card = page.getByRole('link', { name: `Zobrazit nabídku: ${name}` });
 
     await page
       .getByRole('navigation', { name: 'Hlavní navigace' })
-      .getByRole('link', { name: 'Nabídky' })
+      .getByRole('link', { name: 'Nabídky', exact: true })
       .click();
     await page.getByRole('combobox', { name: 'Druh' }).selectOption('dog');
     await page
@@ -130,7 +127,7 @@ test.describe('Nabídky: vyhledání, detail a poptávka', () => {
     }
 
     // Stažená nabídka: cizí chovatel ji nevidí (404), vlastník ano se stavem.
-    await withdrawOffer(seller, offerId);
+    await withdrawOffer(seller, name);
     await page.goto(`/nabidky/${offerId}`);
     await expect(
       page.getByRole('heading', { name: 'Nabídka není dostupná' }),
@@ -149,7 +146,8 @@ test.describe('Nabídky: vyhledání, detail a poptávka', () => {
     await page.getByRole('button', { name: 'Vyhledat' }).click();
     await results;
     await expect(card).toHaveCount(0);
-    await seller.page.reload();
+    await seller.page.getByRole('link', { name, exact: true }).click();
+    await expect(seller.page).toHaveURL(`/nabidky/${offerId}`);
     await expect(
       seller.page.getByText('Toto je vaše nabídka. Stav: Stažená.'),
     ).toBeVisible();

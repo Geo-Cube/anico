@@ -1,20 +1,32 @@
 import {
+  MAX_OFFER_MESSAGE_LENGTH,
+  MyOfferListSchema,
   OfferDetailSchema,
   OfferListSchema,
+  OfferSchema,
+  OfferStatusSchema,
   RegionIdSchema,
   regions,
+  type CreateOfferInput,
   type OfferStatus,
   type RegionId,
 } from '@anico/shared-schemas';
+import { z } from 'zod';
 import {
   ANIMAL_API_BASE,
+  isUnverifiedBreeder,
   parseAnimalFilter,
   type AnimalFilter,
 } from '@/features/animals/api';
-import { apiRequest } from '@/shared/lib/http';
+import { apiErrorText } from '@/shared/lib/error-text';
+import { apiRequest, conflictCurrent, isApiError } from '@/shared/lib/http';
 
 export const OFFERS_PATH = '/nabidky';
 export const offerPath = (offerId: string) => `${OFFERS_PATH}/${offerId}`;
+export const MY_OFFERS_PATH = '/moje-nabidky';
+/** Formulář nové nabídky je v kontextu zvířete, ze kterého nabídka vzniká (US-04). */
+export const newOfferPath = (animalId: string) =>
+  `/zvirata/${encodeURIComponent(animalId)}/nabidka`;
 
 /**
  * Nabídky mají vlastní klíč, ne pod `animalKey`: změna zvířete nemá bez důvodu
@@ -64,5 +76,118 @@ export const OFFER_STATUS_LABEL: Record<OfferStatus, string> = {
   SCHEDULED: 'Naplánovaná',
   ACTIVE: 'Aktivní',
   WITHDRAWN: 'Stažená',
-  EXPIRED: 'Vypršelá',
+  EXPIRED: 'Platnost skončila',
+};
+
+/** Naplánovaná nebo aktivní nabídka brání další nabídce téhož zvířete a lze ji stáhnout. */
+export const isBlockingOffer = (status: OfferStatus) =>
+  status === 'SCHEDULED' || status === 'ACTIVE';
+
+/** Moje nabídky ve všech stavech; aktivní a naplánované první (US-04). */
+export const myOffersQuery = {
+  queryKey: [...offerKey, 'mine'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    apiRequest(`${ANIMAL_API_BASE}/offers/mine`, {
+      signal,
+      schema: MyOfferListSchema,
+    }),
+};
+
+/** Vytvoření nabídky; vlastníka určuje server ze session a zvířete, nikdy tělo. */
+export const createOffer = (input: CreateOfferInput, csrfToken: string) =>
+  apiRequest(`${ANIMAL_API_BASE}/offers`, {
+    method: 'POST',
+    csrfToken,
+    body: input,
+    schema: OfferSchema,
+  });
+
+export const withdrawOffer = (offerId: string, csrfToken: string) =>
+  apiRequest(
+    `${ANIMAL_API_BASE}/offers/${encodeURIComponent(offerId)}/withdraw`,
+    { method: 'POST', csrfToken, schema: OfferSchema },
+  );
+
+/** Stav uložené nabídky v těle 409 (`current`). */
+const CurrentOfferSchema = z.object({
+  id: z.string(),
+  status: OfferStatusSchema,
+});
+
+export type OfferFormField = 'regionId' | 'validFrom' | 'validTo' | 'message';
+
+export const OFFER_FIELD_TEXT: Record<OfferFormField, string> = {
+  regionId: 'Vyberte kraj.',
+  validFrom: 'Začátek platnosti nesmí být v minulosti.',
+  validTo: 'Konec platnosti musí být po začátku platnosti i po současném čase.',
+  message: `Zpráva může mít nejvýše ${MAX_OFFER_MESSAGE_LENGTH} znaků.`,
+};
+
+/**
+ * Neúspěšné vytvoření: chyby u polí (400 s `issues`), už existující blokující
+ * nabídka (409, odkaz na ni), nebo obecná hláška nad formulářem.
+ */
+export type CreateOfferOutcome =
+  | { kind: 'fields'; fields: OfferFormField[] }
+  | { kind: 'conflict'; offerId: string | null; status: OfferStatus | null }
+  | { kind: 'form'; text: string };
+
+const issueFields = (issues: unknown): OfferFormField[] => {
+  if (!Array.isArray(issues)) return [];
+  const fields = issues.flatMap((issue: unknown) => {
+    if (!issue || typeof issue !== 'object' || !('path' in issue)) return [];
+    const [key] = Array.isArray(issue.path) ? issue.path : [];
+    return typeof key === 'string' && Object.hasOwn(OFFER_FIELD_TEXT, key)
+      ? [key as OfferFormField]
+      : [];
+  });
+  return [...new Set(fields)];
+};
+
+export function createOfferOutcome(error: unknown): CreateOfferOutcome {
+  const conflict = conflictCurrent(error, CurrentOfferSchema);
+  if (conflict)
+    return {
+      kind: 'conflict',
+      offerId: conflict.current?.id ?? null,
+      status: conflict.current?.status ?? null,
+    };
+  if (isApiError(error) && error.status === 400) {
+    const fields = issueFields(error.issues);
+    if (fields.length) return { kind: 'fields', fields };
+  }
+  return {
+    kind: 'form',
+    text: apiErrorText(error, {
+      codes: {
+        'Breeder verification unavailable':
+          'Ověření chovatelského účtu je dočasně nedostupné. Zkuste to později.',
+      },
+      statuses: {
+        400: 'Údaje nabídky nejsou platné. Zkontrolujte formulář.',
+        403: isUnverifiedBreeder(error)
+          ? 'Nejdřív musí být ověřen váš chovatelský účet. Nabídku zatím nelze zveřejnit.'
+          : 'K této operaci nemáte oprávnění.',
+        404: 'Zvíře nebylo nalezeno, nebo k němu nemáte přístup.',
+      },
+      fallback:
+        'Nabídku se nepodařilo zveřejnit. Služba je dočasně nedostupná, zkuste to znovu.',
+    }),
+  };
+}
+
+export const withdrawErrorText = (error: unknown) => {
+  const conflict = conflictCurrent(error, CurrentOfferSchema);
+  if (conflict)
+    return conflict.current
+      ? `Nabídku už nelze stáhnout. Stav: ${OFFER_STATUS_LABEL[conflict.current.status]}.`
+      : 'Nabídku už nelze stáhnout.';
+  return apiErrorText(error, {
+    statuses: {
+      403: 'K této operaci nemáte oprávnění.',
+      404: 'Nabídka nebyla nalezena, nebo k ní nemáte přístup.',
+    },
+    fallback:
+      'Nabídku se nepodařilo stáhnout. Služba je dočasně nedostupná, zkuste to znovu.',
+  });
 };

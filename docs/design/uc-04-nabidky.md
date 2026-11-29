@@ -1,7 +1,7 @@
 # US-04 Vytvořit nabídku – technický návrh (`animal-service`)
 
 Stav: implementováno v modulu `apps/animal-service/src/modules/offers` na větvi `feature/us04-create-offer-api`,
-nenasazeno, frontend nenapojen. Závazné vstupy: [`anico-domain.md`](../anico-domain.md) §3, §5 US-04 a rozhodnutí
+nenasazeno; frontend `/zvirata/:animalId/nabidka` a `/moje-nabidky` (`apps/frontend/src/features/offers/`). Závazné vstupy: [`anico-domain.md`](../anico-domain.md) §3, §5 US-04 a rozhodnutí
 R1–R6 uživatele z 19. 11. 2026 v [ADR-0008](../adr/0008-nabidky-vnorene-ve-zvireti.md). Kontrakt API:
 [`apps/animal-service/openapi.json`](../../apps/animal-service/openapi.json) (generuje `npm run openapi -w
 @anico/animal-service`, drift hlídá test). Testovací plán: [`docs/qa/uc-04-test-plan.md`](../qa/uc-04-test-plan.md).
@@ -139,7 +139,7 @@ bez osobních údajů. Samostatná audit služba neexistuje a není v rozsahu.
 - `GET /offers/{id}` (detail, Location) – US-06; vyhledávání/tržiště – US-07.
 - Stránkování `GET /offers/mine` (tvar odpovědi je připravený).
 - Blokace smazání zvířete s aktivní nabídkou (R3: ponecháno chování UC-02).
-- Frontend (existuje jen mock `apps/frontend/src/features/animals/AnimalOfferPage.tsx` pro US-06) a nasazení na dev.
+- Nasazení na dev.
 - Notifikace.
 
 ## 8. Závislost na US-05 (poptávky)

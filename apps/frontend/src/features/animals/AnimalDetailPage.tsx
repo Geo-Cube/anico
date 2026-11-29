@@ -1,10 +1,16 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, Megaphone, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { AnimalDocuments } from '@/features/documents/AnimalDocuments';
+import {
+  isBlockingOffer,
+  myOffersQuery,
+  newOfferPath,
+  offerPath,
+} from '@/features/offers/api';
 import { Button, buttonVariants } from '@/shared/ui/button';
 import { PageHeader } from '@/shared/ui/page-header';
 import { LoadingText } from '@/shared/ui/state-panel';
@@ -37,6 +43,11 @@ const backLink = (
 export function AnimalDetailPage() {
   const { animalId = '' } = useParams();
   const query = useQuery(animalQuery(animalId));
+  // Nejvýše jedna naplánovaná/aktivní nabídka na zvíře: místo nové ukážeme stávající.
+  const offers = useQuery(myOffersQuery);
+  const currentOffer = offers.data?.items.find(
+    (offer) => offer.animalId === animalId && isBlockingOffer(offer.status),
+  );
   const session = useCurrentSession();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -89,6 +100,23 @@ export function AnimalDetailPage() {
             description={`${speciesLabel(animal.species)} / ${sexLabel(animal.sex)} · ${breedLabel(animal)}`}
             actions={
               <>
+                {currentOffer ? (
+                  <Link
+                    to={offerPath(currentOffer.id)}
+                    className={buttonVariants({ variant: 'outline' })}
+                  >
+                    <Megaphone aria-hidden />
+                    Zobrazit nabídku
+                  </Link>
+                ) : (
+                  <Link
+                    to={newOfferPath(animal.id)}
+                    className={buttonVariants()}
+                  >
+                    <Megaphone aria-hidden />
+                    Zveřejnit nabídku
+                  </Link>
+                )}
                 <Link
                   to={`/zvirata/${animal.id}/upravit`}
                   className={buttonVariants({ variant: 'outline' })}
