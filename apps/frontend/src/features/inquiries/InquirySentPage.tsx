@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, Clock, FileQuestion, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
+import { useCurrentSession } from '@/features/auth';
 import { offerPath, OFFERS_PATH, regionName } from '@/features/offers/api';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
@@ -51,11 +52,13 @@ function InquiryStatusChip({ status }: { status: InquiryStatus }) {
 export function InquirySentPage() {
   const { offerId = '' } = useParams();
   const location = useLocation();
+  const { identity } = useCurrentSession();
   const [confirmationOpen, setConfirmationOpen] = useState(true);
   const inquiryId = inquiryIdOf(location.state);
-  // Po reloadu, přímém odkazu nebo změně relace v cache nic není → potvrzení se neukáže.
+  // Klíč obsahuje aktuálního uživatele: po změně identity (i na otevřené stránce) se
+  // potvrzení hned skryje. Po reloadu ani přímém odkazu v cache nic není.
   const sent = useQuery({
-    ...sentInquiryQuery(inquiryId ?? ''),
+    ...sentInquiryQuery(identity.userId, inquiryId ?? ''),
     enabled: inquiryId !== null,
   });
   const inquiry = sent.data?.offerId === offerId ? sent.data : null;

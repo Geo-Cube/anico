@@ -1,4 +1,5 @@
 import type { SubmitInquiryResponse } from '@anico/shared-schemas';
+import type { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -570,17 +571,43 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
     expect(requests).toHaveLength(0);
   });
 
+  /** Prohlížeč (sdílená cookie) teď patří jinému účtu; vrací jeho relaci. */
+  function anotherAccountSignedIn() {
+    const base = sessionFor();
+    const other = {
+      ...base,
+      identity: { ...base.identity, userId: crypto.randomUUID() },
+    };
+    server.use(http.get('/api/auth/session', () => HttpResponse.json(other)));
+    return other;
+  }
+
+  /** Tato záložka zjistí jiný účet (např. přepnutím testovacího účtu). */
+  function switchToAnotherAccount(client: QueryClient) {
+    client.setQueryData(['session'], anotherAccountSignedIn());
+  }
+
   it.each([
     ['ID poptávky bez obsahu v cache (reload)', null],
-    ['potvrzení jiné nabídky', '64f000000000000000000099'],
-  ])('%s potvrzení nezobrazí', async (_, cachedOfferId) => {
+    [
+      'potvrzení jiné nabídky',
+      {
+        userId: sessionFor().identity.userId,
+        offerId: '64f000000000000000000099',
+      },
+    ],
+    ['potvrzení jiného účtu', { userId: crypto.randomUUID(), offerId }],
+  ])('%s potvrzení nezobrazí', async (_, cachedFor) => {
     const client = createQueryClient();
-    if (cachedOfferId) {
+    if (cachedFor) {
       const cached: SubmitInquiryResponse = {
         ...inquiry,
-        offerId: cachedOfferId,
+        offerId: cachedFor.offerId,
       };
-      client.setQueryData(sentInquiryQuery(inquiry.id).queryKey, cached);
+      client.setQueryData(
+        sentInquiryQuery(cachedFor.userId, inquiry.id).queryKey,
+        cached,
+      );
     }
     renderApp({ pathname: sentPath, state: { inquiryId: inquiry.id } }, client);
 
@@ -591,6 +618,38 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Ozvěte se/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['v téže záložce', (own: QueryClient) => switchToAnotherAccount(own)],
+    [
+      'v jiné záložce',
+      // Druhá záložka má vlastní cache; tahle o změně ví jen z jejího oznámení.
+      () => {
+        anotherAccountSignedIn();
+        renderApp('/', createQueryClient());
+      },
+    ],
+  ])(
+    'změna účtu %s hned skryje otevřené potvrzení',
+    async (_, switchAccount) => {
+      answerWith(() => HttpResponse.json(inquiry, { status: 201 }));
+      const client = createQueryClient();
+      const { router } = renderApp(formPath, client);
+      await writeAndSubmit('Zajímá mě krytí.');
+      expect(await screen.findByText(/Ozvěte se/)).toBeVisible();
+
+      switchAccount(client);
+
+      expect(
+        await screen.findByRole('heading', {
+          name: 'Potvrzení už není k dispozici',
+        }),
+      ).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(sentPath);
+      expect(screen.queryByText(/Ozvěte se/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Luna')).not.toBeInTheDocument();
+    },
+  );
 
   it('po přepnutí na jiný účet tlačítko Zpět neukáže text poptávky předchozího účtu', async () => {
     answerWith(() => HttpResponse.json(inquiry, { status: 201 }));
@@ -605,13 +664,7 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
     );
 
     await router.navigate('/');
-    const base = sessionFor();
-    const other = {
-      ...base,
-      identity: { ...base.identity, userId: crypto.randomUUID() },
-    };
-    server.use(http.get('/api/auth/session', () => HttpResponse.json(other)));
-    client.setQueryData(['session'], other);
+    switchToAnotherAccount(client);
     await router.navigate(-1);
 
     expect(

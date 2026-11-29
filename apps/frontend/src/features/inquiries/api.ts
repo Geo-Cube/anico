@@ -21,13 +21,14 @@ export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
 };
 
 /**
- * Potvrzení odeslané poptávky (WF 02). Odpověď serveru drží jen query cache, kterou
- * `discardUserData` při změně relace (jiný účet, odhlášení, 401) smaže; historie
+ * Potvrzení odeslané poptávky (WF 02). Odpověď serveru drží jen query cache pod klíčem
+ * s ID přihlášeného uživatele: jiná identita (jiný účet, odhlášení) ji nenajde, ani když
+ * je potvrzení právě otevřené, a `discardUserData` ji při změně relace smaže. Historie
  * prohlížeče nese jen ID poptávky, nikdy text zprávy.
  */
-export const sentInquiryQuery = (inquiryId: string) =>
+export const sentInquiryQuery = (userId: string, inquiryId: string) =>
   queryOptions({
-    queryKey: ['inquiries', 'sent', inquiryId] as const,
+    queryKey: ['inquiries', 'sent', userId, inquiryId] as const,
     // Nic se nenačítá: bez odpovědi uložené při odeslání potvrzení není.
     queryFn: (): SubmitInquiryResponse | null => null,
     staleTime: Infinity,

@@ -202,7 +202,10 @@ function InquiryForm({
       // Mezitím přihlášený jiný účet nesmí vidět potvrzení předchozího uživatele.
       if (!guard.isCurrent()) return;
       // Text poptávky jen do cache mazané při změně relace, do historie jen ID.
-      client.setQueryData(sentInquiryQuery(inquiry.id).queryKey, inquiry);
+      client.setQueryData(
+        sentInquiryQuery(session.identity.userId, inquiry.id).queryKey,
+        inquiry,
+      );
       // `replace`: Zpět v prohlížeči nevrátí vyplněný formulář.
       void navigate(inquirySentPath(offer.id), {
         replace: true,

@@ -6,7 +6,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { fetchProviders, fetchSession, logout } from './api';
 
 export const sessionQueryKey = ['session'] as const;
@@ -16,6 +16,31 @@ export const sessionQuery = queryOptions({
   queryFn: ({ signal }) => fetchSession(signal),
   staleTime: 30_000,
 });
+
+/**
+ * Tabs of one browser share the session cookie. When a tab sees a new identity
+ * (login, logout, another account), the other tabs re-check their session at
+ * once instead of after `staleTime`; a change then discards their user data,
+ * so a screen left open never keeps showing the previous user's content.
+ */
+export function useSessionTabsSync(userId: string | null | undefined) {
+  const client = useQueryClient();
+  const tabs = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('anico-session');
+    channel.onmessage = () =>
+      void client.refetchQueries({ queryKey: sessionQueryKey });
+    tabs.current = channel;
+    return () => {
+      channel.close();
+      tabs.current = null;
+    };
+  }, [client]);
+  useEffect(() => {
+    if (userId !== undefined) tabs.current?.postMessage(null);
+  }, [userId]);
+}
 
 export const providersQuery = queryOptions({
   queryKey: ['auth', 'providers'],
