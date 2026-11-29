@@ -1,10 +1,10 @@
-# Testování na devu – UC-01, UC-02, UC-03, US-06
+# Testování na devu – UC-01, UC-02, UC-03, US-05, US-06
 
 Ruční scénáře pro `https://dev.anico.online` (prohlížeč + skutečné API, gateway, NATS).
-Doplňují automatické plány [UC-01](uc-01-test-plan.md), [UC-03](uc-03-test-plan.md)
-a [US-06](uc-06-test-plan.md); pravidla jsou v [doméně](../anico-domain.md),
-[návrhu UC-02](../design/uc-02-zvirata.md), [návrhu UC-03](../design/uc-03-doklady.md)
-a [návrhu UC-06](../design/uc-06-detail-nabidky.md).
+Doplňují automatické plány [UC-01](uc-01-test-plan.md), [UC-03](uc-03-test-plan.md),
+[US-05](uc-05-test-plan.md) a [US-06](uc-06-test-plan.md); pravidla jsou v [doméně](../anico-domain.md),
+[návrhu UC-02](../design/uc-02-zvirata.md), [návrhu UC-03](../design/uc-03-doklady.md),
+[návrhu US-05](../design/uc-05-vyhledavani-nabidek.md) a [návrhu UC-06](../design/uc-06-detail-nabidky.md).
 
 Automatická obdoba hlavních toků běží přes `npm run test:e2e` v Chromiu nad vlastním
 lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty API a NATS ověřuje
@@ -13,7 +13,7 @@ lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty AP
 Ruční kolo zůstává potřebné pro skutečné OIDC, Access, Traefik a konfiguraci nasazení.
 
 Výsledek zapisuj do sloupce **Výsledek**: `OK`, `CHYBA #číslo-úkolu`, `BLOKOVÁNO (důvod)`
-nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §7).
+nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §8).
 Kritická chyba (přístup bez oprávnění, ztráta nebo napůl uložená data) se opravuje
 nebo eskaluje vlastníkovi ihned, nečeká na konec kola.
 
@@ -275,13 +275,28 @@ integrační testy (UC06-VIS-3).
 | DEV-UC06-12 | Anonymní okno: `/nabidky/<id>` → přihlásit se; bez relace `curl -i https://dev.anico.online/api/animal/offers/<id>` (s Access tokenem)                                                                                   | Přesměrování na `/prihlaseni?returnTo=…` a po přihlášení návrat na detail; API 401                                                                                                                                                                                                | —        |
 | DEV-UC06-13 | B: filtr bez výsledku (např. Kůň + Karlovarský kraj) → **Vymazat filtry**                                                                                                                                                | „Nenašli jsme žádnou nabídku“, filtry zůstanou; po vymazání výchozí seznam aktivních nabídek                                                                                                                                                                                      | —        |
 
-## 6. Protokol provedení
+## 6. US-05 – Vyhledání nabídek
+
+Navazuje na §5: nabídka A v Karlovarském kraji z DEV-UC06-1 je aktivní a naplánovaná nabídka z DEV-UC06-10 existuje.
+Výběr filtrů, návrat z detailu, prázdný výsledek a zmizení stažené nabídky už pokrývají DEV-UC06-2, 4, 9 a 13.
+Kroky A v konzoli (§1.4), protože nabídky ve frontendu zatím nejdou založit (US-04).
+
+| ID         | Scénář a kroky                                                                                                                                                                                                       | Očekávání                                                                                                                                                                                                   | Výsledek |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| DEV-UC05-1 | B: **Nabídky** bez filtrů                                                                                                                                                                                            | Jen aktivní nabídky, od nejnověji vytvořené; naplánovaná nabídka z DEV-UC06-10 chybí; každá karta má fotografii nebo zástupný obrázek, jméno, druh, plemeno, pohlaví a kraj                                 | —        |
+| DEV-UC05-2 | B: bez druhu zkusit Plemeno → zvolit Pes, Plemeno, Kraj (bez **Vyhledat**) → přepnout na Kůň                                                                                                                         | Plemeno bez druhu nejde vybrat; před **Vyhledat** se URL ani výsledky nemění; přepnutí druhu zruší plemeno a nabídne jen plemena koní                                                                       | —        |
+| DEV-UC05-3 | A: druhé zvíře bez fotografií a bez dokladů → `call('POST','/api/animal/offers', JSON.stringify({animalId:'<id>',regionId:'karlovarsky'}))` → B: **Nabídky**, Kraj Karlovarský → **Vyhledat**                        | Nová nabídka je první; karta „Bez fotografie“ a „Bez ověřených dokladů“; nabídka z DEV-UC06-1 má **Ověřeno**                                                                                                | —        |
+| DEV-UC05-4 | A: **Nabídky**, Kraj Karlovarský → **Vyhledat** → otevřít svou kartu                                                                                                                                                 | Vlastní aktivní nabídky jsou ve výsledcích; detail „Toto je vaše nabídka. Stav: Aktivní.“ bez **Odeslat poptávku**                                                                                          | —        |
+| DEV-UC05-5 | B: ručně otevřít `/nabidky?species=cat&regionId=mars`; konzole `call('GET','/api/animal/offers?breedId=mops')`, `call('GET','/api/animal/offers?limit=1&regionId=karlovarsky')` a pak totéž s `&before=<nextCursor>` | Neplatné filtry se ignorují (výchozí seznam, prázdný formulář); API 400 `Validation failed`; `limit=1` vrátí jednu položku a `nextCursor`, další stránka následující starší nabídku; JSON bez `ownerUserId` | —        |
+| DEV-UC05-6 | Anonymní okno: `/nabidky?regionId=karlovarsky` → přihlásit se jako B; `Tester Neověřený`: konzole `call('GET','/api/animal/offers')`                                                                                 | Po přihlášení návrat na výsledky s Krajem Karlovarským; neověřený dostane 403 `Breeder is not verified`                                                                                                     | —        |
+
+## 7. Protokol provedení
 
 | Datum | Release (commit na devu) | Tester | Provedeno | OK  | Chyby | Blokováno |
 | ----- | ------------------------ | ------ | --------- | --- | ----- | --------- |
 | —     | —                        | —      | —         | —   | —     | —         |
 
-## 7. Hlášení chyby
+## 8. Hlášení chyby
 
 GitHub issue s názvem `[QA dev] <ID scénáře>: <co je špatně>`:
 
