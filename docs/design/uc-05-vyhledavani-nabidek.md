@@ -103,8 +103,9 @@ Doména, use case ani port nezávisí na Expressu, Mongoose ani Zodu.
 
 S kurzorem jde o dva příkazy nad `animals`, bez kurzoru o jeden; nic se nezapisuje.
 
-1. **Kurzor** (jen s `before`): `findOne({ 'offers._id': before }, { offers: { $elemMatch: { _id: before } } })`
-   přes index `animals_offer_id`. Načte `createdAt` a `_id` kurzorové nabídky. Když nabídka neexistuje, vrátí se `[]`.
+1. **Kurzor** (jen s `before`): `findOne({ 'offers._id': before }, { _id: 0, 'offers._id': 1, 'offers.createdAt': 1 })`
+   přes index `animals_offer_id`; kurzorovou nabídku vybere až aplikace. Projekce `$elemMatch` by vrátila celou nabídku
+   včetně poptávek, proto se nepoužívá. Když nabídka neexistuje, vrátí se `[]`.
 2. **Agregace**:
    - `$match` zvířete: `species`/`breedId`/`sex` a `offers: { $elemMatch: aktivní ∧ regionId }`. Projdou jen zvířata,
      která mají aspoň jednu odpovídající nabídku. Aktivitu vyjadřuje `blockingOfferMatch(now)` z `offer-filters.ts`

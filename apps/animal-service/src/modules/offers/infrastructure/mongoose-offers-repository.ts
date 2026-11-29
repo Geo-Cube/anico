@@ -330,13 +330,17 @@ export function mongooseOffersRepository(
       let cursorOffer: { _id: Types.ObjectId; createdAt: Date } | null = null;
       if (filter.before && isValidObjectId(filter.before)) {
         const beforeId = new Types.ObjectId(filter.before);
+        // jen `_id` a `createdAt` nabídek zvířete: `$elemMatch` v projekci by vrátil celou
+        // nabídku včetně poptávek (odesílatelé, zprávy) a podpole s ním vybrat nejdou
         const cursorDoc = await model
           .findOne(
             { 'offers._id': beforeId },
-            { offers: { $elemMatch: { _id: beforeId } } },
+            { _id: 0, 'offers._id': 1, 'offers.createdAt': 1 },
           )
-          .lean();
-        const found = cursorDoc?.offers?.[0];
+          .lean<{ offers?: Pick<StoredOffer, '_id' | 'createdAt'>[] }>();
+        const found = cursorDoc?.offers?.find((offer) =>
+          offer._id.equals(beforeId),
+        );
         if (!found) return [];
         cursorOffer = { _id: found._id, createdAt: found.createdAt };
       }

@@ -3089,6 +3089,15 @@ describe('US-04 offers over HTTP with MongoDB', () => {
         client.off('commandStarted', listener);
       }
 
+      // kurzor potřebuje jen `_id` a `createdAt` nabídky; poptávky ani zbytek zvířete nečte
+      const cursorLookup = commands.find((c) => c.name === 'find')!.command;
+      expect(cursorLookup.filter).toEqual({ 'offers._id': expect.anything() });
+      expect(cursorLookup.projection).toEqual({
+        _id: 0,
+        'offers._id': 1,
+        'offers.createdAt': 1,
+      });
+
       const pipeline = commands.find((c) => c.name === 'aggregate')!.command
         .pipeline as Record<string, unknown>[];
       const serialized = JSON.stringify(pipeline);
