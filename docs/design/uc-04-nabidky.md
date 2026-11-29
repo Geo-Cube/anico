@@ -142,17 +142,11 @@ bez osobních údajů. Samostatná audit služba neexistuje a není v rozsahu.
 - Nasazení na dev.
 - Notifikace.
 
-## 8. Závislost na US-05 (poptávky)
+## 8. Vazba na UC-07 (poptávky)
 
-Poptávky neexistují. Stažení nabídky jen nastaví `withdrawnAt`; v use case stažení je
-`// TODO(US-05): nevyřízené poptávky stažené nabídky → „Vypršela“ s poznámkou „Nabídka byla stažena“`.
-**Doporučení pro US-05:** poptávky držet v `animal-service` a stav „Vypršela – Nabídka byla stažena“ nevyřízené
-poptávky **odvozovat** z `withdrawnAt` nabídky (stejný princip jako stav nabídky), místo zápisu do druhé
-kolekce při stažení. Odpadá tím transakce i event/outbox.
-
-_Aktualizace 21. 11. 2026:_ poptávky přidalo UC-07 (PR #56, `POST /offers/:offerId/inquiries`, vnořené
-`offers[].inquiries[]`). Přechod nevyřízených poptávek stažené nabídky stále není implementován, marker
-v kódu je nyní `TODO(UC-07)`. Detail nabídky (US-06) viz [návrh UC-06](uc-06-detail-nabidky.md).
+[UC-07](uc-07-poptavka.md) přidává poptávky do `offers[].inquiries[]`. Stažení nastaví jen
+`withdrawnAt`: stav nevyřízené poptávky se odvodí jako `EXPIRED`, bez dalšího zápisu. Čtecí API
+s důvodem vypršení patří mimo UC-07. Detail nabídky viz [návrh US-06](uc-06-detail-nabidky.md).
 
 ## 9. Co má znovu použít US-06 a další
 

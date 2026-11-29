@@ -2,7 +2,8 @@
 
 Odvozeno z [`anico-domain.md`](../anico-domain.md) §5 US-06, [ADR-0008](../adr/0008-nabidky-vnorene-ve-zvireti.md),
 [návrhu UC-06](../design/uc-06-detail-nabidky.md) a plánu úkolu. Úrovně: **I** = HTTP + skutečná MongoDB
-(`apps/animal-service/tests/integration/offers.test.ts`), **U** = unit (`tests/unit/offers.test.ts`, testy dokladů,
+(`apps/animal-service/tests/http/offer-detail.test.ts`), **U** = unit (`tests/unit/offer-detail.test.ts`,
+`tests/unit/offer-domain.test.ts`, testy dokladů,
 `tests/unit/openapi-document.test.ts`, `packages/shared-schemas/tests/offer.test.ts`). Identita je skutečně
 podepsaný ES256 JWT ověřený `@anico/auth`. Ověřený chovatel je v integračních testech fake port; samotná
 projekce `verifiedBreeders` je pokrytá stávajícími testy `verified-breeder`. Případy závislé na čase používají
@@ -46,6 +47,8 @@ vstřikované `now`. Stavy nabídek se zakládají přímým zápisem (`storeOff
 | UC06-DB-2  | projekce               | příkaz `find` nese inkluzní projekci (žádné `0`/exkluzní pole) a nežádá `fileReference`, `variants`, `documents.file`                                                                                                                                                                                                                                                                                   | I      |
 | UC06-API-1 | OpenAPI                | `openapi.json` odpovídá generátoru (verze 0.4.0 a komponenta `OfferDetail` jsou tím ověřené nepřímo); `getOfferDetail` a `getOfferPhotoFile` odpovídají registrovaným routám; 401 bez identity                                                                                                                                                                                                          | U      |
 | UC06-API-2 | regrese routing        | `GET /offers/mine` zůstává před `GET /offers/:offerId`; dřívější test „žádné jiné routy nabídek neexistují“ nahrazen kontrolou nového seznamu rout                                                                                                                                                                                                                                                      | I, U   |
+| UC06-FE-1  | prázdná galerie        | detail bez fotografie ukáže náhradní stav, ne obrázek                                                                                                                                                                                                                                                                                                                                                   | F      |
+| UC06-FE-2  | opožděná projekce      | 403 z API detailu zobrazí nedostatečné oprávnění bez obsahu a bez přesměrování                                                                                                                                                                                                                                                                                                                          | F      |
 
 ## 2. Nepokryto automaticky
 
@@ -55,10 +58,9 @@ vstřikované `now`. Stavy nabídek se zakládají přímým zápisem (`storeOff
 - **Frontend:** detail a návrat na výsledky pokrývá `apps/frontend/tests/offers.test.tsx` (zobrazení kontraktu,
   URL fotek bez originálu, důvody nedostupnosti poptávky, 404, výpadek, odmítnutí pole mimo kontrakt,
   neověřený a nepřihlášený uživatel, karta → detail → „Zpět na nabídky“ se zachovanými filtry).
-  Prohlížečový průchod přes celý stack pokrývá `e2e/tests/nabidky.spec.ts` jedním scénářem (cizí chovatel:
-  vyhledání, detail bez kontaktů, návrat s filtry, poptávka a její zablokování; vlastník: aktivní i stažená
-  nabídka se stavem; nepřihlášený přesměrování a 401; stažená nabídka cizímu 404). Neověřený chovatel je
-  v E2E vynechaný kvůli limitu auth (`e2e/README.md`); kryjí ho frontendové testy, UC06-ACC-2 a DEV-UC06-11.
+  Prohlížečový průchod přes celý stack pokrývá test „US-06 …“ v `e2e/tests/nabidky.spec.ts` (cizí chovatel:
+  detail bez kontaktů a s tlačítkem poptávky; vlastník: aktivní i stažená nabídka se stavem; neověřený chovatel:
+  výzva k ověření a 403 z API; nepřihlášený: přesměrování a 401; po stažení cizímu 404).
   Vizuální podoba se ručně ověří na devu.
 - **Výkon:** index `animals_offer_id` se ověřuje existencí a počtem dotazů, ne dobou odezvy nad velkým objemem.
 - **Skutečné plynutí času:** přechody `SCHEDULED → ACTIVE → EXPIRED` se testují vstřikovaným `now`.
