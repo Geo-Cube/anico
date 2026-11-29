@@ -135,6 +135,20 @@ test.describe('Nabídky: vyhledání, detail a poptávka', () => {
     await expect(
       page.getByRole('heading', { name: 'Nabídka není dostupná' }),
     ).toBeVisible();
+    // US-05: stažená nabídka ve výsledcích vyhledávání chybí.
+    await page.getByRole('link', { name: 'Zpět na nabídky' }).click();
+    await page
+      .getByRole('combobox', { name: 'Kraj' })
+      .selectOption('karlovarsky');
+    const results = page.waitForResponse(
+      (response) =>
+        response.url().includes('/api/animal/offers?') &&
+        response.url().includes('regionId=karlovarsky') &&
+        response.ok(),
+    );
+    await page.getByRole('button', { name: 'Vyhledat' }).click();
+    await results;
+    await expect(card).toHaveCount(0);
     await seller.page.reload();
     await expect(
       seller.page.getByText('Toto je vaše nabídka. Stav: Stažená.'),

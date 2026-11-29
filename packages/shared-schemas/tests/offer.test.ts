@@ -3,12 +3,15 @@ import regionCatalog from '../catalogs/regions.json' with { type: 'json' };
 import {
   CreateOfferSchema,
   InquiryUnavailableReasonSchema,
+  ListOffersQuerySchema,
   MAX_OFFER_MESSAGE_LENGTH,
   MyOfferListSchema,
   OfferDetailSchema,
+  OfferListSchema,
   OfferSchema,
   OfferStatusSchema,
   RegionIdSchema,
+  animalBreeds,
   regions,
 } from '../src/index.js';
 
@@ -511,5 +514,132 @@ describe('UC06-SEC-2 OfferDetailSchema', () => {
         verification: { verified: false, documentTypes: [] },
       }),
     ).toBe(true);
+  });
+});
+
+describe('UC05-VAL ListOffersQuerySchema', () => {
+  const dogBreed = animalBreeds('dog')[0]!.id;
+  const parses = (value: unknown) =>
+    ListOffersQuerySchema.safeParse(value).success;
+
+  it('defaults to 20 items and coerces the limit from the query string', () => {
+    expect(ListOffersQuerySchema.parse({})).toEqual({ limit: 20 });
+    expect(ListOffersQuerySchema.parse({ limit: '1' }).limit).toBe(1);
+    expect(ListOffersQuerySchema.parse({ limit: '100' }).limit).toBe(100);
+  });
+
+  it.each(['0', '101', '1.5', 'abc', '', '-1'])('rejects limit %j', (limit) => {
+    expect(parses({ limit })).toBe(false);
+  });
+
+  it('accepts every filter together and a cursor of 24 hex characters', () => {
+    expect(
+      ListOffersQuerySchema.parse({
+        species: 'dog',
+        breedId: dogBreed,
+        regionId: 'praha',
+        sex: 'female',
+        before: 'b'.repeat(24),
+      }),
+    ).toEqual({
+      species: 'dog',
+      breedId: dogBreed,
+      regionId: 'praha',
+      sex: 'female',
+      before: 'b'.repeat(24),
+      limit: 20,
+    });
+  });
+
+  it('accepts a breed only together with its own species', () => {
+    expect(parses({ breedId: dogBreed })).toBe(false);
+    expect(parses({ species: 'horse', breedId: dogBreed })).toBe(false);
+    expect(parses({ species: 'dog', breedId: 'neexistujici-plemeno' })).toBe(
+      false,
+    );
+    expect(parses({ species: 'dog', breedId: dogBreed })).toBe(true);
+  });
+
+  it('rejects unknown values, unknown keys, arrays and operator objects', () => {
+    for (const value of [
+      { species: 'cat' },
+      { sex: 'unknown' },
+      { regionId: 'mars' },
+      { before: 'not-an-id' },
+      { before: 'b'.repeat(23) },
+      { ownerUserId: 'someone' },
+      { species: ['dog', 'horse'] },
+      { regionId: { $ne: 'praha' } },
+    ])
+      expect(parses(value), JSON.stringify(value)).toBe(false);
+  });
+});
+
+describe('UC05-SEC-2 OfferListSchema', () => {
+  const item = {
+    id: 'b'.repeat(24),
+    animalId,
+    regionId: 'praha',
+    validFrom: '2026-11-19T10:00:00.000Z',
+    validTo: null,
+    message: null,
+    animal: {
+      name: 'Luna',
+      species: 'dog',
+      breedId: 'aljassky-malamut',
+      sex: 'female',
+      birthDate: null,
+      city: null,
+      primaryPhotoId: 'c'.repeat(24),
+    },
+    verification: { verified: true, documentTypes: ['PEDIGREE'] },
+  };
+  const parses = (value: unknown) => OfferListSchema.safeParse(value).success;
+
+  it('accepts a page with or without a next cursor', () => {
+    expect(OfferListSchema.parse({ items: [item], nextCursor: null })).toEqual({
+      items: [item],
+      nextCursor: null,
+    });
+    expect(parses({ items: [], nextCursor: 'b'.repeat(24) })).toBe(true);
+    expect(parses({ items: [item] })).toBe(false);
+  });
+
+  it('rejects fields outside the contract on every level', () => {
+    expect(
+      parses({ items: [{ ...item, ownerUserId: 'x' }], nextCursor: null }),
+    ).toBe(false);
+    expect(
+      parses({ items: [{ ...item, status: 'ACTIVE' }], nextCursor: null }),
+    ).toBe(false);
+    expect(
+      parses({
+        items: [{ ...item, animal: { ...item.animal, microchipNumber: '1' } }],
+        nextCursor: null,
+      }),
+    ).toBe(false);
+    expect(
+      parses({
+        items: [
+          {
+            ...item,
+            verification: { ...item.verification, documents: [] },
+          },
+        ],
+        nextCursor: null,
+      }),
+    ).toBe(false);
+    expect(parses({ items: [item], nextCursor: null, total: 1 })).toBe(false);
+  });
+
+  it('rejects verified that contradicts documentTypes', () => {
+    expect(
+      parses({
+        items: [
+          { ...item, verification: { verified: true, documentTypes: [] } },
+        ],
+        nextCursor: null,
+      }),
+    ).toBe(false);
   });
 });

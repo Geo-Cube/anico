@@ -149,18 +149,19 @@ Pouze endpoint `/versions` nahradí aktuální `REJECTED` verzi jedním nástupc
 Původní soubor a rozhodnutí zůstávají v historii této řady. Seznam a fronta pracují s aktuálními verzemi
 všech řad; odvozený stav má prioritu `PENDING` > `APPROVED` > `REJECTED`, bez dokladů `NOT_SUBMITTED`.
 
-### Nabídky zvířat (US-04)
+### Nabídky zvířat (US-04, US-05, US-06, UC-07)
 
 Modul [`offers`](src/modules/offers/README.md); nabídky jsou pole `offers[]` v dokumentu zvířete.
 
-| Metoda a cesta ve službě                    | Co dělá                                                                                                                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /offers`                              | JSON `animalId`, `regionId`, volitelně `validFrom`, `validTo`, `message`; 201                                                                                           |
-| `GET /offers/mine`                          | Všechny nabídky chovatele se zvířetem; aktivní a naplánované nahoře                                                                                                     |
-| `GET /offers/:offerId`                      | Detail nabídky (UC-06) pro ověřeného chovatele: vlastník vidí každý stav, cizí jen `ACTIVE`, jinak 404; nese `canSendInquiry`                                           |
-| `GET /offers/:offerId/photos/:photoId/file` | JPEG zmenšenina fotografie nabídky bez metadat (`?size=thumbnail\|preview`, výchozí `preview`, nikdy originál), stejná viditelnost jako detail, neutrální název souboru |
-| `POST /offers/:offerId/withdraw`            | Stáhne blokující nabídku (bez těla, nevratné), vrací 200 s `WITHDRAWN` nabídkou                                                                                         |
-| `POST /offers/:offerId/inquiries`           | JSON `message`; poptávka ověřeného chovatele k aktivní cizí nabídce, 201 (UC-07)                                                                                        |
+| Metoda a cesta ve službě                    | Co dělá                                                                                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /offers`                              | JSON `animalId`, `regionId`, volitelně `validFrom`, `validTo`, `message`; 201                                                                                                                    |
+| `GET /offers/mine`                          | Všechny nabídky chovatele se zvířetem; aktivní a naplánované nahoře                                                                                                                              |
+| `GET /offers`                               | Aktivní nabídky (US-05); filtry `species`, `breedId` (jen se shodným `species`, jinak 400), `regionId`, `sex`; `limit` 1–100 (výchozí 20), kurzor `before` = `nextCursor`; od nejnovější nabídky |
+| `GET /offers/:offerId`                      | Detail nabídky (UC-06) pro ověřeného chovatele: vlastník vidí každý stav, cizí jen `ACTIVE`, jinak 404; nese `canSendInquiry`                                                                    |
+| `GET /offers/:offerId/photos/:photoId/file` | JPEG zmenšenina fotografie nabídky bez metadat (`?size=thumbnail\|preview`, výchozí `preview`, nikdy originál), stejná viditelnost jako detail, neutrální název souboru                          |
+| `POST /offers/:offerId/withdraw`            | Stáhne blokující nabídku (bez těla, nevratné), vrací 200 s `WITHDRAWN` nabídkou                                                                                                                  |
+| `POST /offers/:offerId/inquiries`           | JSON `message`; poptávka ověřeného chovatele k aktivní cizí nabídce, 201 (UC-07)                                                                                                                 |
 
 Zvíře má nejvýše jednu blokující (`SCHEDULED` / `ACTIVE`) nabídku, jinak 409 s `current`.
 Stav se odvozuje z časů a stažení. Stažení neblokující nabídky je 409, cizí nebo neexistující

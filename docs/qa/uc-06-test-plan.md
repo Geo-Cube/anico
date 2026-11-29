@@ -64,5 +64,5 @@ vstřikované `now`. Stavy nabídek se zakládají přímým zápisem (`storeOff
 - **Skutečné plynutí času:** přechody `SCHEDULED → ACTIVE → EXPIRED` se testují vstřikovaným `now`.
 - **Přechod poptávek stažené nabídky na `EXPIRED`:** neukládá se; poptávka `PENDING` u stažené nebo vypršelé nabídky
   se odvozuje jako `EXPIRED` (`domain/offer.ts`). Detail ji počítá jen jako vstup (UC06-INQ-5).
-- **Vyřízení poptávek (US-08–US-10):** neexistuje. Vyhledávání (US-05) je napojené na API; jeho vlastní
-  případy nejsou součástí tohoto plánu, z pohledu US-06 se ověřuje jen přechod karta → detail → zpět.
+- **Vyřízení poptávek (US-08–US-10):** neexistuje. Vyhledávání (US-05) má vlastní [testovací plán](uc-05-test-plan.md);
+  z pohledu US-06 se ověřuje jen přechod karta → detail → zpět.

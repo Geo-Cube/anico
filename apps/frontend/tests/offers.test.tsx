@@ -330,10 +330,29 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(select('Pohlaví')).toHaveValue('female');
   });
 
-  it('výpadek vyhledávání nabídne opakování', async () => {
+  it('výpadek vyhledávání nabídne opakování, které načte výsledky', async () => {
+    let failing = true;
     server.use(
       http.get('/api/animal/offers', () =>
-        HttpResponse.json({ error: 'unavailable' }, { status: 503 }),
+        failing
+          ? HttpResponse.json({ error: 'unavailable' }, { status: 503 })
+          : page([listItem()]),
+      ),
+    );
+    renderApp('/nabidky', withoutRetry());
+
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    failing = false;
+    await userEvent.click(retry);
+    expect(
+      await screen.findByRole('heading', { name: 'Rex z Modrého údolí' }),
+    ).toBeVisible();
+  });
+
+  it('odpověď s polem mimo kontrakt nevykreslí', async () => {
+    server.use(
+      http.get('/api/animal/offers', () =>
+        page([{ ...listItem(), ownerUserId: 'majitel-123' }]),
       ),
     );
     renderApp('/nabidky', withoutRetry());
@@ -341,6 +360,56 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(
       await screen.findByRole('button', { name: 'Zkusit znovu' }),
     ).toBeVisible();
+    expect(screen.queryByText('Rex z Modrého údolí')).not.toBeInTheDocument();
+  });
+
+  it('neplatné nebo nesouvisející parametry adresy ignoruje', async () => {
+    const queries: Record<string, string>[] = [];
+    server.use(
+      http.get('/api/animal/offers', ({ request }) => {
+        queries.push(Object.fromEntries(new URL(request.url).searchParams));
+        return page([listItem()]);
+      }),
+    );
+    renderApp(
+      `/nabidky?species=cat&breedId=${dogBreed.id}&regionId=mars&sex=x&ownerUserId=y`,
+      withoutRetry(),
+    );
+    await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
+    expect(queries).toEqual([{ limit: '20' }]);
+    expect(select('Druh')).toHaveValue('');
+    expect(select('Plemeno')).toBeDisabled();
+    expect(select('Kraj')).toHaveValue('');
+  });
+
+  it('neověřenému chovateli vysvětlí ověření a vyhledávání nevolá', async () => {
+    const list = vi.fn(() => page([listItem()]));
+    server.use(
+      http.get('/api/breeder/breeders/me', () =>
+        HttpResponse.json(unsubmittedAccount),
+      ),
+      http.get('/api/animal/offers', list),
+    );
+    renderApp('/nabidky', withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Nejdřív ověřte chovatelský účet',
+      }),
+    ).toBeVisible();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('nepřihlášeného pošle na přihlášení a zapamatuje si filtry', async () => {
+    server.use(http.get('/api/auth/session', anonymous));
+    const { router } = renderApp('/nabidky?regionId=praha', withoutRetry());
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/prihlaseni'),
+    );
+    expect(router.state.location.search).toBe(
+      `?returnTo=${encodeURIComponent('/nabidky?regionId=praha')}`,
+    );
   });
 
   it('karta otevře detail a Zpět na nabídky vrátí výsledky se stejnými filtry', async () => {
