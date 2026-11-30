@@ -200,7 +200,7 @@ function ReviewPanel({
               {animal.microchipNumber ?? (
                 <span className="inline-flex items-start gap-1.5 text-warning">
                   <TriangleAlert className="mt-0.5 size-4" aria-hidden />
-                  Neuvedeno – bez čísla čipu nelze doklad ověřit.
+                  Pozor, chybí číslo čipu
                 </span>
               )}
             </dd>

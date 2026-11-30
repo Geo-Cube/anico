@@ -939,9 +939,7 @@ describe('doklady zvířete – administrátor', () => {
     );
 
     expect(
-      await screen.findByText(
-        'Neuvedeno – bez čísla čipu nelze doklad ověřit.',
-      ),
+      await screen.findByText('Pozor, chybí číslo čipu'),
     ).toBeInTheDocument();
     const versions = screen.getByRole('list', { name: 'Historie verzí' });
     expect(within(versions).getAllByRole('listitem')).toHaveLength(3);
@@ -990,9 +988,7 @@ describe('doklady zvířete – administrátor', () => {
     expect(
       await screen.findByRole('heading', { name: 'Luna' }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText('Neuvedeno – bez čísla čipu nelze doklad ověřit.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Pozor, chybí číslo čipu')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Schválit doklad' }),
     ).not.toBeInTheDocument();
