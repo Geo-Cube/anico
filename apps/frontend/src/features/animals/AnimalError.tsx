@@ -13,6 +13,8 @@ const messageOf = (error: unknown) =>
         'Nejdřív musí být ověřen váš chovatelský účet. Bez ověření nelze spravovat zvířata. Pokud vás administrátor právě schválil, zkuste to za chvíli znovu.',
       'Breeder verification unavailable':
         'Ověření chovatelského účtu je dočasně nedostupné. Zkuste to později.',
+      'Animal with an active offer cannot be deleted':
+        'Zvíře s aktivní nabídkou nelze odstranit. Nejprve nabídku stáhněte.',
     },
     statuses: {
       403: 'K této operaci nemáte oprávnění.',

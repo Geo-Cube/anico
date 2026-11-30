@@ -125,7 +125,8 @@ jednoho dokumentu.
 - **Stažení:** podmíněný `findOneAndUpdate`; `null` → `findOwned`: nic → 404, jinak 409 s aktuálním stavem.
   Z dvou souběžných stažení projde jedno, druhé dostane 409.
 - Jedno `now()` na operaci (`now?: () => Date` v závislostech use case), doménové funkce dostávají `now` argumentem.
-- Smazání zvířete (UC-02/6) smaže i nabídky jedním `findOneAndDelete`, bez osiřelých záznamů.
+- Aktivní nabídka blokuje smazání zvířete (UC-02/6); kontrola je součástí atomického `findOneAndDelete`.
+  Zacházení s naplánovanými nebo ukončenými nabídkami zatím není rozhodnuto.
 
 ## 6. Audit
 
@@ -138,7 +139,7 @@ bez osobních údajů. Samostatná audit služba neexistuje a není v rozsahu.
 - Úprava nabídky (`PUT`/`PATCH`), reaktivace, smazání nabídky. Nová nabídka vzniká až po stažení nebo skončení.
 - `GET /offers/{id}` (detail, Location) – US-06; vyhledávání/tržiště – US-07.
 - Stránkování `GET /offers/mine` (tvar odpovědi je připravený).
-- Blokace smazání zvířete s aktivní nabídkou (R3: ponecháno chování UC-02).
+- Rozhodnutí, zda lze smazat zvíře s naplánovanou nebo ukončenou nabídkou.
 - Nasazení na dev.
 - Notifikace.
 

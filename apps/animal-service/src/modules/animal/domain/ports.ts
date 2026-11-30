@@ -33,18 +33,23 @@ export interface AnimalRepository {
     next: ProfileValues & { photos: AnimalPhoto[] },
   ): Promise<AnimalRecord | null>;
   /**
-   * Smaže zvíře včetně fotografií a všech verzí dokladů jedním zápisem (UC-02/6);
-   * vrátí reference jejich souborů, nebo `null`.
+   * Smaže zvíře včetně fotografií a všech verzí dokladů jedním zápisem (UC-02/6).
+   * Aktivní nabídka smazání zablokuje; `null` znamená cizí nebo neexistující zvíře.
    */
   deleteOwned(
     id: string,
     ownerUserId: string,
-  ): Promise<{
-    documentFiles: string[];
-    photoFiles: string[];
-    photoVariantFiles: string[];
-  } | null>;
+  ): Promise<DeleteOwnedResult | null>;
 }
+
+export type DeleteOwnedResult =
+  | {
+      kind: 'deleted';
+      documentFiles: string[];
+      photoFiles: string[];
+      photoVariantFiles: string[];
+    }
+  | { kind: 'active-offer' };
 
 /** Místní projekce ověřených chovatelů. Chyba čtení vyhazuje výjimku. */
 export interface BreederVerification {

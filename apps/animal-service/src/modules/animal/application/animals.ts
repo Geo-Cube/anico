@@ -14,6 +14,7 @@ import {
 import type { FileStorage } from '../../../files/file-storage.js';
 import {
   AnimalError,
+  animalHasActiveOffer,
   animalNotFound,
   type AnimalPhoto,
   type AnimalRecord,
@@ -412,6 +413,7 @@ export function animalUseCases(dependencies: {
       const { identity } = await ownedAnimal(actor, id);
       const deleted = await repository.deleteOwned(id, identity.userId);
       if (!deleted) throw animalNotFound();
+      if (deleted.kind === 'active-offer') throw animalHasActiveOffer();
       await removeFiles(documentFiles, deleted.documentFiles, 'Document');
       await removeFiles(photos, deleted.photoFiles, 'Photo');
       await removeFiles(photoVariants, deleted.photoVariantFiles, 'Photo');

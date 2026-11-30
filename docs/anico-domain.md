@@ -78,7 +78,7 @@ Přesná adresa se neeviduje.
 3. Fotografie volitelné, JPEG/PNG. Neprázdný seznam má **právě jednu** `is_primary=True`. Bez výběru je hlavní první. Po odebrání hlavní se hlavní stane první zbývající. Prázdný seznam je legální.
 4. Vytvoření a úprava (profil + fotografie + soubory) = **jedna transakce**. Úprava zachovává `animal_id`, `breeder_id`, `photo_id` zachovaných fotek a **dřívější rozhodnutí o dokladech**.
 5. Odebrané fotografie → smazat i nepotřebné soubory z úložiště.
-6. **Odstranění zvířete:** nevratné, jedna transakce; smaže profil, fotografie, **všechny verze dokladů** a jejich soubory. Účet chovatele a jeho žádost zůstávají. Odstraněné zvíře/doklady zmizí i z fronty admina.
+6. **Odstranění zvířete:** nevratné; smaže profil, fotografie, **všechny verze dokladů** a jejich soubory. Aktivní nabídka odstranění blokuje. Zacházení s naplánovanou nebo ukončenou nabídkou zatím není rozhodnuto. Účet chovatele a jeho žádost zůstávají. Odstraněné zvíře/doklady zmizí i z fronty admina.
 7. Chovatel smí číst/měnit/mazat **jen svá** zvířata a přílohy.
 
 ### UC-03 – Doklady
@@ -110,7 +110,7 @@ Přesná adresa se neeviduje.
 3. Stav nabídky je **odvozený z času**, není uložen: `WITHDRAWN` (stažena) → `EXPIRED` (`valid_to ≤ teď`) → `SCHEDULED` (`valid_from > teď`) → jinak `ACTIVE`. Hranice: `valid_from = teď` je `ACTIVE`, `valid_to = teď` je `EXPIRED`.
 4. Čas: `valid_from` chybí = ihned; `valid_from` nesmí být starší než 60 s; `valid_to` musí být po `valid_from` i po teď (nabídka nesmí vzniknout už skončená); obě data nejpozději v roce 9999 UTC.
 5. Nabídku **nelze upravit, znovu aktivovat ani smazat.** Stáhnout lze jen `SCHEDULED` a `ACTIVE`; stažená a skončená je konečná. Po stažení nebo skončení lze vytvořit novou.
-6. Smazání zvířete (UC-02/6) smaže i jeho nabídky.
+6. Aktivní nabídka blokuje smazání zvířete (UC-02/6). Zacházení s naplánovanou nebo ukončenou nabídkou zatím není rozhodnuto.
 7. Cizí i neexistující zvíře/nabídka → 404, neověřený chovatel → 403.
 8. Poptávky: UC-07 (odeslání, `POST /offers/:offerId/inquiries`) existuje – poptávky jsou vnořené v nabídce (`animals.offers[].inquiries[]`), stav `PENDING`/`EXPIRED`, kontakty se nezpřístupňují. Vyřízení poptávek a sdílení kontaktů (US-08 až US-10) neexistuje. `senderBreederId` nese **ID uživatele** odesílatele z přihlášení (`req.auth.userId`, stejný klíč jako `ownerUserId`), ne `breederId` z breeder-service; příjemce se neukládá, je to vlastník zvířete nabídky. Platný stav poptávky odvozuje `inquiryStatus` při čtení, bez zápisu: `PENDING` u nabídky `WITHDRAWN` nebo `EXPIRED` je `EXPIRED` („Vypršela“). Důvod vypršení se neukládá ani nevrací; doplní se se čtením poptávek v US-08.
 
@@ -147,6 +147,7 @@ Krátká zavíratelná zpráva nahoře; zavření nemění data. Výsledek a dů
 6. Chování při přístupu k cizímu zvířeti/souboru: 403 vs. 404 (zvolit a držet jednotně; doporučení: 404 pro cizí zdroje chovatele, 403 pro chybějící roli).
 7. Limity souborů (velikost, počet fotek, počet dokladů v jednom podání) – „určí implementace“.
 8. Kdo/jak zakládá administrátory a odkud se bere `reviewed_by` (id admina ze správy uživatelů) – závislost na externím systému.
+9. Zda lze odstranit zvíře s naplánovanou nebo ukončenou nabídkou. Aktivní nabídka odstranění blokuje; ostatní stavy zatím nejsou potvrzené analýzou.
 
 ## 7. Zdroje
 

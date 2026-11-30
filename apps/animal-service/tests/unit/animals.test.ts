@@ -66,6 +66,7 @@ function setup() {
       if (!current || current.ownerUserId !== owner) return null;
       records.delete(id);
       return {
+        kind: 'deleted' as const,
         documentFiles: [],
         photoFiles: current.photos.map((p) => p.file.fileReference),
         photoVariantFiles: current.photos.flatMap((p) =>

@@ -35,8 +35,9 @@ ověřených chovatelů jsou v `animal-service`.
 5. **Audit (R2):** auditní pole přímo v záznamu nabídky (`createdAt`, `createdBy`, `withdrawnAt`, `withdrawnBy`),
    zapsaná atomicky se změnou, plus strukturovaný log `offer.created` / `offer.withdrawn` bez osobních údajů.
    Samostatná audit služba je mimo rozsah. `createdBy` a `withdrawnBy` API nevrací.
-6. **Mazání zvířete (R3):** beze změny (UC-02/6) – `findOneAndDelete` smaže i nabídky, žádné osiřelé záznamy.
-   Blokace mazání zvířete s aktivní nabídkou by měnila UC-02 a je případně samostatný úkol.
+6. **Mazání zvířete (R3; aktualizováno 30. 11. 2026):** aktivní nabídka blokuje smazání zvířete. Repository podmínku
+   ověří v atomickém `findOneAndDelete` filtru, aby souběžné vytvoření nabídky nemohlo závodit se smazáním.
+   Zacházení s naplánovanými nebo ukončenými nabídkami zatím není rozhodnuto.
 7. **Kraje (R4):** katalog `packages/shared-schemas/catalogs/regions.json` (14 krajů, `id` slug bez diakritiky,
    `name` česky); API ukládá a vrací `regionId`.
 8. **Rozsah (R5):** `CLAUDE.md`, `anico-domain.md` a `STAV-PROJEKTU.md` upraveny; US-04 je zpracováno, US-05–US-10 ne.

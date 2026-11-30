@@ -14,6 +14,7 @@ import {
   type StoredDocumentVersion,
   type StoredPhoto,
 } from '../../../database/animal-model.js';
+import { activeOfferMatch } from '../../offers/infrastructure/offer-filters.js';
 
 type StoredProfile = Omit<StoredAnimal, 'documents' | 'documentsRevision'> & {
   _id: Types.ObjectId;
@@ -120,10 +121,14 @@ export function mongooseAnimalRepository(
       return doc ? toRecord(doc) : null;
     },
     async deleteOwned(id, ownerUserId) {
-      // Zvíře, fotografie i všechny verze dokladů zmizí jedním zápisem (UC-02/6).
+      const now = new Date();
       const doc = await model
         .findOneAndDelete(
-          { _id: id, ownerUserId },
+          {
+            _id: id,
+            ownerUserId,
+            offers: { $not: { $elemMatch: activeOfferMatch(now) } },
+          },
           {
             projection: {
               'documents.file.fileReference': 1,
@@ -133,24 +138,29 @@ export function mongooseAnimalRepository(
           },
         )
         .lean();
-      return doc
-        ? {
-            documentFiles: (doc.documents ?? []).map(
-              (version) => version.file.fileReference,
-            ),
-            photoFiles: (doc.photos ?? []).map(
-              (photo) => photo.file.fileReference,
-            ),
-            photoVariantFiles: (doc.photos ?? []).flatMap((photo) =>
-              photo.variants
-                ? [
-                    photo.variants.thumbnail.fileReference,
-                    photo.variants.preview.fileReference,
-                  ]
-                : [],
-            ),
-          }
-        : null;
+      if (!doc) {
+        const activeOfferExists = await model.exists({
+          _id: id,
+          ownerUserId,
+          offers: { $elemMatch: activeOfferMatch(now) },
+        });
+        return activeOfferExists ? { kind: 'active-offer' } : null;
+      }
+      return {
+        kind: 'deleted',
+        documentFiles: (doc.documents ?? []).map(
+          (version) => version.file.fileReference,
+        ),
+        photoFiles: (doc.photos ?? []).map((photo) => photo.file.fileReference),
+        photoVariantFiles: (doc.photos ?? []).flatMap((photo) =>
+          photo.variants
+            ? [
+                photo.variants.thumbnail.fileReference,
+                photo.variants.preview.fileReference,
+              ]
+            : [],
+        ),
+      };
     },
   };
 }

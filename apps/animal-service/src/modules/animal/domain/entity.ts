@@ -59,3 +59,6 @@ export class AnimalError extends Error {
 
 /** Cizí i neexistující zvíře vypadá stejně (anico-domain §6/6, ADR-0005 R4). */
 export const animalNotFound = () => new AnimalError(404, 'Animal not found');
+
+export const animalHasActiveOffer = () =>
+  new AnimalError(409, 'Animal with an active offer cannot be deleted');

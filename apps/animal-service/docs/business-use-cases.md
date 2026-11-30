@@ -399,8 +399,8 @@ Chovatel Otevře vlastní profil a zvolí úpravu nebo odstranění.
 
 #### Pre-conditions
 
-Chovatel je přihlášený a má is_verified = True. Úprava a odstranění vyžadují vlastní uložené zvíře. Odstranění je možné jen tehdy, pokud k němu neexistuje žádná nabídka, ani
-ukončená.
+Chovatel je přihlášený a má is_verified = True. Úprava a odstranění vyžadují vlastní uložené zvíře. Zvíře s aktivní nabídkou nelze odstranit. Zacházení s naplánovanou nebo
+ukončenou nabídkou zatím není rozhodnuto.
 
 #### Post-conditions
 
@@ -477,14 +477,13 @@ Odstranění
 
 #### Happy day scénář
 
-1. Chovatel otevře vlastní zvíře. – Systém nejprve ověří, že ke zvířeti neexistuje žádná nabídka. Pokud existuje, zobrazí zprávu Zvíře s existující nabídkou nelze odstranit
-   a zůstane na profilu. Jinak zobrazí potvrzení, že odstraní profil, fotografie i doklady.
+1. Chovatel otevře vlastní zvíře. – Systém ověří, zda má zvíře aktivní nabídku. Pokud ano, zobrazí zprávu Zvíře s aktivní nabídkou nelze odstranit a zůstane na profilu.
+   Pravidlo pro naplánované nebo ukončené nabídky zatím není rozhodnuto.
+2. Chovatel potvrdí odstranění. – Systém ověří přihlášení, schválení účtu, vlastnictví a znovu ověří, že zvířeti v okamžiku mazání žádná aktivní nabídka nepatří. Při aktivní
+   nabídce odstranění odmítne a data zachová. (A2) Pro ostatní stavy platí dosud nerozhodnuté pravidlo.
 
-2. Chovatel potvrdí odstranění. – Systém ověří přihlášení, schválení účtu, vlastnictví a znovu nepřítomnost jakékoliv nabídky. Při existující nabídce odstranění odmítne a
-   data zachová. (A1)
-
-3. Systém odstraní profil, fotografie a všechny verze dokladů zvířete. – Odstraní i jejich nepotřebné soubory. Účet a žádost o jeho ověření zůstanou stejné. Odstranění
-   je nevratné. Celé odstranění proběhne společně.
+3. Pokud odstranění dovoluje pravidlo pro aktuální stav nabídky, systém odstraní profil, fotografie a všechny verze dokladů zvířete. – Odstraní i jejich nepotřebné soubory.
+   Účet a žádost o jeho ověření zůstanou stejné. Odstranění je nevratné. Celé odstranění proběhne společně.
 
 4. Systém otevře přehled zbývajících zvířat. – Nahoře zobrazí zavíratelné potvrzení. Odstraněný profil už není dostupný.
 
@@ -495,6 +494,12 @@ Odstranění
 Tento průchod končí bez uložení.
 
 1. Systém zavře formulář nebo potvrzovací okno. – Otevře detail zvířete. Uložená data zůstanou stejná.
+
+##### A2 - Zvíře má aktivní nabídku (HDS 1 nebo 2)
+
+Odstranění končí bez změny dat.
+
+1. Systém zobrazí zprávu Zvíře s aktivní nabídkou nelze odstranit. – Zvíře, nabídka i související soubory zůstanou zachované.
 
 #### Common Alternative Flows
 

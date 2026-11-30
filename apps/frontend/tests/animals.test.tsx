@@ -1089,6 +1089,33 @@ describe('Odstranění zvířete (WF 07, 08)', () => {
       ),
     ).not.toBeInTheDocument();
   });
+
+  it('vysvětlí, že aktivní nabídka brání smazání zvířete', async () => {
+    server.use(
+      http.delete('/api/animal/animals/:id', () =>
+        HttpResponse.json(
+          { error: 'Animal with an active offer cannot be deleted' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { router } = renderApp(`/zvirata/${animal.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Smazat zvíře' }),
+    );
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Nenávratně smazat',
+      }),
+    );
+
+    expect(
+      await within(screen.getByRole('dialog')).findByText(
+        'Zvíře s aktivní nabídkou nelze odstranit. Nejprve nabídku stáhněte.',
+      ),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/zvirata/${animal.id}`);
+  });
 });
 
 describe('Detail zvířete (WF 04)', () => {

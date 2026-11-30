@@ -524,10 +524,13 @@ export function openApiDocument(): JsonObject {
           operationId: 'deleteAnimal',
           summary: 'Odstranit zvíře',
           description:
-            'Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina.',
+            'Jen vlastník zvířete s ověřeným účtem. Aktivní nabídka brání odstranění. Jinak nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina.',
           responses: {
             '204': { description: 'Zvíře odstraněno.' },
             ...breederRead,
+            '409': errorResponse(
+              'Aktivní nabídka brání odstranění – `{"error":"Animal with an active offer cannot be deleted"}`.',
+            ),
           },
         },
       },

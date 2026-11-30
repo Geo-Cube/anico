@@ -22,6 +22,10 @@ import {
 } from '@anico/shared-schemas';
 import { createApp } from '../../src/app.js';
 import { createModules } from '../../src/modules/index.js';
+import {
+  animalModel,
+  type StoredOffer,
+} from '../../src/database/animal-model.js';
 import { migrateDatabase } from '../../src/database/engine.js';
 import { loadMigrations } from '../../src/database/registry.js';
 import { MAX_PHOTO_FILE_BYTES } from '../../src/modules/animal/domain/photos.js';
@@ -715,6 +719,37 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
       (await request(app).get('/document-reviews').set(auth(admin)).expect(200))
         .body.items,
     ).toEqual([]);
+  });
+
+  it('refuses to delete an animal with an active offer and preserves its data and files', async () => {
+    const animal = await create(dog, [PNG]);
+    const now = new Date();
+    const activeOffer = {
+      _id: new Types.ObjectId(),
+      regionId: 'praha',
+      validFrom: new Date(now.getTime() - 60_000),
+      validTo: null,
+      message: null,
+      createdAt: now,
+      createdBy: owner.userId,
+      withdrawnAt: null,
+      withdrawnBy: null,
+      inquiries: [],
+    } satisfies StoredOffer;
+    await animalModel(connection).updateOne(
+      { _id: new Types.ObjectId(animal.id) },
+      { $push: { offers: activeOffer } },
+    );
+    const storedFiles = await files();
+    const storedVariants = await variantFiles();
+
+    await request(app).delete(`/animals/${animal.id}`).set(auth()).expect(409, {
+      error: 'Animal with an active offer cannot be deleted',
+    });
+
+    expect(await raw(animal.id)).not.toBeNull();
+    expect(await files()).toEqual(storedFiles);
+    expect(await variantFiles()).toEqual(storedVariants);
   });
 
   it('filters the owner list by species, breed and sex and pages it newest first with a cursor', async () => {

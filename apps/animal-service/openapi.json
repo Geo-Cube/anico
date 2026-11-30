@@ -291,13 +291,21 @@
         "tags": ["animals"],
         "operationId": "deleteAnimal",
         "summary": "Odstranit zvíře",
-        "description": "Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina.",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Aktivní nabídka brání odstranění. Jinak nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina.",
         "responses": {
           "204": { "description": "Zvíře odstraněno." },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Aktivní nabídka brání odstranění – `{\"error\":\"Animal with an active offer cannot be deleted\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/VerificationUnavailable" }
         }

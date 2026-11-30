@@ -9,3 +9,11 @@ export function blockingOfferMatch(now: Date) {
     $or: [{ validTo: null }, { validTo: { $gt: now } }],
   };
 }
+
+/** Nabídka je ACTIVE, pokud již začala a ještě nebyla stažena ani nevypršela. */
+export function activeOfferMatch(now: Date) {
+  return {
+    ...blockingOfferMatch(now),
+    validFrom: { $lte: now },
+  };
+}

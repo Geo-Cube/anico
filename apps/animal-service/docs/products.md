@@ -279,8 +279,8 @@ nabídky: WITHDRAWN = Nabídka byla stažena, EXPIRED = Platnost nabídky
 skončila. Důvod ani čas vypršení se v poptávce neukládají. Záznamy zůstanou
 oběma účastníkům.
 
-Změna a odstranění zvířete Změny profilu se ihned promítají do všech jeho nabídek. Zvíře s jakoukoliv existující
-nabídkou nelze odstranit, ani když už nabídka skončila.
+Změna a odstranění zvířete Změny profilu se ihned promítají do všech jeho nabídek. Zvíře s aktivní nabídkou
+nelze odstranit. Zacházení s naplánovanou nebo ukončenou nabídkou zatím není rozhodnuto.
 
 Ověřené zvíře Odvozený údaj. True právě tehdy, když má zvíře alespoň jednu aktuální verzi dokladu
 s APPROVED. V nabídce se ukazují jen typy takto ověřených dokladů a zelený
