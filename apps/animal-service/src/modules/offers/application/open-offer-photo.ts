@@ -2,13 +2,15 @@ import type { Identity } from '@anico/auth';
 import type { AnimalPhotoSize } from '@anico/shared-schemas';
 import { openStoredPhoto } from '../../animal/application/photo-files.js';
 import { OfferError, offerNotFound } from '../domain/errors.js';
-import { offerStatus, offerVisibleTo } from '../domain/offer.js';
+import { offerStatus, offerVisibility } from '../domain/offer.js';
+import { ownerVerified } from './owner-verification.js';
 import type { OfferContext } from './offers.js';
 
 /**
- * Soubor fotografie zvířete u nabídky se stejnou viditelností jako detail; ověřuje se při každém
- * čtení. Vždy zmenšenina (výchozí `preview`): originál nese původní rozlišení a metadata EXIF
- * (např. polohu GPS), která ostatním chovatelům nepatří.
+ * Soubor fotografie zvířete u nabídky; ověřuje se při každém čtení. Jen viditelná nabídka
+ * (`VISIBLE`): fotografie cizí ukončené, naplánované i nabídky neověřeného vlastníka jsou
+ * 404 jako neexistující. Vždy zmenšenina (výchozí `preview`): originál nese původní
+ * rozlišení a metadata EXIF (např. polohu GPS), která ostatním chovatelům nepatří.
  */
 export async function openOfferPhoto(
   context: OfferContext,
@@ -22,14 +24,15 @@ export async function openOfferPhoto(
   const identity = await breeder(actor);
   const now = clock();
   const found = await repository.findPhoto(offerId, photoId);
-  if (
-    !found ||
-    !offerVisibleTo(
-      offerStatus(found.offer, now),
-      found.offer.ownerUserId === identity.userId,
-    )
-  )
-    throw offerNotFound();
+  if (!found) throw offerNotFound();
+  const isOwner = found.offer.ownerUserId === identity.userId;
+  const visibility = offerVisibility({
+    status: offerStatus(found.offer, now),
+    isOwner,
+    ownerVerified:
+      isOwner || (await ownerVerified(context, found.offer.ownerUserId)),
+  });
+  if (visibility !== 'VISIBLE') throw offerNotFound();
   if (!found.photo) throw new OfferError('NOT_FOUND', 'Photo not found');
   return openStoredPhoto({ photos, photoVariants, resizer }, found.photo, size);
 }

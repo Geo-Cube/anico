@@ -1,6 +1,6 @@
 # ADR-0007: Projekce ověřených chovatelů přes NATS JetStream
 
-- Stav: přijato; nahrazuje ADR-0005 bod 4 a ADR-0006 bod 5
+- Stav: přijato; nahrazuje ADR-0005 bod 4 a ADR-0006 bod 5; body 2, 3, 4 a 6 doplněny 1. 12. 2026 (viz Změny)
 - Datum: 2026-11-06
 - Souvisí: [ADR-0001](0001-zadost-o-overeni-vnorena-v-chovateli.md), [ADR-0005](0005-doklady-zvirat-vnorene-ve-zvireti.md),
   [ADR-0006](0006-profil-a-fotografie-zvirete-jednim-zapisem.md), [UC-02](../design/uc-02-zvirata.md), [UC-03](../design/uc-03-doklady.md)
@@ -86,3 +86,32 @@ Repozitář nepoužívá vícedokumentové MongoDB transakce ani replica set.
 - Toto rozhodnutí spoléhá na konečnost schválení. Budoucí odnětí ověření vyžaduje nový kontrakt
   (například `breeder.unverified`), pořadí/verzování změn a úpravu projekce i pravidel dostupnosti.
   Samotné smazání chovatele nebo změna JWT již uložené oprávnění neodvolá; tento rozsah se nyní nezavádí.
+
+## Změny 1. 12. 2026 (jméno chovatele v administraci dokladů, WF 04/05)
+
+- **Bod 2 – verze 2 kontraktu:** `breeder.verified` má `schemaVersion: 2` a v `data` navíc povinné
+  `firstName` a `lastName` schváleného chovatele (1–100 znaků). Jméno se v breeder-service od podání do
+  schválení nemění a po schválení už změnit nejde (úprava profilu jen bez žádosti, oprava jen u `RETURNED`),
+  událost tedy nese konečnou hodnotu. `BreederVerifiedEventSchema` je discriminated union verzí 1 a 2
+  (`BreederVerifiedEventV1Schema`, `BreederVerifiedEventV2Schema`); publisher posílá jen verzi 2,
+  consumer přijímá obě (verze 1 zůstávají ve streamu kvůli replayi). Subject `anico.dev.breeder.verified.v1`
+  ani stream se nemění; `.v1` v subjectu je verze kanálu, verzi payloadu nese `schemaVersion`.
+  Jméno je osobní údaj potřebný pro posouzení dokladů; e-mail ani jiné kontakty událost dál nenese.
+- **Bod 3 – projekce:** verze 1 zakládá záznam jako dosud (`$setOnInsert`). Verze 2 navíc stejným
+  `updateOne` (upsert) nastaví `firstName`/`lastName` i existujícímu záznamu; `verifiedAt`, `eventId`
+  a `projectedAt` zůstávají z první události. Opakované doručení je idempotentní. Neplatná zpráva
+  (včetně verze 2 bez jména) se dál ukončuje `term`.
+- **Bod 4 – čtení:** fronta dokladů (`$lookup` do `verifiedBreeders` po `$limit`, jeden dotaz) a historie
+  dokladu (jeden `findOne`) vracejí posuzovateli `animal.owner: { firstName, lastName } | null`;
+  `null` znamená záznam z verze 1 bez jména. Vlastníkovi zvířete se `owner` nevrací.
+- **Bod 6 – backfill jmen:** breeder migrace `20261201120000-breeder-verified-event-v2.mjs` každému schválenému
+  ne-fixture chovateli se jménem, jehož outbox nenese verzi 2, podmíněným zápisem nahradí slot
+  `verificationEvent` novou pending událostí verze 2 s novým `eventId` (jinak by ji JetStream v okně
+  deduplikace zahodil). Opakovaný i souběžný běh nic nezmění. Zastaralý worker s lease na předchozí
+  událost ji po publikaci už neoznačí (filtr na `eventId`), takže verze 2 se odešle vždy.
+- **Pořadí nasazení:** consumer před touto změnou verzi 2 nezná a ukončí ji `term` (žádné opakované
+  doručení – zpráva je pro animal-service ztracená). U backfillu to znamená jen chybějící jméno, u nového
+  schválení ale chybějící ověření (403). Proto se nejdřív nasazuje animal-service (a sdílené schéma)
+  a breeder-service s verzí 2 až po jejím zdravém startu; animal-service se pak nesmí vracet na verzi
+  bez podpory verze 2, dokud breeder-service publikuje verzi 2. Ztracenou zprávu napraví znovu zařazení
+  outboxu daného chovatele s novým `eventId` (stejná podoba jako backfill), nikoli reset consumeru.

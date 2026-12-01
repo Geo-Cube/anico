@@ -125,6 +125,7 @@ describe('Veřejná API dokumentace animal-service', () => {
       '/offers/mine',
       '/offers/507f1f77bcf86cd799439011',
       '/offers/507f1f77bcf86cd799439011/photos/507f1f77bcf86cd799439012/file',
+      '/offers/507f1f77bcf86cd799439011/inquiries/507f1f77bcf86cd799439012',
     ]) {
       await request(app).get(path).expect(401);
     }

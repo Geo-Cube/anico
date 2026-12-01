@@ -6,7 +6,10 @@ import type {
 } from '@anico/shared-schemas';
 import { OfferError, type OfferIssue } from './errors.js';
 
-/** Uložená nabídka zvířete (US-04); `createdBy`/`withdrawnBy` neopouští službu. */
+/**
+ * Uložená nabídka zvířete (US-04); `createdBy` neopouští službu. Stažení je jen příznak:
+ * přesný čas ručního stažení se neeviduje (analýza UC-04).
+ */
 export interface OfferRecord {
   id: string;
   animalId: string;
@@ -17,8 +20,7 @@ export interface OfferRecord {
   message: string | null;
   createdAt: Date;
   createdBy: string;
-  withdrawnAt: Date | null;
-  withdrawnBy: string | null;
+  withdrawn: boolean;
 }
 
 /** Poptávka odeslaná ověřeným chovatelem k jedné nabídce. */
@@ -39,12 +41,12 @@ export interface OfferInquiryTarget {
   offer: OfferRecord;
 }
 
-/** Pořadí: withdrawnAt → WITHDRAWN; validTo <= now → EXPIRED; validFrom > now → SCHEDULED; jinak ACTIVE. */
+/** Pořadí: stažená → WITHDRAWN; validTo <= now → EXPIRED; validFrom > now → SCHEDULED; jinak ACTIVE. */
 export function offerStatus(
-  offer: Pick<OfferRecord, 'validFrom' | 'validTo' | 'withdrawnAt'>,
+  offer: Pick<OfferRecord, 'validFrom' | 'validTo' | 'withdrawn'>,
   now: Date,
 ): OfferStatus {
-  if (offer.withdrawnAt) return 'WITHDRAWN';
+  if (offer.withdrawn) return 'WITHDRAWN';
   if (offer.validTo && offer.validTo.getTime() <= now.getTime())
     return 'EXPIRED';
   if (offer.validFrom.getTime() > now.getTime()) return 'SCHEDULED';
@@ -56,12 +58,25 @@ export function canWithdraw(status: OfferStatus): boolean {
   return status === 'SCHEDULED' || status === 'ACTIVE';
 }
 
+/** Jak nabídku vidí čtenář (UC-06). */
+export type OfferVisibility = 'VISIBLE' | 'NOT_ACTIVE' | 'HIDDEN';
+
 /**
- * Viditelnost detailu (UC-06): vlastník vidí svou nabídku v každém stavu, ostatní jen `ACTIVE`.
- * Neviditelná nabídka se navenek tváří jako neexistující (404).
+ * Viditelnost nabídky (UC-06): vlastník vidí svou nabídku v každém stavu, ostatní `ACTIVE`.
+ * Nabídka neověřeného vlastníka je pro ostatní `HIDDEN` v každém stavu (obrana do hloubky:
+ * nabízet smí jen ověřený chovatel). Cizí ukončená (`EXPIRED`/`WITHDRAWN`) nabídka je
+ * `NOT_ACTIVE`: čtenář se dozví jen to, že už není aktivní, bez jejích dat a fotografií.
+ * Cizí `SCHEDULED` je `HIDDEN` – před začátkem platnosti ji nikdo jiný neviděl. `HIDDEN`
+ * se navenek tváří jako neexistující nabídka (404).
  */
-export function offerVisibleTo(status: OfferStatus, isOwner: boolean): boolean {
-  return isOwner || status === 'ACTIVE';
+export function offerVisibility(input: {
+  status: OfferStatus;
+  isOwner: boolean;
+  ownerVerified: boolean;
+}): OfferVisibility {
+  if (input.isOwner) return 'VISIBLE';
+  if (!input.ownerVerified || input.status === 'SCHEDULED') return 'HIDDEN';
+  return input.status === 'ACTIVE' ? 'VISIBLE' : 'NOT_ACTIVE';
 }
 
 /**
@@ -88,22 +103,19 @@ export function hasPendingInquiry(
 }
 
 /**
- * Může čtenář poslat poptávku (UC-06, products.md): jen u `ACTIVE` nabídky cizího chovatele,
- * který k ní nemá `PENDING` poptávku. Důvod nedostupnosti podle priority
- * `OWN_OFFER` > `NOT_ACTIVE` > `INQUIRY_PENDING`; je-li poptávku možné poslat, je `null`.
+ * Může čtenář viditelné nabídky poslat poptávku (UC-06, products.md): cizí nabídka je pro něj
+ * viditelná jen `ACTIVE` (`offerVisibility`), poptávku tedy brání jen vlastnictví a jeho
+ * `PENDING` poptávka. Priorita `OWN_OFFER` > `INQUIRY_PENDING`; lze-li poslat, je `null`.
  */
 export function inquiryAvailability(input: {
   isOwner: boolean;
-  status: OfferStatus;
   pendingInquiry: boolean;
 }): { canSendInquiry: boolean; reason: InquiryUnavailableReason | null } {
   const reason: InquiryUnavailableReason | null = input.isOwner
     ? 'OWN_OFFER'
-    : input.status !== 'ACTIVE'
-      ? 'NOT_ACTIVE'
-      : input.pendingInquiry
-        ? 'INQUIRY_PENDING'
-        : null;
+    : input.pendingInquiry
+      ? 'INQUIRY_PENDING'
+      : null;
   return { canSendInquiry: reason === null, reason };
 }
 

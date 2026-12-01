@@ -71,6 +71,45 @@ async function searchRegion(page: Page, regionId: string) {
 }
 
 test.describe('Nabídky', () => {
+  test('archivace stáhne nabídku a obnovení ji nezveřejní', async ({
+    seedBreeder,
+  }) => {
+    const seller = await seedBreeder({ familyName: 'Archivace' });
+    const buyer = await seedBreeder({ familyName: 'Zájemce' });
+    const name = `Argo ${unique()}`;
+    const { animalId, offerId } = await seedOffer(seller, {
+      name,
+      regionId: 'praha',
+      breedId: await mopsId(seller),
+    });
+    await seller.page.goto(`/zvirata/${animalId}`);
+    await seller.page.getByRole('button', { name: 'Archivovat zvíře' }).click();
+    await seller.page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Archivovat', exact: true })
+      .click();
+    await expect(seller.page.getByText('Archivované zvíře')).toBeVisible();
+    await expect(
+      seller.page.getByRole('link', { name: 'Upravit' }),
+    ).toHaveCount(0);
+    await buyer.page.goto(`/nabidky/${offerId}`);
+    await expect(
+      buyer.page.getByRole('heading', { name: 'Nabídka již není aktivní' }),
+    ).toBeVisible();
+    await seller.page.getByRole('button', { name: 'Obnovit zvíře' }).click();
+    await seller.page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Obnovit', exact: true })
+      .click();
+    await expect(
+      seller.page.getByRole('link', { name: 'Zveřejnit nabídku' }),
+    ).toBeVisible();
+    await buyer.page.reload();
+    await expect(
+      buyer.page.getByRole('heading', { name: 'Nabídka již není aktivní' }),
+    ).toBeVisible();
+  });
+
   test('US-04 vlastník zveřejní a stáhne nabídku v UI; naplánovanou nikdo nenajde, druhá záložka dostane konflikt', async ({
     seedBreeder,
   }) => {
@@ -91,7 +130,7 @@ test.describe('Nabídky', () => {
     await expect(card).toHaveCount(0);
     await buyer.page.goto(`/nabidky/${offerId}`);
     await expect(
-      buyer.page.getByRole('heading', { name: 'Nabídka není dostupná' }),
+      buyer.page.getByRole('heading', { name: 'Nabídka již není aktivní' }),
     ).toBeVisible();
     await seller.page.getByRole('link', { name, exact: true }).click();
     await expect(
@@ -103,8 +142,21 @@ test.describe('Nabídky', () => {
     const animalId = await createAnimal(seller, scheduledName);
     const primary = seller.page;
     await primary.getByRole('link', { name: 'Zveřejnit nabídku' }).click();
+    await expect(primary).toHaveURL(`/moje-nabidky/nova?animalId=${animalId}`);
+    await expect(primary.getByRole('combobox', { name: 'Zvíře' })).toHaveValue(
+      animalId,
+    );
+    // Druhá záložka jde přes Moje nabídky → Vytvořit nabídku a zvíře vybere sama.
     const second = await primary.context().newPage();
-    await second.goto(`/zvirata/${animalId}/nabidka`);
+    await second.goto('/moje-nabidky');
+    await second
+      .getByRole('link', { name: 'Vytvořit nabídku' })
+      .first()
+      .click();
+    await expect(second).toHaveURL('/moje-nabidky/nova');
+    await second
+      .getByRole('combobox', { name: 'Zvíře' })
+      .selectOption({ label: `${scheduledName} · Pes · Mops` });
     const publish = (tab: Page) =>
       tab.getByRole('button', { name: 'Zveřejnit nabídku' });
     for (const tab of [primary, second])
@@ -302,7 +354,7 @@ test.describe('Nabídky', () => {
     await withdrawByApi(seller, offerId);
     await buyer.page.reload();
     await expect(
-      buyer.page.getByRole('heading', { name: 'Nabídka není dostupná' }),
+      buyer.page.getByRole('heading', { name: 'Nabídka již není aktivní' }),
     ).toBeVisible();
     await seller.page.reload();
     await expect(
@@ -349,8 +401,31 @@ test.describe('Nabídky', () => {
     await page.getByRole('button', { name: 'Odeslat poptávku' }).click();
     await expect(page.getByText('Poptávka byla odeslána.')).toBeVisible();
     await expect(page).toHaveURL(
-      `/nabidky/${first.offerId}/poptavka/odeslano${filters}`,
+      new RegExp(`/nabidky/${first.offerId}/poptavka/[a-f0-9]{24}\\?`),
     );
+    const sentUrl = new URL(page.url());
+    expect(sentUrl.search).toBe(filters);
+    const inquiryId = sentUrl.pathname.split('/').at(-1)!;
+    const inquiry = await buyer.api(
+      'GET',
+      `/api/animal/offers/${first.offerId}/inquiries/${inquiryId}`,
+    );
+    expect(inquiry.status).toBe(200);
+    expect(
+      (
+        await seller.api(
+          'GET',
+          `/api/animal/offers/${first.offerId}/inquiries/${inquiryId}`,
+        )
+      ).status,
+    ).toBe(404);
+    await expect(page.getByText('Čeká na vyřízení')).toBeVisible();
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    // Reload: potvrzení se načte z API podle ID v adrese.
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Odeslaná poptávka' }),
+    ).toBeVisible();
     await expect(page.getByText('Čeká na vyřízení')).toBeVisible();
     await expect(page.getByText(message, { exact: true })).toBeVisible();
 

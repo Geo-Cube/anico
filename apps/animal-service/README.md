@@ -212,11 +212,15 @@ ani soubory nezmění. Systémová pole nelze měnit přes body/query.
 
 Služba odebírá `breeder.verified` z NATS JetStream durable pull consumerem
 a idempotentně ukládá projekci `verifiedBreeders`. Zprávu potvrdí až po zápisu;
-neplatnou ukončí (`term`), při chybě DB žádá nové doručení (`nak`).
+neplatnou ukončí (`term`), při chybě DB žádá nové doručení (`nak`). Verze 1 jen založí
+záznam (`$setOnInsert`), verze 2 navíc doplní jméno chovatele i existujícímu záznamu;
+původní `verifiedAt` a `eventId` se nepřepisují. Jméno zobrazuje jen posuzovateli fronta
+a historie dokladů (`animal.owner`).
 Stream `ANICO_BREEDER_VERIFICATIONS`, subject `anico.dev.breeder.verified.v1`
 a consumer `animal-verified-breeders` připravuje infrastruktura nebo lokální launcher.
 Schéma události sdílí služby přes `@anico/shared-schemas`.
-Existující schválení doplní breeder migrace `20261106120000-breeder-verification-outbox`;
+Existující schválení doplní breeder migrace `20261106120000-breeder-verification-outbox`,
+jména k nim `20261201120000-breeder-verified-event-v2`;
 projekci lze obnovit replayem streamu. Podrobnosti a omezení:
 [ADR-0007](../../docs/adr/0007-projekce-overenych-chovatelu-pres-nats.md).
 

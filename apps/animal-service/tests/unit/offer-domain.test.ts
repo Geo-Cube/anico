@@ -8,7 +8,7 @@ import {
   inquiryAvailability,
   inquiryStatus,
   offerStatus,
-  offerVisibleTo,
+  offerVisibility,
   planValidity,
 } from '../../src/modules/offers/domain/offer.js';
 import {
@@ -24,45 +24,45 @@ describe('UC04-STS-1..3 offerStatus', () => {
   it('derives all four statuses from times and withdrawal', () => {
     expect(
       offerStatus(
-        { validFrom: at(HOUR), validTo: null, withdrawnAt: null },
+        { validFrom: at(HOUR), validTo: null, withdrawn: false },
         NOW,
       ),
     ).toBe('SCHEDULED');
     expect(
       offerStatus(
-        { validFrom: at(-HOUR), validTo: at(HOUR), withdrawnAt: null },
+        { validFrom: at(-HOUR), validTo: at(HOUR), withdrawn: false },
         NOW,
       ),
     ).toBe('ACTIVE');
     expect(
       offerStatus(
-        { validFrom: at(-HOUR), validTo: null, withdrawnAt: null },
+        { validFrom: at(-HOUR), validTo: null, withdrawn: false },
         NOW,
       ),
     ).toBe('ACTIVE');
     expect(
       offerStatus(
-        { validFrom: at(-HOUR), validTo: at(-1), withdrawnAt: null },
+        { validFrom: at(-HOUR), validTo: at(-1), withdrawn: false },
         NOW,
       ),
     ).toBe('EXPIRED');
     expect(
       offerStatus(
-        { validFrom: at(-HOUR), validTo: null, withdrawnAt: at(-1) },
+        { validFrom: at(-HOUR), validTo: null, withdrawn: true },
         NOW,
       ),
     ).toBe('WITHDRAWN');
   });
 
   it('treats the boundaries: validFrom == now is ACTIVE, validFrom = now + 1 ms is SCHEDULED', () => {
-    const noEnd = { validTo: null, withdrawnAt: null };
+    const noEnd = { validTo: null, withdrawn: false };
     expect(offerStatus({ ...noEnd, validFrom: at(0) }, NOW)).toBe('ACTIVE');
     expect(offerStatus({ ...noEnd, validFrom: at(1) }, NOW)).toBe('SCHEDULED');
     expect(offerStatus({ ...noEnd, validFrom: at(-1) }, NOW)).toBe('ACTIVE');
   });
 
   it('treats the boundaries: validTo == now is EXPIRED, validTo = now + 1 ms is ACTIVE', () => {
-    const base = { validFrom: at(-HOUR), withdrawnAt: null };
+    const base = { validFrom: at(-HOUR), withdrawn: false };
     expect(offerStatus({ ...base, validTo: at(0) }, NOW)).toBe('EXPIRED');
     expect(offerStatus({ ...base, validTo: at(1) }, NOW)).toBe('ACTIVE');
     expect(offerStatus({ ...base, validTo: at(-1) }, NOW)).toBe('EXPIRED');
@@ -74,23 +74,20 @@ describe('UC04-STS-1..3 offerStatus', () => {
         {
           validFrom: at(-2 * HOUR),
           validTo: at(-HOUR),
-          withdrawnAt: at(-HOUR * 1.5),
+          withdrawn: true,
         },
         NOW,
       ),
     ).toBe('WITHDRAWN');
     expect(
-      offerStatus(
-        { validFrom: at(HOUR), validTo: null, withdrawnAt: at(-1) },
-        NOW,
-      ),
+      offerStatus({ validFrom: at(HOUR), validTo: null, withdrawn: true }, NOW),
     ).toBe('WITHDRAWN');
   });
 
   it('lets an elapsed end win over a validFrom in the future (EXPIRED before SCHEDULED)', () => {
     expect(
       offerStatus(
-        { validFrom: at(HOUR), validTo: at(-1), withdrawnAt: null },
+        { validFrom: at(HOUR), validTo: at(-1), withdrawn: false },
         NOW,
       ),
     ).toBe('EXPIRED');
@@ -205,14 +202,53 @@ describe('UC06 fixtures', () => {
   });
 });
 
-describe('UC06-VIS-4 offerVisibleTo', () => {
-  it.each(STATUSES)(
-    '%s: the owner always sees it, others only when ACTIVE',
-    (status) => {
-      expect(offerVisibleTo(status, true)).toBe(true);
-      expect(offerVisibleTo(status, false)).toBe(status === 'ACTIVE');
+describe('UC06-VIS-4 offerVisibility', () => {
+  const expected = (
+    status: (typeof STATUSES)[number],
+    isOwner: boolean,
+    ownerVerified: boolean,
+  ) => {
+    if (isOwner) return 'VISIBLE';
+    if (!ownerVerified || status === 'SCHEDULED') return 'HIDDEN';
+    return status === 'ACTIVE' ? 'VISIBLE' : 'NOT_ACTIVE';
+  };
+  const combinations = STATUSES.flatMap((status) =>
+    [true, false].flatMap((isOwner) =>
+      [true, false].map(
+        (ownerVerified) =>
+          [
+            status,
+            isOwner,
+            ownerVerified,
+            expected(status, isOwner, ownerVerified),
+          ] as const,
+      ),
+    ),
+  );
+
+  it.each(combinations)(
+    '%s, vlastník=%s, vlastník ověřen=%s → %s',
+    (status, isOwner, ownerVerified, visibility) => {
+      expect(offerVisibility({ status, isOwner, ownerVerified })).toBe(
+        visibility,
+      );
     },
   );
+
+  it('pokrývá všech 16 kombinací a cizímu čtenáři ukáže jen ACTIVE nabídku ověřeného vlastníka', () => {
+    expect(combinations).toHaveLength(16);
+    expect(
+      combinations.filter(
+        ([, isOwner, , visibility]) => !isOwner && visibility === 'VISIBLE',
+      ),
+    ).toEqual([['ACTIVE', false, true, 'VISIBLE']]);
+    expect(
+      combinations.filter(([, , , visibility]) => visibility === 'NOT_ACTIVE'),
+    ).toEqual([
+      ['WITHDRAWN', false, true, 'NOT_ACTIVE'],
+      ['EXPIRED', false, true, 'NOT_ACTIVE'],
+    ]);
+  });
 });
 
 describe('UC06-INQ-7 hasPendingInquiry', () => {
@@ -260,74 +296,36 @@ describe('UC-07 inquiryStatus', () => {
 });
 
 describe('UC06-INQ-1/2/6 inquiryAvailability', () => {
-  it('lets only a foreign reader without a pending inquiry send one to an ACTIVE offer', () => {
+  it('lets only a foreign reader without a pending inquiry send one', () => {
     expect(
-      inquiryAvailability({
-        isOwner: false,
-        status: 'ACTIVE',
-        pendingInquiry: false,
-      }),
+      inquiryAvailability({ isOwner: false, pendingInquiry: false }),
     ).toEqual({ canSendInquiry: true, reason: null });
   });
 
-  it('applies the priority OWN_OFFER > NOT_ACTIVE > INQUIRY_PENDING', () => {
+  it('applies the priority OWN_OFFER > INQUIRY_PENDING', () => {
     expect(
-      inquiryAvailability({
-        isOwner: true,
-        status: 'SCHEDULED',
-        pendingInquiry: true,
-      }),
+      inquiryAvailability({ isOwner: true, pendingInquiry: true }),
     ).toEqual({ canSendInquiry: false, reason: 'OWN_OFFER' });
     expect(
-      inquiryAvailability({
-        isOwner: true,
-        status: 'ACTIVE',
-        pendingInquiry: false,
-      }),
+      inquiryAvailability({ isOwner: true, pendingInquiry: false }),
     ).toEqual({ canSendInquiry: false, reason: 'OWN_OFFER' });
     expect(
-      inquiryAvailability({
-        isOwner: false,
-        status: 'WITHDRAWN',
-        pendingInquiry: true,
-      }),
-    ).toEqual({ canSendInquiry: false, reason: 'NOT_ACTIVE' });
-    expect(
-      inquiryAvailability({
-        isOwner: false,
-        status: 'ACTIVE',
-        pendingInquiry: true,
-      }),
+      inquiryAvailability({ isOwner: false, pendingInquiry: true }),
     ).toEqual({ canSendInquiry: false, reason: 'INQUIRY_PENDING' });
   });
 
-  it.each(['SCHEDULED', 'WITHDRAWN', 'EXPIRED'] as const)(
-    'a foreign reader of a %s offer gets NOT_ACTIVE with or without a pending inquiry',
-    (status) => {
-      for (const pendingInquiry of [false, true])
-        expect(
-          inquiryAvailability({ isOwner: false, status, pendingInquiry }),
-        ).toEqual({ canSendInquiry: false, reason: 'NOT_ACTIVE' });
-    },
-  );
-
-  it('keeps canSendInquiry === (reason === null) in all 16 combinations and allows exactly one', () => {
+  it('keeps canSendInquiry === (reason === null) in all 4 combinations and allows exactly one', () => {
     let allowed = 0;
     for (const isOwner of [false, true])
-      for (const status of STATUSES)
-        for (const pendingInquiry of [false, true]) {
-          const result = inquiryAvailability({
-            isOwner,
-            status,
-            pendingInquiry,
-          });
-          expect(result.canSendInquiry).toBe(result.reason === null);
-          if (result.reason !== null)
-            expect(
-              InquiryUnavailableReasonSchema.safeParse(result.reason),
-            ).toHaveProperty('success', true);
-          if (result.canSendInquiry) allowed += 1;
-        }
+      for (const pendingInquiry of [false, true]) {
+        const result = inquiryAvailability({ isOwner, pendingInquiry });
+        expect(result.canSendInquiry).toBe(result.reason === null);
+        if (result.reason !== null)
+          expect(
+            InquiryUnavailableReasonSchema.safeParse(result.reason),
+          ).toHaveProperty('success', true);
+        if (result.canSendInquiry) allowed += 1;
+      }
     expect(allowed).toBe(1);
   });
 });

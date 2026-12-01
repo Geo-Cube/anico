@@ -248,7 +248,7 @@ describe('administrace ověření chovatelů', () => {
       await screen.findByRole('cell', { name: 'Vráceno k doplnění' })
     ).parentElement!;
     expect(
-      screen.getByRole('columnheader', { name: 'Vráceno' }),
+      screen.getByRole('columnheader', { name: 'Odesláno' }),
     ).toBeInTheDocument();
 
     await userEvent.click(
@@ -301,9 +301,7 @@ describe('administrace ověření chovatelů', () => {
     await userEvent.type(reason, `  ${returnReason}  `);
     await userEvent.click(confirm);
     expect(
-      await screen.findByText(
-        /Žádost byla vrácena chovateli k doplnění\. .*simulace/,
-      ),
+      await screen.findByText('Žádost byla vrácena chovateli k doplnění.'),
     ).toBeInTheDocument();
     expect(decide).toHaveBeenCalledExactlyOnceWith(
       { decision: 'RETURNED', revision: 2, returnReason },

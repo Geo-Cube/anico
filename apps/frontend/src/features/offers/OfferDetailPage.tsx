@@ -17,7 +17,13 @@ import {
   NotFoundPanel,
   QueryErrorState,
 } from '@/shared/ui/state-panel';
-import { OFFER_STATUS_LABEL, OFFERS_PATH, offerQuery, regionName } from './api';
+import {
+  isOfferNotActive,
+  OFFER_STATUS_LABEL,
+  OFFERS_PATH,
+  offerQuery,
+  regionName,
+} from './api';
 import { VerificationChip } from './VerificationChip';
 
 /** Proč nelze poslat poptávku; aktivní cizí nabídka (`null`) hlášku nemá. */
@@ -27,12 +33,6 @@ function InquiryNotice({ offer }: { offer: OfferDetail }) {
       return (
         <Alert variant={offer.status === 'ACTIVE' ? 'info' : 'warning'}>
           Toto je vaše nabídka. Stav: {OFFER_STATUS_LABEL[offer.status]}.
-        </Alert>
-      );
-    case 'NOT_ACTIVE':
-      return (
-        <Alert variant="warning">
-          Nabídka již není aktivní. Odeslání poptávky není možné.
         </Alert>
       );
     case 'INQUIRY_PENDING':
@@ -134,16 +134,27 @@ function OfferView({ offer, search }: { offer: OfferDetail; search: string }) {
 }
 
 /**
- * Detail nabídky pro ověřeného chovatele (US-06, WF 01). Cizí neaktivní nabídka
- * je pro server neexistující (404), proto má společnou hlášku s neexistující.
- * Poptávku (UC-07) nabízí jen při `canSendInquiry`; jinak `InquiryNotice`
- * vysvětlí proč.
+ * Detail nabídky pro ověřeného chovatele (US-06, WF 01). Cizí ukončená nabídka
+ * (410) ukáže jen „Nabídka již není aktivní“ bez dat a odeslání; neexistující
+ * či nepřístupná (404) „není dostupná“. Poptávku (UC-07) nabízí jen při
+ * `canSendInquiry`; jinak `InquiryNotice` vysvětlí proč.
  */
 export function OfferDetailPage() {
   const { offerId = '' } = useParams();
   const { search } = useLocation();
   const query = useQuery(offerQuery(offerId));
   if (query.isPending) return <LoadingText>Načítám nabídku…</LoadingText>;
+  if (query.isError && isOfferNotActive(query.error))
+    return (
+      <NotFoundPanel
+        title="Nabídka již není aktivní"
+        to={{ pathname: OFFERS_PATH, search }}
+        backLabel="Zpět na nabídky"
+      >
+        Platnost nabídky skončila nebo ji majitel stáhl. Poptávku k ní již nelze
+        odeslat.
+      </NotFoundPanel>
+    );
   if (query.isError)
     return (
       <QueryErrorState
@@ -156,7 +167,7 @@ export function OfferDetailPage() {
             to={{ pathname: OFFERS_PATH, search }}
             backLabel="Zpět na nabídky"
           >
-            Nabídka není dostupná nebo již není aktivní.
+            Nabídka neexistuje nebo k ní nemáte přístup.
           </NotFoundPanel>
         }
       />

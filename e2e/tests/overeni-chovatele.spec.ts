@@ -39,7 +39,7 @@ test.describe('UC-01 Ověření chovatele', () => {
 
     await breeder.page.goto('/');
     await expect(
-      breeder.page.getByRole('heading', { name: 'Účet ověřen' }),
+      breeder.page.getByRole('heading', { name: 'Účet ověřený' }),
     ).toBeVisible();
     await expect(
       breeder.page.getByText(
@@ -100,7 +100,7 @@ test.describe('UC-01 Ověření chovatele', () => {
 
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { name: 'Účet ověřen' }),
+      page.getByRole('heading', { name: 'Účet ověřený' }),
     ).toBeVisible();
   });
 

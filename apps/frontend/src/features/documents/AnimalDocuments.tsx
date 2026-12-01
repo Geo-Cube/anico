@@ -31,7 +31,13 @@ const STATE_HINT: Record<AnimalDocumentsState, string> = {
 };
 
 /** WF 01 přehled dokladů zvířete se stavy a výsledky posouzení (WF 08). */
-export function AnimalDocuments({ animalId }: { animalId: string }) {
+export function AnimalDocuments({
+  animalId,
+  active,
+}: {
+  animalId: string;
+  active: boolean;
+}) {
   const query = useQuery(documentsQuery(animalId));
   return (
     <Card className="space-y-5 rounded-2xl p-6">
@@ -44,15 +50,19 @@ export function AnimalDocuments({ animalId }: { animalId: string }) {
             <>
               <DocumentsStateChip state={query.data.documentsState} />
               <p className="text-sm text-muted-foreground">
-                {STATE_HINT[query.data.documentsState]}
+                {active
+                  ? STATE_HINT[query.data.documentsState]
+                  : 'Doklady archivovaného zvířete jsou jen pro čtení.'}
               </p>
             </>
           )}
         </div>
-        <Link to="doklady/nahrat" className={buttonVariants()}>
-          <FilePlus2 aria-hidden />
-          Nahrát doklady
-        </Link>
+        {active && (
+          <Link to="doklady/nahrat" className={buttonVariants()}>
+            <FilePlus2 aria-hidden />
+            Nahrát doklady
+          </Link>
+        )}
       </div>
       {query.isPending ? (
         <LoadingText>Načítám doklady…</LoadingText>
@@ -112,7 +122,7 @@ export function AnimalDocuments({ animalId }: { animalId: string }) {
                     <History aria-hidden />
                     Historie verzí
                   </Link>
-                  {document.assessmentStatus === 'REJECTED' && (
+                  {active && document.assessmentStatus === 'REJECTED' && (
                     <ReplaceLink
                       to={`doklady/${document.id}/doplnit`}
                       document={document}

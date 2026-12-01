@@ -1,4 +1,9 @@
-import type { Animal, AnimalSex, AnimalSpecies } from '@anico/shared-schemas';
+import type {
+  Animal,
+  AnimalDocumentsState,
+  AnimalSex,
+  AnimalSpecies,
+} from '@anico/shared-schemas';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   FilterX,
@@ -22,6 +27,7 @@ import {
   animalListKey,
   breedLabel,
   breedsQuery,
+  DOCUMENTS_STATE_OPTIONS,
   listAnimals,
   parseAnimalFilter,
   photoUrl,
@@ -88,10 +94,11 @@ function FilterPanel({
   onChange: (next: AnimalFilter) => void;
 }) {
   const breeds = useQuery({
-    ...breedsQuery(filter.species ?? 'dog'),
+    // bez druhu se nenačítá (`enabled`), klíč je jen zástupný
+    ...breedsQuery(filter.species ?? ''),
     enabled: Boolean(filter.species),
   });
-  const { species, breedId, sex } = filter;
+  const { species, breedId, sex, documentsState } = filter;
   const without = (key: keyof AnimalFilter) => {
     const { [key]: _removed, ...rest } = filter;
     return rest;
@@ -107,6 +114,17 @@ function FilterPanel({
           aria-hidden
         />
       </div>
+      <ChoiceChips<'true'>
+        label="Archivace"
+        value={filter.archived ?? ''}
+        options={[
+          ['', 'Aktivní'],
+          ['true', 'Archivovaná'],
+        ]}
+        onChange={(next) =>
+          onChange(next ? { ...filter, archived: next } : without('archived'))
+        }
+      />
       <ChoiceChips<AnimalSpecies>
         label="Druh zvířete"
         value={species ?? ''}
@@ -165,6 +183,18 @@ function FilterPanel({
         options={[['', 'Obě'], ...SEX_OPTIONS]}
         onChange={(next) =>
           onChange(next ? { ...without('sex'), sex: next } : without('sex'))
+        }
+      />
+      <ChoiceChips<AnimalDocumentsState>
+        label="Doklady"
+        value={documentsState ?? ''}
+        options={[['', 'Všechna'], ...DOCUMENTS_STATE_OPTIONS]}
+        onChange={(next) =>
+          onChange(
+            next
+              ? { ...without('documentsState'), documentsState: next }
+              : without('documentsState'),
+          )
         }
       />
       <Button

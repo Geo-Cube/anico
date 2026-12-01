@@ -16,6 +16,7 @@ import {
 import { testIdentity } from '@anico/auth/testing';
 import {
   animalBreeds,
+  AnimalListSchema,
   AnimalPhotoListSchema,
   AnimalSchema,
   MAX_PHOTOS_PER_ANIMAL,
@@ -763,6 +764,87 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
       .expect(400);
   });
 
+  it('filters the owner list by the derived documents state in the database, keeping cursor pages complete', async () => {
+    const version = (assessmentStatus: string, isCurrent = true) => ({
+      _id: new Types.ObjectId(),
+      documentType: 'PEDIGREE',
+      versionNumber: 1,
+      previousDocumentId: null,
+      isCurrent,
+      file: {
+        fileName: 'pedigree.pdf',
+        fileReference: new Types.ObjectId().toString(),
+        contentType: 'application/pdf',
+        size: 1,
+      },
+      assessmentStatus,
+      submittedAt: new Date(),
+      submittedBy: owner.userId,
+      reviewedBy: null,
+      reviewedAt: null,
+      rejectionReason: null,
+    });
+    // `null` = záznam z doby před doklady (pole `documents` chybí)
+    const cases: [string, object[] | null][] = [
+      ['NOT_SUBMITTED', []],
+      ['NOT_SUBMITTED', [version('PENDING', false)]],
+      ['REJECTED', [version('REJECTED')]],
+      ['APPROVED', [version('APPROVED'), version('REJECTED')]],
+      [
+        'PENDING',
+        [version('REJECTED'), version('PENDING'), version('APPROVED')],
+      ],
+      ['REJECTED', [version('APPROVED', false), version('REJECTED')]],
+      ['APPROVED', [version('PENDING', false), version('APPROVED')]],
+      ['NOT_SUBMITTED', null],
+    ];
+    const expected = new Map<string, string[]>();
+    for (const [state, documents] of cases) {
+      const animal = await create();
+      await collection().updateOne(
+        { _id: new Types.ObjectId(animal.id) },
+        documents ? { $set: { documents } } : { $unset: { documents: '' } },
+      );
+      // filtr musí souhlasit se štítkem v detailu
+      const detail = await request(app)
+        .get(`/animals/${animal.id}`)
+        .set(auth())
+        .expect(200);
+      expect(detail.body.documentsState).toBe(state);
+      expected.set(state, [animal.id, ...(expected.get(state) ?? [])]);
+    }
+    await request(app)
+      .post('/animals')
+      .set(auth(stranger))
+      .send(dog)
+      .expect(201);
+
+    for (const state of ['NOT_SUBMITTED', 'PENDING', 'APPROVED', 'REJECTED']) {
+      const ids: string[] = [];
+      let before: string | null = null;
+      do {
+        const res = await request(app)
+          .get('/animals')
+          .query({
+            documentsState: state,
+            limit: 1,
+            ...(before ? { before } : {}),
+          })
+          .set(auth())
+          .expect(200);
+        const page = AnimalListSchema.parse(res.body);
+        ids.push(...page.items.map((animal) => animal.id));
+        before = page.nextCursor;
+      } while (before);
+      expect(ids).toEqual(expected.get(state));
+    }
+    await request(app)
+      .get('/animals')
+      .query({ documentsState: 'VERIFIED' })
+      .set(auth())
+      .expect(400);
+  });
+
   it('serves the breed catalogue of a species and rejects an unknown species', async () => {
     const res = await request(app).get('/breeds/horse').set(auth()).expect(200);
     expect(res.body).toEqual({
@@ -971,6 +1053,57 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
     expect(await variantFiles()).toHaveLength(0);
   });
 
+  it('refuses to delete an animal with any offer, even a withdrawn one, and keeps all of its data', async () => {
+    const animal = await create(dog, [PNG]);
+    const offer = await request(app)
+      .post('/offers')
+      .set(auth())
+      .send({ animalId: animal.id, regionId: 'praha' })
+      .expect(201);
+    await request(app)
+      .post(`/offers/${offer.body.id}/withdraw`)
+      .set(auth())
+      .expect(200);
+
+    await request(app)
+      .delete(`/animals/${animal.id}`)
+      .set(auth())
+      .expect(409, { error: 'Animal has offers' });
+    // cizí zvíře zůstává 404 i s nabídkou
+    await request(app)
+      .delete(`/animals/${animal.id}`)
+      .set(auth(stranger))
+      .expect(404);
+    expect((await raw(animal.id))?.offers).toHaveLength(1);
+    expect(await files()).toHaveLength(1);
+    expect(await variantFiles()).toHaveLength(2);
+  });
+
+  it('never deletes an animal whose offer was created concurrently with the delete', async () => {
+    let kept = 0;
+    for (let round = 0; round < 5; round++) {
+      const animal = await create(dog, [PNG]);
+      const [offer, deletion] = await Promise.all([
+        request(app)
+          .post('/offers')
+          .set(auth())
+          .send({ animalId: animal.id, regionId: 'praha' }),
+        request(app).delete(`/animals/${animal.id}`).set(auth()),
+      ]);
+      const stored = await raw(animal.id);
+      if (deletion.status === 204) {
+        expect(offer.status).toBe(404);
+        expect(stored).toBeNull();
+      } else {
+        expect([offer.status, deletion.status]).toEqual([201, 409]);
+        expect(stored?.offers).toHaveLength(1);
+        kept += 1;
+      }
+      // fotografie zůstávají právě zvířatům, která přežila
+      expect(await files()).toHaveLength(kept);
+    }
+  });
+
   it('refuses the profile migration for unknown sex and applies it after explicit data correction', async () => {
     const isolated = await mongoose
       .createConnection(mongo.getUri('anico_animal_migration_test'))
@@ -1048,4 +1181,271 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
       }
     },
   );
+
+  describe('archivace zvířete', () => {
+    const PDF = Buffer.from('%PDF-1.7\n');
+    const archive = (id: string, identity = owner) =>
+      request(app).post(`/animals/${id}/archive`).set(auth(identity));
+    const restore = (id: string, identity = owner) =>
+      request(app).post(`/animals/${id}/restore`).set(auth(identity));
+    const publish = (animalId: string, extra: object = {}) =>
+      request(app)
+        .post('/offers')
+        .set(auth())
+        .send({ animalId, regionId: 'praha', ...extra });
+    const submitDocument = (animalId: string) =>
+      request(app)
+        .post(`/animals/${animalId}/documents`)
+        .set(auth())
+        .field('documentTypes', 'PEDIGREE')
+        .attach('files', PDF, 'pp.pdf');
+
+    it('withdraws the blocking offer in the same write, expiring its pending inquiries, and is idempotent', async () => {
+      const animal = await create(dog, [PNG]);
+      const offer = (await publish(animal.id).expect(201)).body;
+      // starší prošlá nabídka se archivací nemění
+      const expiredId = new Types.ObjectId();
+      await collection().updateOne(
+        { _id: new Types.ObjectId(animal.id) },
+        {
+          $push: {
+            offers: {
+              _id: expiredId,
+              regionId: 'praha',
+              validFrom: new Date('2026-01-01'),
+              validTo: new Date('2026-02-01'),
+              message: null,
+              createdAt: new Date('2026-01-01'),
+              createdBy: owner.userId,
+              withdrawn: false,
+              inquiries: [],
+            },
+          } as never,
+        },
+      );
+      const inquiry = (
+        await request(app)
+          .post(`/offers/${offer.id}/inquiries`)
+          .set(auth(stranger))
+          .send({ message: 'Mám zájem' })
+          .expect(201)
+      ).body;
+      expect(inquiry.status).toBe('PENDING');
+
+      const archived = AnimalSchema.parse(
+        (await archive(animal.id).expect(200)).body,
+      );
+      expect(archived.active).toBe(false);
+      const stored = await raw(animal.id);
+      expect(stored?.active).toBe(false);
+      expect(
+        stored?.offers.map((o: { _id: Types.ObjectId; withdrawn: boolean }) => [
+          o._id.toString(),
+          o.withdrawn,
+        ]),
+      ).toEqual([
+        [offer.id, true],
+        [expiredId.toString(), false],
+      ]);
+      const sent = await request(app)
+        .get(`/offers/${offer.id}/inquiries/${inquiry.id}`)
+        .set(auth(stranger))
+        .expect(200);
+      expect(sent.body.status).toBe('EXPIRED');
+      const mine = await request(app)
+        .get('/offers/mine')
+        .set(auth())
+        .expect(200);
+      expect(mine.body.items).toHaveLength(2);
+
+      // opakovaně beze změny; cizí a neexistující zvíře 404
+      expect((await archive(animal.id).expect(200)).body.active).toBe(false);
+      await archive(animal.id, stranger).expect(404);
+      await restore(animal.id, stranger).expect(404);
+      await archive(new Types.ObjectId().toString()).expect(404);
+      await archive(animal.id, unverified).expect(403);
+
+      // obnovení nabídku neobnoví; nová nabídka je pak možná
+      expect((await restore(animal.id).expect(200)).body.active).toBe(true);
+      expect((await restore(animal.id).expect(200)).body.active).toBe(true);
+      const after = await request(app)
+        .get(`/offers/${offer.id}`)
+        .set(auth())
+        .expect(200);
+      expect(after.body.status).toBe('WITHDRAWN');
+      await publish(animal.id).expect(201);
+    });
+
+    it('withdraws a scheduled offer as well', async () => {
+      const animal = await create();
+      const validFrom = new Date(Date.now() + 86_400_000).toISOString();
+      const offer = (await publish(animal.id, { validFrom }).expect(201)).body;
+      expect(offer.status).toBe('SCHEDULED');
+      await archive(animal.id).expect(200);
+      expect((await raw(animal.id))?.offers[0].withdrawn).toBe(true);
+    });
+
+    it('keeps an archived animal read-only while documents stay reviewable', async () => {
+      const animal = await create(dog, [PNG]);
+      const submitted = await submitDocument(animal.id).expect(201);
+      const pendingId = submitted.body.documents[0].id;
+      await archive(animal.id).expect(200);
+      const conflict = { error: 'Animal is archived' };
+
+      await request(app)
+        .patch(`/animals/${animal.id}`)
+        .set(auth())
+        .send({ name: 'Bora' })
+        .expect(409, conflict);
+      await multipart('patch', `/animals/${animal.id}`, {}, [JPEG]).expect(
+        409,
+        conflict,
+      );
+      await publish(animal.id).expect(409, conflict);
+      await submitDocument(animal.id).expect(409, conflict);
+
+      // posuzovatel rozhodne čekající doklad i u archivovaného zvířete
+      await request(app)
+        .post(`/animals/${animal.id}/documents/${pendingId}/decision`)
+        .set(auth(admin))
+        .send({ decision: 'REJECTED', rejectionReason: 'Nečitelné' })
+        .expect(200);
+      await request(app)
+        .post(`/animals/${animal.id}/documents/${pendingId}/versions`)
+        .set(auth())
+        .attach('file', PDF, 'nova.pdf')
+        .expect(409, conflict);
+
+      const stored = await raw(animal.id);
+      expect(stored?.name).toBe(dog.name);
+      expect(stored?.offers).toHaveLength(0);
+      expect(stored?.documents).toHaveLength(1);
+      expect(await files()).toHaveLength(1);
+      expect(await collection('animalDocuments.files').countDocuments()).toBe(
+        1,
+      );
+      // čtení zůstává vlastníkovi
+      await request(app).get(`/animals/${animal.id}`).set(auth()).expect(200);
+      await request(app)
+        .get(`/animals/${animal.id}/photos`)
+        .set(auth())
+        .expect(200);
+      // smazání řídí jen pravidlo nabídek
+      await request(app)
+        .delete(`/animals/${animal.id}`)
+        .set(auth())
+        .expect(204);
+    });
+
+    it('never leaves an archived animal with a blocking offer when archiving races publishing', async () => {
+      for (let round = 0; round < 5; round++) {
+        const animal = await create();
+        const [offer] = await Promise.all([
+          publish(animal.id),
+          archive(animal.id).expect(200),
+        ]);
+        expect([201, 409]).toContain(offer.status);
+        const stored = await raw(animal.id);
+        expect(stored?.active).toBe(false);
+        expect(
+          stored?.offers.every((o: { withdrawn: boolean }) => o.withdrawn),
+        ).toBe(true);
+      }
+    });
+
+    it('can archive a legacy animal without an offers array after migrating', async () => {
+      const { id } = await create();
+      await collection().updateOne(
+        { _id: new Types.ObjectId(id) },
+        { $unset: { active: '', offers: '' } },
+      );
+      const migration = (await loadMigrations()).find(
+        (item) => item.id === '20261201190000-animal-archive',
+      )!;
+      await migration.up(connection);
+      await archive(id).expect(200);
+      await migration.up(connection);
+      expect(await raw(id)).toMatchObject({ active: false, offers: [] });
+    });
+
+    it('lists active animals by default and archived ones on request, filtered and paged in the database', async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) ids.push((await create()).id);
+      // pořadí nejnovější první: ids[4] … ids[0]
+      for (const id of [ids[0]!, ids[2]!, ids[3]!])
+        await archive(id).expect(200);
+      await submitDocument(ids[3]!).expect(409);
+      await collection().updateOne(
+        { _id: new Types.ObjectId(ids[2]!) },
+        {
+          $set: {
+            documents: [
+              {
+                _id: new Types.ObjectId(),
+                documentType: 'PEDIGREE',
+                versionNumber: 1,
+                previousDocumentId: null,
+                isCurrent: true,
+                file: {
+                  fileName: 'a.pdf',
+                  fileReference: 'x',
+                  contentType: 'application/pdf',
+                  size: 1,
+                },
+                assessmentStatus: 'PENDING',
+                submittedAt: new Date(),
+                submittedBy: owner.userId,
+                reviewedBy: null,
+                reviewedAt: null,
+                rejectionReason: null,
+              },
+            ],
+          },
+        },
+      );
+      // záznam před zavedením archivace (bez pole) je aktivní
+      await collection().updateOne(
+        { _id: new Types.ObjectId(ids[1]!) },
+        { $unset: { active: '' } },
+      );
+      const list = async (query: Record<string, string | number>) =>
+        AnimalListSchema.parse(
+          (
+            await request(app)
+              .get('/animals')
+              .query(query)
+              .set(auth())
+              .expect(200)
+          ).body,
+        );
+      const idsOf = (page: { items: { id: string }[] }) =>
+        page.items.map((item) => item.id);
+
+      expect(idsOf(await list({}))).toEqual([ids[4], ids[1]]);
+      expect(idsOf(await list({ archived: 'false' }))).toEqual([
+        ids[4],
+        ids[1],
+      ]);
+      expect((await list({})).items.every((item) => item.active)).toBe(true);
+      const first = await list({ archived: 'true', limit: 2 });
+      expect(idsOf(first)).toEqual([ids[3], ids[2]]);
+      expect(first.items.every((item) => !item.active)).toBe(true);
+      const second = await list({
+        archived: 'true',
+        limit: 2,
+        before: first.nextCursor!,
+      });
+      expect(idsOf(second)).toEqual([ids[0]]);
+      expect(second.nextCursor).toBeNull();
+      expect(
+        idsOf(await list({ archived: 'true', documentsState: 'PENDING' })),
+      ).toEqual([ids[2]]);
+      expect(idsOf(await list({ documentsState: 'PENDING' }))).toEqual([]);
+      await request(app)
+        .get('/animals')
+        .query({ archived: 'yes' })
+        .set(auth())
+        .expect(400);
+    });
+  });
 });

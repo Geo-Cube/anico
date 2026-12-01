@@ -1,10 +1,12 @@
 import { isValidObjectId, Types, type Connection } from 'mongoose';
 import {
   animalModel,
+  WRITABLE_ANIMAL,
   toAnimalPhoto,
   type StoredInquiry,
   type StoredOffer,
 } from '../../../database/animal-model.js';
+import { VERIFIED_BREEDERS_COLLECTION } from '../../animal/infrastructure/verified-breeders.js';
 import type { InquiryRecord, OfferRecord } from '../domain/offer.js';
 import type {
   ActiveOfferFilter,
@@ -30,8 +32,8 @@ function toDomain(stored: StoredOffer, owner: OfferOwner): OfferRecord {
     message: stored.message ?? null,
     createdAt: stored.createdAt,
     createdBy: stored.createdBy,
-    withdrawnAt: stored.withdrawnAt ?? null,
-    withdrawnBy: stored.withdrawnBy ?? null,
+    // chybějící příznak (nabídka bez pole) = nestažená, stejně jako `blockingOfferMatch`
+    withdrawn: stored.withdrawn === true,
   };
 }
 
@@ -44,8 +46,7 @@ function toStored(offer: OfferRecord): StoredOffer {
     message: offer.message,
     createdAt: offer.createdAt,
     createdBy: offer.createdBy,
-    withdrawnAt: offer.withdrawnAt,
-    withdrawnBy: offer.withdrawnBy,
+    withdrawn: offer.withdrawn,
   };
 }
 
@@ -68,7 +69,7 @@ export function mongooseOffersRepository(
     async load(animalId) {
       if (!isValidObjectId(animalId)) return null;
       const doc = await model
-        .findById(animalId, { ownerUserId: 1, offers: 1 })
+        .findById(animalId, { ownerUserId: 1, active: 1, offers: 1 })
         .lean();
       if (!doc) return null;
       const owner = { animalId: doc._id, ownerUserId: doc.ownerUserId };
@@ -76,6 +77,7 @@ export function mongooseOffersRepository(
         animalId: doc._id.toString(),
         ownerUserId: doc.ownerUserId,
         offers: (doc.offers ?? []).map((offer) => toDomain(offer, owner)),
+        active: doc.active !== false,
       };
     },
 
@@ -85,6 +87,8 @@ export function mongooseOffersRepository(
         {
           _id: offer.animalId,
           ownerUserId: offer.ownerUserId,
+          // archivace a nová nabídka se nepřekrývají: podmínka je v témže zápisu
+          ...WRITABLE_ANIMAL,
           offers: { $not: { $elemMatch: blockingOfferMatch(now) } },
         },
         { $push: { offers: toStored(offer) } },
@@ -130,7 +134,7 @@ export function mongooseOffersRepository(
         : null;
     },
 
-    async withdraw(offerId, ownerUserId, withdrawal) {
+    async withdraw(offerId, ownerUserId, now) {
       if (!isValidObjectId(offerId)) return null;
       const id = new Types.ObjectId(offerId);
       const doc = await model
@@ -138,15 +142,11 @@ export function mongooseOffersRepository(
           {
             ownerUserId,
             offers: {
-              $elemMatch: { _id: id, ...blockingOfferMatch(withdrawal.at) },
+              $elemMatch: { _id: id, ...blockingOfferMatch(now) },
             },
           },
-          {
-            $set: {
-              'offers.$.withdrawnAt': withdrawal.at,
-              'offers.$.withdrawnBy': withdrawal.by,
-            },
-          },
+          // jen příznak: čas ručního stažení se neeviduje
+          { $set: { 'offers.$.withdrawn': true } },
           {
             new: true,
             timestamps: false,
@@ -280,6 +280,51 @@ export function mongooseOffersRepository(
       };
     },
 
+    async findSentInquiry(offerId, inquiryId, senderBreederId) {
+      if (!isValidObjectId(offerId) || !isValidObjectId(inquiryId)) return null;
+      const id = new Types.ObjectId(offerId);
+      const inquiryObjectId = new Types.ObjectId(inquiryId);
+      // odesílatel je součástí filtru: cizí poptávka dokument vůbec nenajde; `offers.$elemMatch`
+      // načte celou nabídku, ven z repozitáře jde jen tato jedna poptávka
+      const doc = await model
+        .findOne(
+          {
+            offers: {
+              $elemMatch: {
+                _id: id,
+                inquiries: {
+                  $elemMatch: { _id: inquiryObjectId, senderBreederId },
+                },
+              },
+            },
+          },
+          { name: 1, ownerUserId: 1, offers: { $elemMatch: { _id: id } } },
+        )
+        .lean();
+      const offer = doc?.offers?.[0];
+      const inquiry = offer?.inquiries?.find(
+        (stored) =>
+          stored._id.equals(inquiryObjectId) &&
+          stored.senderBreederId === senderBreederId,
+      );
+      if (!doc || !offer || !inquiry) return null;
+      return {
+        inquiry: {
+          id: inquiry._id.toString(),
+          offerId: offer._id.toString(),
+          senderBreederId: inquiry.senderBreederId,
+          message: inquiry.message,
+          status: inquiry.status,
+          submittedAt: inquiry.submittedAt,
+        },
+        offer: toDomain(offer, {
+          animalId: doc._id,
+          ownerUserId: doc.ownerUserId,
+        }),
+        animalName: doc.name,
+      };
+    },
+
     async appendInquiry(target, inquiry, senderBreederId, now) {
       if (!isValidObjectId(inquiry.offerId)) return false;
       const offerId = new Types.ObjectId(inquiry.offerId);
@@ -290,9 +335,8 @@ export function mongooseOffersRepository(
           offers: {
             $elemMatch: {
               _id: offerId,
-              withdrawnAt: null,
+              ...blockingOfferMatch(now),
               validFrom: { $lte: now },
-              $or: [{ validTo: null }, { validTo: { $gt: now } }],
               inquiries: {
                 $not: {
                   $elemMatch: {
@@ -346,7 +390,7 @@ export function mongooseOffersRepository(
       }
 
       const unwoundOfferMatch: Record<string, unknown> = {
-        'offers.withdrawnAt': null,
+        'offers.withdrawn': { $ne: true },
         'offers.validFrom': { $lte: now },
         $or: [{ 'offers.validTo': null }, { 'offers.validTo': { $gt: now } }],
         ...(filter.regionId && { 'offers.regionId': filter.regionId }),
@@ -385,6 +429,18 @@ export function mongooseOffersRepository(
 
       const rows = await model.aggregate<AggregatedOfferRow>([
         { $match: animalMatch },
+        // obrana do hloubky: jen zvířata ověřených vlastníků (projekce `verifiedBreeders`,
+        // unikátní index `breederId`); filtr před `$limit`, aby stránka i kurzor seděly
+        {
+          $lookup: {
+            from: VERIFIED_BREEDERS_COLLECTION,
+            localField: 'ownerUserId',
+            foreignField: 'breederId',
+            pipeline: [{ $project: { _id: 1 } }, { $limit: 1 }],
+            as: 'verifiedOwner',
+          },
+        },
+        { $match: { 'verifiedOwner.0': { $exists: true } } },
         { $unwind: '$offers' },
         { $match: unwoundOfferMatch },
         { $sort: { 'offers.createdAt': -1, 'offers._id': -1 } },
@@ -411,8 +467,7 @@ export function mongooseOffersRepository(
             'offers.message': 1,
             'offers.createdAt': 1,
             'offers.createdBy': 1,
-            'offers.withdrawnAt': 1,
-            'offers.withdrawnBy': 1,
+            'offers.withdrawn': 1,
           },
         },
       ]);

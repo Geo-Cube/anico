@@ -1,4 +1,5 @@
 import {
+  AnimalDocumentsStateSchema,
   AnimalListSchema,
   AnimalSchema,
   AnimalSexSchema,
@@ -11,6 +12,8 @@ import {
   type CreateAnimalInput,
   type UpdateAnimalInput,
   animalBreeds,
+  animalSpecies,
+  animalSpeciesName,
   todayInCzechia,
 } from '@anico/shared-schemas';
 import { z } from 'zod';
@@ -47,12 +50,18 @@ export type AnimalFilter = {
   species?: AnimalSpecies;
   breedId?: string;
   sex?: AnimalSex;
+  documentsState?: AnimalDocumentsState;
+  /** Přepínač Aktivní/Archivovaná: `'true'` = jen archivovaná, jinak jen aktivní. */
+  archived?: 'true';
 };
 
 /** Filtr z adresy; neplatné nebo neúplné hodnoty se ignorují. */
 export function parseAnimalFilter(params: URLSearchParams): AnimalFilter {
   const species = AnimalSpeciesSchema.safeParse(params.get('species')).data;
   const sex = AnimalSexSchema.safeParse(params.get('sex')).data;
+  const documentsState = AnimalDocumentsStateSchema.safeParse(
+    params.get('documentsState'),
+  ).data;
   const breedId = params.get('breedId');
   return {
     ...(species ? { species } : {}),
@@ -62,6 +71,8 @@ export function parseAnimalFilter(params: URLSearchParams): AnimalFilter {
       ? { breedId }
       : {}),
     ...(sex ? { sex } : {}),
+    ...(documentsState ? { documentsState } : {}),
+    ...(params.get('archived') === 'true' ? { archived: 'true' as const } : {}),
   };
 }
 
@@ -99,6 +110,20 @@ export const deleteAnimal = (id: string, csrfToken: string) =>
     method: 'DELETE',
     csrfToken,
   });
+/** Archivace: zvíře bude jen pro čtení, aktivní či naplánovaná nabídka se stáhne. */
+export const archiveAnimal = (id: string, csrfToken: string) =>
+  apiRequest(`${base}/animals/${encodeURIComponent(id)}/archive`, {
+    method: 'POST',
+    csrfToken,
+    schema: AnimalSchema,
+  });
+/** Obnovení archivovaného zvířete; stažené nabídky zůstávají stažené. */
+export const restoreAnimal = (id: string, csrfToken: string) =>
+  apiRequest(`${base}/animals/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+    csrfToken,
+    schema: AnimalSchema,
+  });
 const fileUrl = (path: string, photoId: string, size?: AnimalPhotoSize) =>
   `${base}/${path}/photos/${encodeURIComponent(photoId)}/file${size ? `?size=${size}` : ''}`;
 /** Bez `size` originál (otevření v plné velikosti); karty a galerie berou zmenšeniny. */
@@ -113,13 +138,14 @@ export const offerPhotoUrl = (
   photoId: string,
   size: AnimalPhotoSize,
 ) => fileUrl(`offers/${encodeURIComponent(offerId)}`, photoId, size);
+/** Český název druhu z JSON katalogu (`speciesName`). */
 export const speciesLabel = (species: AnimalSpecies) =>
-  species === 'dog' ? 'Pes' : 'Kůň';
+  animalSpeciesName(species);
 export const sexLabel = (sex: AnimalSex) =>
   sex === 'male' ? 'Samec' : 'Samice';
-/** Volby výběru v pořadí enumu: `[hodnota, popisek]`. */
-export const SPECIES_OPTIONS = AnimalSpeciesSchema.options.map(
-  (species) => [species, speciesLabel(species)] as const,
+/** Volby výběru v pořadí katalogů: `[hodnota, popisek]`. */
+export const SPECIES_OPTIONS = animalSpecies().map(
+  ({ id, name }) => [id, name] as const,
 );
 export const SEX_OPTIONS = AnimalSexSchema.options.map(
   (sex) => [sex, sexLabel(sex)] as const,
@@ -127,12 +153,25 @@ export const SEX_OPTIONS = AnimalSexSchema.options.map(
 export const breedLabel = (animal: Pick<Animal, 'species' | 'breedId'>) =>
   animalBreeds(animal.species).find((breed) => breed.id === animal.breedId)
     ?.name ?? animal.breedId;
+/** Štítek i filtr stavu dokladů (WF 01) používají stejné popisky. */
 export const DOCUMENTS_STATE_LABEL: Record<AnimalDocumentsState, string> = {
-  NOT_SUBMITTED: 'Bez dokladů',
-  PENDING: 'Doklady čekají na posouzení',
-  APPROVED: 'Doklady schválené',
-  REJECTED: 'Doklady zamítnuté',
+  APPROVED: 'Ověřená',
+  PENDING: 'K posouzení',
+  REJECTED: 'Zamítnutá',
+  NOT_SUBMITTED: 'Nedoložená',
 };
+/** Volby filtru dokladů v pořadí analýzy: `[hodnota, popisek]`. */
+export const DOCUMENTS_STATE_OPTIONS = (
+  ['APPROVED', 'PENDING', 'REJECTED', 'NOT_SUBMITTED'] as const
+).map((state) => [state, DOCUMENTS_STATE_LABEL[state]] as const);
+
+export const ANIMAL_HAS_OFFERS_TEXT =
+  'Zvíře s existující nabídkou nelze odstranit.';
+
+/** 409 `Animal is archived` z úprav, nabídek i dokladů. */
+export const ANIMAL_ARCHIVED_CODE = 'Animal is archived';
+export const ANIMAL_ARCHIVED_TEXT =
+  'Zvíře je archivované a nelze ho měnit. Nejdřív ho obnovte v detailu zvířete.';
 
 /** 403 animal-service pro chovatele, jehož účet ještě není ověřený. */
 export const isUnverifiedBreeder = (error: unknown) =>

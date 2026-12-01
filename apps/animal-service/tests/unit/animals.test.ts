@@ -32,6 +32,8 @@ const broken: PhotoUpload = {
 };
 function setup() {
   const records = new Map<string, AnimalRecord>();
+  /** Zvířata s nabídkou (vnořené `offers[]` jinak AnimalRecord nenese). */
+  const withOffers = new Set<string>();
   const repository: AnimalRepository = {
     create: vi.fn(async (input) => {
       const record = {
@@ -40,6 +42,7 @@ function setup() {
         createdAt: new Date('2026-01-01'),
         updatedAt: new Date('2026-01-01'),
         documentsState: 'NOT_SUBMITTED' as const,
+        active: true,
       };
       records.set(record.id, record);
       return record;
@@ -54,7 +57,8 @@ function setup() {
       if (
         !current ||
         current.ownerUserId !== owner ||
-        current.revision !== revision
+        current.revision !== revision ||
+        !current.active
       )
         return null;
       const changed = { ...current, ...next, revision: revision + 1 };
@@ -63,9 +67,12 @@ function setup() {
     }),
     deleteOwned: vi.fn(async (id, owner) => {
       const current = records.get(id);
-      if (!current || current.ownerUserId !== owner) return null;
+      if (!current || current.ownerUserId !== owner)
+        return { status: 'NOT_FOUND' as const };
+      if (withOffers.has(id)) return { status: 'HAS_OFFERS' as const };
       records.delete(id);
       return {
+        status: 'DELETED' as const,
         documentFiles: [],
         photoFiles: current.photos.map((p) => p.file.fileReference),
         photoVariantFiles: current.photos.flatMap((p) =>
@@ -77,6 +84,20 @@ function setup() {
             : [],
         ),
       };
+    }),
+    archive: vi.fn(async (id, owner) => {
+      const current = records.get(id);
+      if (!current || current.ownerUserId !== owner) return null;
+      const archived = { ...current, active: false };
+      records.set(id, archived);
+      return archived;
+    }),
+    restore: vi.fn(async (id, owner) => {
+      const current = records.get(id);
+      if (!current || current.ownerUserId !== owner) return null;
+      const restored = { ...current, active: true };
+      records.set(id, restored);
+      return restored;
     }),
   };
   let sequence = 0;
@@ -131,6 +152,7 @@ function setup() {
     }));
   return {
     records,
+    withOffers,
     repository,
     files: originals.files,
     variantFiles: variants.files,
@@ -329,6 +351,21 @@ describe('animal profile write consistency', () => {
       { errorName: 'TypeError' },
       'Photo file cleanup failed',
     );
+  });
+
+  it('keeps an animal with any offer and its files, answering 409', async () => {
+    const s = setup();
+    const animal = await s.create([upload]);
+    s.withOffers.add(animal.id);
+
+    await expect(s.use.remove(actor, animal.id)).rejects.toMatchObject({
+      status: 409,
+      message: 'Animal has offers',
+    });
+
+    expect(s.records.has(animal.id)).toBe(true);
+    expect(s.files.size).toBe(1);
+    expect(s.variantFiles.size).toBe(2);
   });
 
   it.each(['create', 'update'] as const)(

@@ -104,6 +104,7 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
       'animals',
       'animalDocuments.files',
       'animalDocuments.chunks',
+      'verifiedBreeders',
     ])
       await connection.db!.collection(name).deleteMany({});
   });
@@ -445,8 +446,12 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
     expect(adminHistory.animal).toMatchObject({
       id: animalId,
       ownerUserId: owner.userId,
+      // projekce jméno nezná (zde žádný záznam): posuzovatel dostane `null`
+      owner: null,
     });
-    expect(history.animal).toEqual(adminHistory.animal);
+    // vlastník jméno chovatele nedostává, ostatní údaje zvířete jsou shodné
+    expect(history.animal).not.toHaveProperty('owner');
+    expect({ ...history.animal, owner: null }).toEqual(adminHistory.animal);
     const staleDecision = await decide(animalId, v1, { decision: 'APPROVED' });
     expect(staleDecision.status).toBe(409);
     expect(staleDecision.body.current.id).toBe(v2.id);
@@ -609,7 +614,24 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
     }
   });
 
-  it('queues only current PENDING versions, oldest first, with the animal', async () => {
+  it('queues only current PENDING versions, oldest first, with the animal and its breeder', async () => {
+    // vlastník z události verze 1 jméno nemá, druhý chovatel ho má z verze 2
+    await connection.db!.collection('verifiedBreeders').insertMany([
+      {
+        breederId: owner.userId,
+        verifiedAt: new Date(),
+        eventId: randomUUID(),
+        projectedAt: new Date(),
+      },
+      {
+        breederId: stranger.userId,
+        verifiedAt: new Date(),
+        eventId: randomUUID(),
+        projectedAt: new Date(),
+        firstName: 'Jana',
+        lastName: 'Nováková',
+      },
+    ]);
     const first = await createAnimal();
     const second = await createAnimal(stranger);
     const a = await submit(first, [
@@ -637,11 +659,24 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
       [a.body.documents[0].id, first],
       [b.body.documents[0].id, second],
     ]);
+    expect(queue.items[0]!.animal.owner).toBeNull();
     expect(queue.items[1]!.animal).toMatchObject({
       ownerUserId: stranger.userId,
       name: 'Luna',
       species: 'dog',
+      owner: { firstName: 'Jana', lastName: 'Nováková' },
     });
+
+    // detail dokladu (historie) posuzovatele nese totéž jméno; vlastník ho nedostává
+    const detail = (identity: Identity) =>
+      request(app)
+        .get(`/animals/${second}/documents/${b.body.documents[0].id}/history`)
+        .set(auth(identity))
+        .expect(200);
+    expect(
+      AnimalDocumentHistorySchema.parse((await detail(admin)).body).animal,
+    ).toEqual(queue.items[1]!.animal);
+    expect((await detail(stranger)).body.animal).not.toHaveProperty('owner');
   });
 
   it('deletes all versions and their files together with the animal', async () => {

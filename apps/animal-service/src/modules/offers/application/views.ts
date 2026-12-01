@@ -1,5 +1,6 @@
 import type {
   AnimalDocumentType,
+  InquiryStatus,
   InquiryUnavailableReason,
   OfferStatus,
 } from '@anico/shared-schemas';
@@ -26,8 +27,10 @@ export interface MyOfferView extends OfferView {
   animal: OfferAnimal;
 }
 
-export interface SubmittedInquiryView {
+/** Odeslaná poptávka pro odesílatele (UC-07); `status` je odvozený k okamžiku operace. */
+export interface SentInquiryView {
   inquiry: InquiryRecord;
+  status: InquiryStatus;
   animalName: string;
   regionId: OfferRecord['regionId'];
 }

@@ -1,9 +1,8 @@
 import {
   MAX_INQUIRY_MESSAGE_LENGTH,
-  SubmitInquiryResponseSchema,
+  SentInquirySchema,
   type CreateInquiryInput,
   type InquiryStatus,
-  type SubmitInquiryResponse,
 } from '@anico/shared-schemas';
 import { queryOptions } from '@tanstack/react-query';
 import { ANIMAL_API_BASE, isUnverifiedBreeder } from '@/features/animals/api';
@@ -12,27 +11,35 @@ import { apiRequest, isApiError } from '@/shared/lib/http';
 
 export const inquiryPath = (offerId: string) =>
   `${offerPath(offerId)}/poptavka`;
-export const inquirySentPath = (offerId: string) =>
-  `${inquiryPath(offerId)}/odeslano`;
+/** Odeslaná poptávka: adresa nese její ID, potvrzení se tak načte i po reloadu. */
+export const sentInquiryPath = (offerId: string, inquiryId: string) =>
+  `${inquiryPath(offerId)}/${encodeURIComponent(inquiryId)}`;
 
 export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
   PENDING: 'Čeká na vyřízení',
   EXPIRED: 'Vypršela',
 };
 
+const sentInquiryUrl = (offerId: string, inquiryId?: string) =>
+  `${ANIMAL_API_BASE}/offers/${encodeURIComponent(offerId)}/inquiries${inquiryId ? `/${encodeURIComponent(inquiryId)}` : ''}`;
+
 /**
- * Potvrzení odeslané poptávky (WF 02). Odpověď serveru drží jen query cache pod klíčem
- * s ID přihlášeného uživatele: jiná identita (jiný účet, odhlášení) ji nenajde, ani když
- * je potvrzení právě otevřené, a `discardUserData` ji při změně relace smaže. Historie
- * prohlížeče nese jen ID poptávky, nikdy text zprávy.
+ * Odeslaná poptávka pro odesílatele (WF 02, UC-07). Server ji vrátí jen jejímu odesílateli
+ * (jinak 404) i po ukončení nabídky, se stavem odvozeným k okamžiku čtení. Klíč nese ID
+ * přihlášeného uživatele: jiná identita v prohlížeči cizí potvrzení z cache nedostane.
  */
-export const sentInquiryQuery = (userId: string, inquiryId: string) =>
+export const sentInquiryQuery = (
+  userId: string,
+  offerId: string,
+  inquiryId: string,
+) =>
   queryOptions({
-    queryKey: ['inquiries', 'sent', userId, inquiryId] as const,
-    // Nic se nenačítá: bez odpovědi uložené při odeslání potvrzení není.
-    queryFn: (): SubmitInquiryResponse | null => null,
-    staleTime: Infinity,
-    gcTime: Infinity,
+    queryKey: ['inquiries', 'sent', userId, offerId, inquiryId] as const,
+    queryFn: ({ signal }) =>
+      apiRequest(sentInquiryUrl(offerId, inquiryId), {
+        signal,
+        schema: SentInquirySchema,
+      }),
   });
 
 /** Odeslání poptávky (UC-07); identitu odesílatele bere server ze session. */
@@ -41,15 +48,12 @@ export const submitInquiry = (
   input: CreateInquiryInput,
   csrfToken: string,
 ) =>
-  apiRequest(
-    `${ANIMAL_API_BASE}/offers/${encodeURIComponent(offerId)}/inquiries`,
-    {
-      method: 'POST',
-      csrfToken,
-      body: input, // jen { message } – nikdy breederId, ownerUserId apod.
-      schema: SubmitInquiryResponseSchema,
-    },
-  );
+  apiRequest(sentInquiryUrl(offerId), {
+    method: 'POST',
+    csrfToken,
+    body: input, // jen { message } – nikdy breederId, ownerUserId apod.
+    schema: SentInquirySchema,
+  });
 
 const MESSAGE_REQUIRED = 'Napište zprávu pro majitele nabídky.';
 const MESSAGE_TOO_LONG = `Zpráva může mít nejvýše ${MAX_INQUIRY_MESSAGE_LENGTH} znaků.`;

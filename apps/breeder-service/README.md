@@ -124,13 +124,18 @@ na `anico.dev.breeder.verified.v1` do JetStream streamu `ANICO_BREEDER_VERIFICAT
 Stav `published` zapisuje až po ACK brokeru. Lease s náhodným tokenem chrání souběžné workery; dočasné chyby
 opakují publikaci s odstupem 1–60 sekund, nevalidní payload končí ve `failed` s `invalid_event`.
 Zpracování je alespoň jednou; konzument musí deduplikovat podle `eventId`.
+Událost má `schemaVersion` 2 a nese i `firstName`/`lastName` schváleného chovatele (od podání do schválení
+je jméno zamčené a po schválení se nemění); kontrakt přijímá i starší verzi 1 bez jména.
 
 Publisher se zapíná pouze přes `BREEDER_VERIFICATION_BROKER_FILE` (JSON soubor s `server`, `user`, `password`).
 Server musí být `nats://anico-dev-events:4222`, uživatel `breeder-publisher`, heslo 64 hex znaků.
 Bez konfigurace zůstávají události `pending` a start služby vypíše jediné varování. Payload ani přihlašovací údaje
 se nelogují. Při ukončení se dokončí rozpracovaná publikace před zavřením databáze.
 Nové migrace odstraňují zrušený příznak stanice a doplňují pending události dosud ověřeným chovatelům
-(čas ověření z `verificationRequest.reviewedAt`) včetně indexu pro claim.
+(čas ověření z `verificationRequest.reviewedAt`) včetně indexu pro claim. Migrace
+`20261201120000-breeder-verified-event-v2` znovu zařadí každému schválenému chovateli bez události verze 2
+novou událost verze 2 (nové `eventId` kvůli deduplikaci JetStreamu); opakovaný běh nic nezmění. Nasazuje se až
+po animal-service, která verzi 2 umí zpracovat (jinak ji starý consumer ukončí `term`).
 
 Chyby mají tvar `{ error }`, validace `{ error: 'Validation failed', issues }`, konflikt (409) `{ error, current }`.
 Kontrakty jsou v `@anico/shared-schemas`.

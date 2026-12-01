@@ -88,25 +88,76 @@ describe('UC06 detail use case', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Offer not found' });
   });
 
-  it.each(['SCHEDULED', 'WITHDRAWN', 'EXPIRED'] as const)(
-    'UC06-VIS-3: a foreign reader gets the same 404 for a %s offer as for a nonexistent one',
+  it('UC06-VIS-3: a foreign reader gets the same 404 for a SCHEDULED offer as for a nonexistent one', async () => {
+    const { repository } = seeded('SCHEDULED');
+    const { offers } = useCases(repository);
+    const hidden = await offers
+      .detail(stranger, OFFER_ID)
+      .catch((e: unknown) => e);
+    const missing = await offers
+      .detail(stranger, 'c'.repeat(24))
+      .catch((e: unknown) => e);
+    expect(hidden).toBeInstanceOf(OfferError);
+    expect(hidden).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Offer not found',
+    });
+    expect(hidden).toEqual(missing);
+  });
+
+  it.each(['WITHDRAWN', 'EXPIRED'] as const)(
+    'UC06-VIS-3: a foreign reader of a %s offer gets NOT_ACTIVE without offer data',
     async (status) => {
       const { repository } = seeded(status);
-      const { offers } = useCases(repository);
-      const hidden = await offers
-        .detail(stranger, OFFER_ID)
+      const error = await useCases(repository)
+        .offers.detail(stranger, OFFER_ID)
         .catch((e: unknown) => e);
-      const missing = await offers
-        .detail(stranger, 'c'.repeat(24))
-        .catch((e: unknown) => e);
-      expect(hidden).toBeInstanceOf(OfferError);
-      expect(hidden).toMatchObject({
+      expect(error).toBeInstanceOf(OfferError);
+      expect(error).toMatchObject({
+        code: 'NOT_ACTIVE',
+        message: 'Offer is no longer active',
+      });
+      expect((error as OfferError).details).toBeUndefined();
+    },
+  );
+
+  it.each(STATUSES)(
+    'a foreign reader gets 404 for a %s offer of an unverified owner',
+    async (status) => {
+      const { repository } = seeded(status);
+      const { offers, verification } = useCases(repository, {
+        isVerified: async (userId) => userId !== owner.userId,
+      });
+      await expect(offers.detail(stranger, OFFER_ID)).rejects.toMatchObject({
         code: 'NOT_FOUND',
         message: 'Offer not found',
       });
-      expect(hidden).toEqual(missing);
+      expect(verification.isVerified).toHaveBeenCalledWith(owner.userId);
     },
   );
+
+  it('answers 503 when the owner of a foreign offer cannot be verified', async () => {
+    const { repository } = seeded();
+    await expect(
+      useCases(repository, {
+        isVerified: async (userId) => {
+          if (userId === owner.userId) throw new Error('projection down');
+          return true;
+        },
+      }).offers.detail(stranger, OFFER_ID),
+    ).rejects.toMatchObject({
+      code: 'VERIFICATION_UNAVAILABLE',
+      message: 'Breeder verification unavailable',
+    });
+  });
+
+  it('does not verify the owner when the owner reads their own offer', async () => {
+    const { repository } = seeded();
+    const { offers, verification } = useCases(repository);
+    await offers.detail(owner, OFFER_ID);
+    expect(verification.isVerified).toHaveBeenCalledTimes(1);
+    expect(verification.isVerified).toHaveBeenCalledWith(owner.userId);
+  });
 
   it.each(STATUSES)(
     'UC06-VIS-1/INQ-1: the owner sees their %s offer with OWN_OFFER',
@@ -175,7 +226,7 @@ describe('UC06 detail use case', () => {
         ]).repository,
         { now: () => at(HOUR) },
       ).offers.detail(stranger, OFFER_ID),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'NOT_ACTIVE' });
   });
 
   it('UC06-INQ-4: only the reader’s own PENDING inquiry blocks a new one', async () => {
@@ -256,16 +307,16 @@ describe('UC06 detail use case', () => {
     expect(view).not.toHaveProperty('documents');
   });
 
-  it('does not assemble the view for an invisible offer', async () => {
+  it('does not assemble the view for an ended foreign offer', async () => {
     const { repository, detailAnimals } = seeded('WITHDRAWN');
-    // poškozená data zvířete by při skládání pohledu spadla na TypeError, ne na 404
+    // poškozená data zvířete by při skládání pohledu spadla na TypeError, ne na NOT_ACTIVE
     detailAnimals.set(ANIMAL_ID, {
       ...detailAnimal(),
       documents: undefined,
     } as unknown as OfferDetailAnimal);
     await expect(
       useCases(repository).offers.detail(stranger, OFFER_ID),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Offer not found' });
+    ).rejects.toMatchObject({ code: 'NOT_ACTIVE' });
   });
 });
 

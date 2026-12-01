@@ -46,6 +46,8 @@ export interface AnimalRecord extends ProfileValues {
   createdAt: Date;
   updatedAt: Date;
   documentsState: AnimalDocumentsState;
+  /** `false` = archivované zvíře, jen pro čtení. */
+  active: boolean;
 }
 
 export class AnimalError extends Error {
@@ -59,3 +61,13 @@ export class AnimalError extends Error {
 
 /** Cizí i neexistující zvíře vypadá stejně (anico-domain §6/6, ADR-0005 R4). */
 export const animalNotFound = () => new AnimalError(404, 'Animal not found');
+
+/** Zvíře s jakoukoli nabídkou (i staženou či prošlou) nelze odstranit (UC-02/6). */
+export const animalHasOffers = () => new AnimalError(409, 'Animal has offers');
+
+/**
+ * Archivované zvíře je jen pro čtení: úprava profilu a fotografií, nová nabídka ani doklady
+ * nejsou možné, dokud ho vlastník neobnoví.
+ */
+export const ANIMAL_ARCHIVED = 'Animal is archived';
+export const animalArchived = () => new AnimalError(409, ANIMAL_ARCHIVED);

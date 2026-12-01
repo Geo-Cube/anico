@@ -42,14 +42,25 @@ function record(overrides: Partial<OfferRecord> = {}): OfferRecord {
     message: null,
     createdAt: at(-HOUR),
     createdBy: owner.userId,
-    withdrawnAt: null,
-    withdrawnBy: null,
+    withdrawn: false,
     ...overrides,
   };
 }
 
+/** Poptávka uložená fake repozitářem v `offer.inquiries` (bez `offerId`, jako v Mongo). */
+interface StoredFakeInquiry {
+  id: string;
+  senderBreederId: string;
+  message: string;
+  status: 'PENDING' | 'EXPIRED';
+  submittedAt: Date;
+}
+
+/** Zvíře ve fake repozitáři; bez `active` aktivní (jako záznam bez pole v Mongo). */
+type FakeAnimal = Omit<AnimalOffers, 'active'> & { active?: boolean };
+
 /** Paměťový repozitář se stejnou sémantikou podmíněných zápisů jako Mongo. */
-function memoryRepository(initial: AnimalOffers[] = []) {
+function memoryRepository(initial: FakeAnimal[] = []) {
   const detailAnimals = new Map<string, OfferDetailAnimal>();
   const photoRecords = new Map<string, AnimalPhoto[]>();
   const storedInquiries: {
@@ -60,7 +71,7 @@ function memoryRepository(initial: AnimalOffers[] = []) {
   const animals = new Map(
     initial.map((entry) => [
       entry.animalId,
-      { ...entry, offers: [...entry.offers] },
+      { active: true, ...entry, offers: [...entry.offers] },
     ]),
   );
   const blocking = (offer: OfferRecord, now: Date) =>
@@ -76,6 +87,7 @@ function memoryRepository(initial: AnimalOffers[] = []) {
       if (
         !found ||
         found.ownerUserId !== offer.ownerUserId ||
+        !found.active ||
         found.offers.some((existing) => blocking(existing, now))
       )
         return false;
@@ -100,30 +112,20 @@ function memoryRepository(initial: AnimalOffers[] = []) {
         }
       return null;
     }),
-    withdraw: vi.fn(
-      async (
-        offerId: string,
-        ownerUserId: string,
-        withdrawal: { at: Date; by: string },
-      ) => {
-        for (const entry of animals.values())
-          if (entry.ownerUserId === ownerUserId) {
-            const index = entry.offers.findIndex(
-              (o) => o.id === offerId && blocking(o, withdrawal.at),
-            );
-            if (index >= 0) {
-              const updated = {
-                ...entry.offers[index]!,
-                withdrawnAt: withdrawal.at,
-                withdrawnBy: withdrawal.by,
-              };
-              entry.offers[index] = updated;
-              return updated;
-            }
+    withdraw: vi.fn(async (offerId: string, ownerUserId: string, now: Date) => {
+      for (const entry of animals.values())
+        if (entry.ownerUserId === ownerUserId) {
+          const index = entry.offers.findIndex(
+            (o) => o.id === offerId && blocking(o, now),
+          );
+          if (index >= 0) {
+            const updated = { ...entry.offers[index]!, withdrawn: true };
+            entry.offers[index] = updated;
+            return updated;
           }
-        return null;
-      },
-    ),
+        }
+      return null;
+    }),
     findForInquiry: vi.fn(async (offerId: string) => {
       for (const entry of animals.values()) {
         const offer = entry.offers.find((item) => item.id === offerId);
@@ -170,6 +172,29 @@ function memoryRepository(initial: AnimalOffers[] = []) {
       }
       return null;
     }),
+    findSentInquiry: vi.fn(
+      async (offerId: string, inquiryId: string, senderBreederId: string) => {
+        for (const entry of animals.values()) {
+          const offer = entry.offers.find((item) => item.id === offerId);
+          if (!offer) continue;
+          const inquiries =
+            (offer as OfferRecord & { inquiries?: StoredFakeInquiry[] })
+              .inquiries ?? [];
+          const found = inquiries.find(
+            (item) =>
+              item.id === inquiryId && item.senderBreederId === senderBreederId,
+          );
+          return found
+            ? {
+                inquiry: { ...found, offerId },
+                offer,
+                animalName: animal.name,
+              }
+            : null;
+        }
+        return null;
+      },
+    ),
     appendInquiry: vi.fn(async (target, inquiry, senderBreederId, now) => {
       const entry = animals.get(target.animalId);
       if (
@@ -179,7 +204,7 @@ function memoryRepository(initial: AnimalOffers[] = []) {
       )
         return false;
       const offer = entry.offers.find((item) => item.id === target.offer.id);
-      if (!offer || offer.withdrawnAt || offerStatus(offer, now) !== 'ACTIVE')
+      if (!offer || offer.withdrawn || offerStatus(offer, now) !== 'ACTIVE')
         return false;
       const stored = (offer as OfferRecord & { inquiries?: unknown[] })
         .inquiries;
@@ -326,13 +351,14 @@ const myAnimal = (offers: OfferRecord[] = []): AnimalOffers => ({
   animalId: ANIMAL_ID,
   ownerUserId: owner.userId,
   offers,
+  active: true,
 });
 
 /** Pole nabídky, která v `NOW` dávají daný stav (ověřeno v testu `STATUS_FIELDS`). */
 const STATUS_FIELDS: Record<OfferStatus, Partial<OfferRecord>> = {
   SCHEDULED: { validFrom: at(HOUR) },
   ACTIVE: {},
-  WITHDRAWN: { withdrawnAt: at(-1), withdrawnBy: owner.userId },
+  WITHDRAWN: { withdrawn: true },
   EXPIRED: { validFrom: at(-2 * HOUR), validTo: at(-1) },
 };
 const STATUSES = Object.keys(STATUS_FIELDS) as OfferStatus[];

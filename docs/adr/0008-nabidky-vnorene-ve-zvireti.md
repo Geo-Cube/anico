@@ -1,6 +1,6 @@
 # ADR-0008: Nabídky zvířat (US-04) jako modul animal-service, vnořené ve zvířeti
 
-- Stav: přijato; R1–R6 schválil uživatel 19. 11. 2026
+- Stav: přijato; R1–R6 schválil uživatel 19. 11. 2026; body 3, 5 a 6 změněny 1. 12. 2026 (viz Změny)
 - Datum: 2026-11-19
 - Souvisí: [návrh UC-04](../design/uc-04-nabidky.md), [ADR-0005](0005-doklady-zvirat-vnorene-ve-zvireti.md),
   [ADR-0001](0001-zadost-o-overeni-vnorena-v-chovateli.md), [ADR-0007](0007-projekce-overenych-chovatelu-pres-nats.md),
@@ -76,3 +76,15 @@ ověřených chovatelů jsou v `animal-service`.
 - Moje nabídky (`GET /offers/mine`) jsou jediný dotaz do `animals`; N+1 je konstrukčně vyloučené.
 - Pravidlo „blokující nabídka“ a stav nabídky mají jediné místo (`offers/domain/offer.ts`,
   `offers/infrastructure/offer-filters.ts`); tržiště (US-07) a detail (US-06) je musí znovu použít, ne přepisovat.
+
+## Změny 1. 12. 2026 (sjednocení s aktuální byznys analýzou)
+
+- **Bod 6 (R3) nahrazen:** zvíře s jakoukoli nabídkou (i staženou nebo skončenou) nelze smazat. Podmínka
+  `'offers.0': { $exists: false }` je přímo ve filtru `findOneAndDelete`, takže souběh s vytvořením nabídky
+  nesmaže nabídku ani její poptávky. Odpověď 409 `Animal has offers`. Vnoření nabídek zůstává.
+- **Body 3 a 5:** čas a autor ručního stažení se neevidují. Stažení nastaví jen `withdrawn: true` stejným
+  podmíněným zápisem; audit zůstává ve strukturovaném logu `offer.withdrawn`. Data převádí migrace
+  `20261201170000-offer-withdrawn-flag.mjs`, která musí proběhnout současně s nasazením kódu (starý kód čte
+  `withdrawnAt`).
+- **Viditelnost:** cizí ukončená nabídka vrací 410 `OFFER_NOT_ACTIVE` bez dat. Cizí nabídky neověřeného vlastníka
+  jsou skryté ve vyhledávání (`$lookup` na `verifiedBreeders` v DB) i v detailu a fotografiích (404).

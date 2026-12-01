@@ -22,18 +22,30 @@ describe('BreederVerifiedEventSchema', () => {
     data: { breederId: uuid, verifiedAt: '2026-11-13T10:00:00Z' },
   };
 
-  it('přijme událost verze 1 od breeder-service', () => {
+  const v2 = {
+    ...event,
+    schemaVersion: 2,
+    data: { ...event.data, firstName: 'Jana', lastName: 'Nováková' },
+  };
+
+  it('přijme událost verze 1 i 2 od breeder-service', () => {
     expect(BreederVerifiedEventSchema.parse(event)).toEqual(event);
+    expect(BreederVerifiedEventSchema.parse(v2)).toEqual(v2);
   });
 
   it.each([
-    ['jiná verze', { schemaVersion: 2 }],
+    ['verze 2 bez jména', { schemaVersion: 2 }],
+    ['verze 1 se jménem', { data: v2.data }],
+    ['neznámá verze', { ...v2, schemaVersion: 3 }],
+    ['prázdné jméno', { ...v2, data: { ...v2.data, firstName: '' } }],
+    ['jméno jiného typu', { ...v2, data: { ...v2.data, lastName: null } }],
     ['jiný producent', { producer: 'animal-service' }],
     ['jiný typ', { type: 'breeder.rejected' }],
     ['neplatné eventId', { eventId: 'x' }],
     ['neplatný čas', { occurredAt: '13.11.2026' }],
     ['pole navíc', { isVerified: true }],
     ['data navíc', { data: { ...event.data, reviewedBy: uuid } }],
+    ['data v2 navíc', { ...v2, data: { ...v2.data, emailAddress: 'a@b.cz' } }],
   ])('odmítne %s', (_, override) => {
     expect(
       BreederVerifiedEventSchema.safeParse({ ...event, ...override }).success,

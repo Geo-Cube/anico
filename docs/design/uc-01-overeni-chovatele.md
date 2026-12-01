@@ -15,6 +15,11 @@ lokální doplněk; `breeding-service`, společná auth a současný frontend z�
 Aktualizace 5. 11. 2026 (ADR-0004): vlastník produktu schválil vrácení žádosti k doplnění (`RETURNED`). Platný
 stav popisuje §0; tam, kde se zbytek návrhu liší, platí §0 a kód.
 
+Aktualizace 1. 12. 2026: aktuální byznys analýza už vrácení k doplnění (`RETURNED`), revize podání i historii
+rozhodnutí obsahuje, nejde tedy o odchylku od analýzy. Popisky stavů podle analýzy (chovatel i administrace):
+bez žádosti „Zatím neověřený“, `PENDING` „K posouzení“, `RETURNED` „Vráceno k doplnění“, `APPROVED` „Účet
+ověřený“, `REJECTED` „Zamítnuto“; filtr fronty Čekající / Vrácené / Schválené / Zamítnuté.
+
 ## 0. Současný stav (ADR-0004)
 
 ```mermaid
@@ -54,7 +59,15 @@ stateDiagram-v2
   řazení `lastSubmittedAt` vzestupně, limit 500. `GET /verification-requests/summary` →
   `{ pending, returned, approved, rejected }` (chybějící stavy jako 0).
 - **E-mail** (ADR-0003) i pro `RETURNED`: důvod a možnost žádost opravit a znovu odeslat. U `REJECTED`: důvod a
-  věta, že zamítnutí je konečné a žádost nelze podat znovu. Vývojový adaptér e-mail nedoručuje, jen loguje.
+  věta, že zamítnutí je konečné a žádost nelze podat znovu. Vývojový adaptér e-mail nedoručuje, jen loguje;
+  UI proto nikde netvrdí, že chovateli e-mail přišel (ani v hlášce po rozhodnutí, ani v dialozích).
+- **Frontend – Můj účet / přehled** (WF 01/03/09/10): jméno, příjmení a e-mail z uloženého profilu chovatele
+  (`GET /breeders/me`; identita přihlášení jen jako záloha, např. admin bez chovatelského účtu), karta stavu
+  s názvem a registračním číslem stanice, datem podání (`submittedAt`), u opravy i „Naposledy odesláno“
+  (`lastSubmittedAt`, pokud se liší) a datem rozhodnutí. U `REJECTED` důvod a věta, že zamítnutí je konečné.
+  Kdo rozhodl, se chovateli nezobrazuje.
+- **Frontend – administrace:** „Odesláno“ ve frontě i detailu = `submittedAt` (první podání); detail navíc
+  „Naposledy odesláno“ (`lastSubmittedAt` + verze), pokud se liší.
 - **Autentizace:** chybějící hlavička `x-anico-identity` → 401 `Authentication required`, neověřitelný JWT → 401
   `Invalid identity` (`@anico/auth`); bez nakonfigurovaného ověření (lokální `APP_ENV=local`) vrací vlastní
   `authenticate` služby 401 `Authentication required`. Ověřený uživatel bez role `admin`/`owner` na
@@ -101,7 +114,7 @@ Mimo rozsah: frontend (K17), WF 04 „Čekající doklady“ (UC-03), US-02+.
 | A3 Chybí důvod                          | tamtéž                                                    | chybí / `""` / `"   "` → 400, dokument beze změny                                        |
 | A4 Jiný admin už rozhodl                | tamtéž                                                    | 409 + `current`; 2 souběžná → `[200, 409]` (int)                                         |
 | Zastaralé rozhodnutí (ADR-0004 bod 9)   | tamtéž, `revision`                                        | po vrácení a opravě rozhodnutí o staré revizi → 409 `revision mismatch`, nic se nezmění  |
-| Zobrazení výsledku, WF 10, 11           | `GET /breeders/me`                                        | všech 5 stavů, důvod u REJECTED/RETURNED, datum rozhodnutí                               |
+| Zobrazení výsledku, WF 10, 11           | `GET /breeders/me`                                        | všech 5 stavů, důvod u REJECTED/RETURNED, stanice, datum podání a rozhodnutí             |
 | CAF – přístup při každém čtení a zápisu | všechny                                                   | 401 bez identity, 403 bez role, 404 neexistující/cizí                                    |
 
 ## 2. Datový model (MongoDB)
@@ -221,6 +234,14 @@ Každá „společná“ změna je jeden atomický zápis do jednoho dokumentu (
   Bez `BREEDER_VERIFICATION_BROKER_FILE` zůstává outbox pending (jediné varování při startu).
   Ukončení dokončí in-flight publikaci před zavřením DB. Nová migrace doplní existujícím ověřeným chovatelům
   událost z `verificationRequest.reviewedAt` a claim index; druhá migrace odstraní zrušený příznak stanice.
+- **Událost ověření verze 2 (1. 12. 2026):** `breeder.verified` nese `schemaVersion` 2 s povinnými
+  `firstName`/`lastName` (administrace dokladů v animal-service zobrazuje jméno chovatele, WF 04/05).
+  Jméno se po schválení nemění (úprava profilu jen bez žádosti, oprava jen u `RETURNED`), událost ho tedy
+  nese konečné. Schéma je discriminated union verzí 1 a 2; subject ani stream se nemění.
+  Migrace `20261201120000-breeder-verified-event-v2` každému schválenému chovateli (mimo fixture, se jménem),
+  jehož slot `verificationEvent` nenese verzi 2, podmíněným zápisem nahradí slot novou pending událostí
+  verze 2 s novým `eventId`; opakovaný i souběžný běh nic nezmění. Zastaralý worker, který mezitím publikoval
+  verzi 1, už slot nepřepíše (filtr na `eventId` a lease token).
 - **Podání** (`application/submit-verification-request.ts`):
 
   ```text

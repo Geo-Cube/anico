@@ -1,7 +1,7 @@
 # US-04 Vytvořit nabídku – technický návrh (`animal-service`)
 
 Stav: implementováno v modulu `apps/animal-service/src/modules/offers` na větvi `feature/us04-create-offer-api`,
-nenasazeno; frontend `/zvirata/:animalId/nabidka` a `/moje-nabidky` (`apps/frontend/src/features/offers/`). Závazné vstupy: [`anico-domain.md`](../anico-domain.md) §3, §5 US-04 a rozhodnutí
+nenasazeno; frontend `/moje-nabidky/nova` a `/moje-nabidky` (`apps/frontend/src/features/offers/`, viz §10). Závazné vstupy: [`anico-domain.md`](../anico-domain.md) §3, §5 US-04 a rozhodnutí
 R1–R6 uživatele z 19. 11. 2026 v [ADR-0008](../adr/0008-nabidky-vnorene-ve-zvireti.md). Kontrakt API:
 [`apps/animal-service/openapi.json`](../../apps/animal-service/openapi.json) (generuje `npm run openapi -w
 @anico/animal-service`, drift hlídá test). Testovací plán: [`docs/qa/uc-04-test-plan.md`](../qa/uc-04-test-plan.md).
@@ -21,8 +21,12 @@ R1–R6 uživatele z 19. 11. 2026 v [ADR-0008](../adr/0008-nabidky-vnorene-ve-zv
 
 Pole `offers[]` v dokumentu kolekce `animals` (ADR-0008). Záznam: `_id` (= `offerId`, ObjectId, API 24 hex),
 `regionId` (katalog `packages/shared-schemas/catalogs/regions.json`, 14 krajů), `validFrom`, `validTo`
-(`null` = bez omezení), `message` (`null` nebo ≤ 1000 znaků po trimu), `createdAt`, `createdBy`, `withdrawnAt`,
-`withdrawnBy`. Vlastník je `animals.ownerUserId`. API nevrací `createdBy` ani `withdrawnBy`.
+(`null` = bez omezení), `message` (`null` nebo ≤ 1000 znaků po trimu), `createdAt`, `createdBy`, `withdrawn`
+(boolean, výchozí `false`). Čas ručního stažení se podle analýzy neeviduje; stažení zaznamenává log události
+`offer.withdrawn` (§6). Vlastník je `animals.ownerUserId`. API nevrací `createdBy` ani `withdrawn` (jen odvozený `status`).
+Migrace `offer-withdrawn-flag` (`20261201170000-offer-withdrawn-flag.mjs`) převede starší záznamy: `withdrawnAt != null`
+→ `withdrawn: true`, nabídky bez příznaku → `withdrawn: false`, a odstraní `withdrawnAt`/`withdrawnBy` (`arrayFilters`,
+`offers.$[]`); je idempotentní. Chybějící příznak se při čtení bere jako nestaženo.
 Migrace `animal-offers` přidává jen index `animals_offer_id` `{ 'offers._id': 1 }` (ne partial, dotaz podle
 `offers._id` by partial index s `offers.0` nepoužil); bez backfillu, chybějící pole = žádné nabídky.
 Odpovědi zvířat (seznam, detail, úprava) a doklady `offers` nenačítají (projekce).
@@ -33,7 +37,7 @@ Odpovědi zvířat (seznam, detail, úprava) a doklady `offers` nenačítají (p
 
 | Pořadí | Podmínka                             | Stav        |
 | ------ | ------------------------------------ | ----------- |
-| 1      | `withdrawnAt != null`                | `WITHDRAWN` |
+| 1      | `withdrawn === true`                 | `WITHDRAWN` |
 | 2      | `validTo != null` a `validTo <= now` | `EXPIRED`   |
 | 3      | `validFrom > now`                    | `SCHEDULED` |
 | 4      | jinak                                | `ACTIVE`    |
@@ -41,7 +45,7 @@ Odpovědi zvířat (seznam, detail, úprava) a doklady `offers` nenačítají (p
 Hranice: `validFrom == now` → `ACTIVE`; `validTo == now` → `EXPIRED`. Stažená nabídka je vždy `WITHDRAWN`, i když
 by jinak byla `EXPIRED`. Stav se neukládá. `canWithdraw(status)` je pravda pro `SCHEDULED` a `ACTIVE`; tytéž
 dva stavy jsou „blokující“ (brání druhé nabídce). Mongo podoba: `blockingOfferMatch(now)` →
-`{ withdrawnAt: null, $or: [{ validTo: null }, { validTo: { $gt: now } }] }`, jediné místo překladu; shodu s
+`{ withdrawn: { $ne: true }, $or: [{ validTo: null }, { validTo: { $gt: now } }] }`, jediné místo překladu; shodu s
 `offerStatus` pro všechny stavy a hranice ověřuje integrační test UC04-STS-5 nad skutečnou MongoDB.
 
 ### Časová pravidla (`planValidity`)
@@ -55,14 +59,14 @@ dva stavy jsou „blokující“ (brání druhé nabídce). Mongo podoba: `block
 - Hlásí se všechny chyby najednou. `validTo` chybí / `null` = bez omezení.
 - Doménové chyby mají tvar jako Zod: `{ error: 'Validation failed', issues: [{ code: 'custom', path, message }] }`.
 
-| Invariant                                           | Vynucení                                                                                        |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Nejvýše jedna `SCHEDULED`/`ACTIVE` nabídka na zvíře | `updateOne` s `ownerUserId` a `$not $elemMatch blockingOfferMatch(now)` + `$push` (jeden zápis) |
-| Nabídku vytvoří/stáhne jen vlastník zvířete         | `ownerUserId` je součástí filtru zápisu; cizí i neexistující 404                                |
-| Stažení jen `SCHEDULED`/`ACTIVE`, jednou            | `findOneAndUpdate` s `$elemMatch { _id, blockingOfferMatch(at) }`                               |
-| Žádná úprava, reaktivace ani smazání nabídky        | endpointy neexistují; `PUT`/`PATCH`/`DELETE` se nepřidávají                                     |
-| Stav vždy aktuální                                  | odvozuje se z času při každém čtení, plánovač není potřeba                                      |
-| Audit změny je součástí změny                       | `createdBy`/`createdAt`, `withdrawnBy`/`withdrawnAt` ve stejném zápisu                          |
+| Invariant                                           | Vynucení                                                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Nejvýše jedna `SCHEDULED`/`ACTIVE` nabídka na zvíře | `updateOne` s `ownerUserId` a `$not $elemMatch blockingOfferMatch(now)` + `$push` (jeden zápis)  |
+| Nabídku vytvoří/stáhne jen vlastník zvířete         | `ownerUserId` je součástí filtru zápisu; cizí i neexistující 404                                 |
+| Stažení jen `SCHEDULED`/`ACTIVE`, jednou            | `findOneAndUpdate` s `$elemMatch { _id, blockingOfferMatch(at) }`                                |
+| Žádná úprava, reaktivace ani smazání nabídky        | endpointy neexistují; `PUT`/`PATCH`/`DELETE` se nepřidávají                                      |
+| Stav vždy aktuální                                  | odvozuje se z času při každém čtení, plánovač není potřeba                                       |
+| Audit změny je součástí změny                       | `createdBy`/`createdAt` ve stejném zápisu; stažení = příznak `withdrawn` + log `offer.withdrawn` |
 
 ## 3. Oprávnění a pořadí kontrol
 
@@ -93,7 +97,7 @@ dva stavy jsou „blokující“ (brání druhé nabídce). Mongo podoba: `block
 
 `validFrom` (ISO s offsetem; chybí = ihned), `validTo` (ISO | `null` | chybí), `message` (trim, max 1000,
 prázdný → `null`) jsou volitelné; `animalId` a `regionId` povinné. Odpověď 201 `OfferSchema`:
-`id, animalId, regionId, validFrom, validTo, message, status, canWithdraw, createdAt, withdrawnAt`.
+`id, animalId, regionId, validFrom, validTo, message, status, canWithdraw, createdAt` (bez `withdrawnAt`, `strictObject`).
 
 `GET /offers/mine` – 200 `{ items: [{ …Offer, animal: { id, name, species, breedId } }], nextCursor: null }`.
 Řazení: `ACTIVE`/`SCHEDULED` nahoře, pak ostatní; uvnitř skupiny `createdAt` sestupně. Jediný dotaz do `animals`
@@ -129,9 +133,10 @@ jednoho dokumentu.
 
 ## 6. Audit
 
-Záznam nabídky nese `createdAt`/`createdBy` a `withdrawnAt`/`withdrawnBy`, zapsané atomicky se změnou (`by` =
-`req.auth.userId`). Router logguje `req.log.info({ event: 'offer.created' | 'offer.withdrawn', offerId, animalId })`
-bez osobních údajů. Samostatná audit služba neexistuje a není v rozsahu.
+Záznam nabídky nese `createdAt`/`createdBy` zapsané atomicky se vznikem (`createdBy` = `req.auth.userId`). Stažení
+ukládá jen příznak `withdrawn: true`; kdo a kdy nabídku stáhl, se v záznamu neeviduje (analýza čas ručního stažení
+nevyžaduje). Router logguje `req.log.info({ event: 'offer.created' | 'offer.withdrawn', offerId, animalId })`
+bez osobních údajů – to je auditní stopa stažení. Samostatná audit služba neexistuje a není v rozsahu.
 
 ## 7. Co není implementováno
 
@@ -145,8 +150,8 @@ bez osobních údajů. Samostatná audit služba neexistuje a není v rozsahu.
 ## 8. Vazba na UC-07 (poptávky)
 
 [UC-07](uc-07-poptavka.md) přidává poptávky do `offers[].inquiries[]`. Stažení nastaví jen
-`withdrawnAt`: stav nevyřízené poptávky se odvodí jako `EXPIRED`, bez dalšího zápisu. Čtecí API
-s důvodem vypršení patří mimo UC-07. Detail nabídky viz [návrh US-06](uc-06-detail-nabidky.md).
+`withdrawn: true`: stav nevyřízené poptávky se odvodí jako `EXPIRED`, bez dalšího zápisu. Odesílatel ji čte přes
+`GET /offers/:offerId/inquiries/:inquiryId` (UC-07). Detail nabídky viz [návrh US-06](uc-06-detail-nabidky.md).
 
 ## 9. Co má znovu použít US-06 a další
 
@@ -157,3 +162,15 @@ s důvodem vypršení patří mimo UC-07. Detail nabídky viz [návrh US-06](uc-
 - Index `animals_offer_id` (`offers._id`) pro dohledání zvířete podle id nabídky: detail US-06 je jedno čtení jednoho
   dokumentu (zvíře + fotky + nabídka) bez dalšího dotazu.
 - `OfferSchema`, `RegionIdSchema`, `regions()` v `@anico/shared-schemas`.
+
+## 10. Frontend
+
+- **Vytvořit nabídku** `/moje-nabidky/nova`: vstup tlačítkem „Vytvořit nabídku“ z „Moje nabídky“, z detailu zvířete
+  odkazem s `?animalId=<id>` (zvíře je předvybrané). Stránka načte všechna vlastní zvířata
+  (`GET /animals?limit=100` po stránkách kurzorem `before`) a `GET /offers/mine`; v poli „Zvíře“ nabízí jen zvířata
+  bez `SCHEDULED`/`ACTIVE` nabídky („Vyberte zvíře.“ při nevyplnění). Stavy: žádné zvíře → „Nemáte žádné zvíře“
+  s odkazem na Moje zvířata; předvybrané zvíře s blokující nabídkou → „Zvíře už má zveřejněnou nabídku“; všechna
+  zvířata mají blokující nabídku → „Žádné zvíře nelze vybrat“ s odkazem na Moje nabídky. Zrušit vede na detail
+  předvybraného zvířete, jinak na `/moje-nabidky`. Stará route `/zvirata/:animalId/nabidka` neexistuje.
+- **Moje nabídky** `/moje-nabidky`: popisky stavů „Naplánovaná“, „Aktivní“, „Platnost skončila“, „Stažená“ (bez času
+  stažení). Potvrzovací dialog stažení upozorní, že nevyřízené poptávky k nabídce vyprší.

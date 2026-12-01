@@ -2,7 +2,6 @@ import type { RouteObject } from 'react-router';
 import { DocumentHistoryPage } from '@/features/documents/DocumentHistoryPage';
 import { DocumentReplacePage } from '@/features/documents/DocumentReplacePage';
 import { DocumentUploadPage } from '@/features/documents/DocumentUploadPage';
-import { CreateOfferPage } from '@/features/offers/CreateOfferPage';
 import { AnimalDetailPage } from './AnimalDetailPage';
 import { AnimalFormPage } from './AnimalForm';
 import { AnimalsPage } from './AnimalsPage';
@@ -17,7 +16,6 @@ export const animalsRoutes: RouteObject[] = [
       { path: 'nove', element: <AnimalFormPage /> },
       { path: ':animalId', element: <AnimalDetailPage /> },
       { path: ':animalId/upravit', element: <AnimalFormPage /> },
-      { path: ':animalId/nabidka', element: <CreateOfferPage /> },
       { path: ':animalId/doklady/nahrat', element: <DocumentUploadPage /> },
       {
         path: ':animalId/doklady/:documentId',

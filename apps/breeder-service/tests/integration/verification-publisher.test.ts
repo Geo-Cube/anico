@@ -234,9 +234,12 @@ describe('verificationEvent publisher with actual MongoDB and NATS JetStream', (
     );
     expect(saved.verificationEvent.status).toBe('pending');
     expect(event.eventId).toBe(saved.verificationEvent.id);
+    expect(event.schemaVersion).toBe(2);
     expect(event.data).toEqual({
       breederId: breeder.breederId,
       verifiedAt: now.toISOString(),
+      firstName: 'Jan',
+      lastName: 'Novák',
     });
   });
 

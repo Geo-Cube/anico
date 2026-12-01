@@ -23,10 +23,16 @@ const emptyDocuments = () => ({
     species: 'dog' as const,
     breedId: 'aljassky-malamut',
     sex: 'female' as const,
+    birthDate: null,
+    coatColor: null,
+    weightKg: null,
+    city: null,
+    pedigreeNumber: null,
     microchipNumber: null,
   },
   revision: 0,
   versions: [],
+  active: true,
 });
 
 function fakeFiles() {
@@ -59,6 +65,7 @@ function useCases(
       saveVersions: async () => true,
       decide: async () => null,
       reviewQueue: async () => [],
+      ownerName: async () => null,
       ...repository,
     },
     files,

@@ -3,18 +3,24 @@ import {
   AnimalPhotoIdSchema,
   CreateInquirySchema,
   CreateOfferSchema,
+  InquiryIdSchema,
   ListOffersQuerySchema,
   MyOfferListSchema,
   OfferDetailSchema,
   OfferIdSchema,
   OfferListSchema,
   OfferSchema,
-  SubmitInquiryResponseSchema,
+  SentInquirySchema,
   type Offer,
   type OfferDetail,
+  type SentInquiry,
 } from '@anico/shared-schemas';
 import { offerUseCases } from '../application/offers.js';
-import type { OfferDetailView, OfferView } from '../application/views.js';
+import type {
+  OfferDetailView,
+  OfferView,
+  SentInquiryView,
+} from '../application/views.js';
 import type { FileStorage } from '../../../files/file-storage.js';
 import type {
   BreederVerification,
@@ -29,7 +35,7 @@ import {
 } from '../../../http/files.js';
 import { readJsonBody } from '../../../http/json-body.js';
 
-/** Odpověď nese jen veřejná pole; `createdBy`/`withdrawnBy` a vlastník službu neopouštějí. */
+/** Odpověď nese jen veřejná pole; `createdBy` a vlastník službu neopouštějí. */
 function toDto({ offer, status, canWithdraw }: OfferView): Offer {
   return {
     id: offer.id,
@@ -41,7 +47,24 @@ function toDto({ offer, status, canWithdraw }: OfferView): Offer {
     status,
     canWithdraw,
     createdAt: offer.createdAt.toISOString(),
-    withdrawnAt: offer.withdrawnAt?.toISOString() ?? null,
+  };
+}
+
+/** Poptávka pro odesílatele: bez `senderBreederId`, vlastníka a kontaktů. */
+function toSentInquiryDto({
+  inquiry,
+  status,
+  animalName,
+  regionId,
+}: SentInquiryView): SentInquiry {
+  return {
+    id: inquiry.id,
+    offerId: inquiry.offerId,
+    message: inquiry.message,
+    status,
+    submittedAt: inquiry.submittedAt.toISOString(),
+    animalName,
+    regionId,
   };
 }
 
@@ -216,17 +239,16 @@ export function OffersRouter(dependencies: {
       },
       'Inquiry created',
     );
-    res.status(201).json(
-      contract(SubmitInquiryResponseSchema, {
-        id: submitted.inquiry.id,
-        offerId: submitted.inquiry.offerId,
-        message: submitted.inquiry.message,
-        status: submitted.inquiry.status,
-        submittedAt: submitted.inquiry.submittedAt.toISOString(),
-        animalName: submitted.animalName,
-        regionId: submitted.regionId,
-      }),
-    );
+    res
+      .status(201)
+      .json(contract(SentInquirySchema, toSentInquiryDto(submitted)));
+  });
+
+  // jen odesílatel; cizí i neexistující poptávka je 404 (čtení se nelogují)
+  router.get('/offers/:offerId/inquiries/:inquiryId', async (req, res) => {
+    const inquiryId = InquiryIdSchema.parse(req.params.inquiryId).toLowerCase();
+    const sent = await offers.sentInquiry(req.auth, offerIdOf(req), inquiryId);
+    res.json(contract(SentInquirySchema, toSentInquiryDto(sent)));
   });
 
   return router;

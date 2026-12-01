@@ -33,18 +33,36 @@ export interface AnimalRepository {
     next: ProfileValues & { photos: AnimalPhoto[] },
   ): Promise<AnimalRecord | null>;
   /**
-   * Smaže zvíře včetně fotografií a všech verzí dokladů jedním zápisem (UC-02/6);
-   * vrátí reference jejich souborů, nebo `null`.
+   * Smaže zvíře včetně fotografií a všech verzí dokladů jedním zápisem (UC-02/6), jen když
+   * nemá žádnou nabídku (ani staženou či prošlou); podmínka je součástí téhož zápisu, takže
+   * souběžně vytvořená nabídka smazání zablokuje. Vrátí reference souborů smazaného zvířete.
    */
-  deleteOwned(
+  deleteOwned(id: string, ownerUserId: string): Promise<AnimalDeletion>;
+  /**
+   * Archivace jedním atomickým zápisem: `active: false` a stažení blokující (SCHEDULED/ACTIVE
+   * k `now`) nabídky; její čekající poptávky tím odvozeně vyprší. Už archivované zvíře se
+   * nemění. Vrátí aktuální zvíře, `null` u cizího či neexistujícího.
+   */
+  archive(
     id: string,
     ownerUserId: string,
-  ): Promise<{
-    documentFiles: string[];
-    photoFiles: string[];
-    photoVariantFiles: string[];
-  } | null>;
+    now: Date,
+  ): Promise<AnimalRecord | null>;
+  /** Obnoví archivované zvíře (`active: true`); nabídky se neobnovují. `null` jako `archive`. */
+  restore(id: string, ownerUserId: string): Promise<AnimalRecord | null>;
 }
+
+export type AnimalDeletion =
+  | {
+      status: 'DELETED';
+      documentFiles: string[];
+      photoFiles: string[];
+      photoVariantFiles: string[];
+    }
+  /** Zvíře vlastníka existuje, ale má nabídku; nic se nesmazalo. */
+  | { status: 'HAS_OFFERS' }
+  /** Cizí nebo neexistující zvíře. */
+  | { status: 'NOT_FOUND' };
 
 /** Místní projekce ověřených chovatelů. Chyba čtení vyhazuje výjimku. */
 export interface BreederVerification {

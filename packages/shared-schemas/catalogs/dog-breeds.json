@@ -1,5 +1,6 @@
 {
   "species": "dog",
+  "speciesName": "Pes",
   "breeds": [
     {
       "id": "aljassky-malamut",

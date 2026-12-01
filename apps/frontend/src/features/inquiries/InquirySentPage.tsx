@@ -1,10 +1,10 @@
 import type { InquiryStatus } from '@anico/shared-schemas';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, Clock, FileQuestion, X } from 'lucide-react';
+import { CircleCheck, Clock, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { useCurrentSession } from '@/features/auth';
-import { offerPath, OFFERS_PATH, regionName } from '@/features/offers/api';
+import { OFFERS_PATH, regionName } from '@/features/offers/api';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
 import { Alert } from '@/shared/ui/alert';
@@ -13,20 +13,15 @@ import { buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { chipClassName, chipTone, type ChipTone } from '@/shared/ui/chip';
 import { PageHeader } from '@/shared/ui/page-header';
-import { StatePanel } from '@/shared/ui/state-panel';
+import {
+  LoadingText,
+  NotFoundPanel,
+  QueryErrorState,
+} from '@/shared/ui/state-panel';
 import { INQUIRY_STATUS_LABEL, sentInquiryQuery } from './api';
 
-/** History state z formuláře: jen ID poptávky, obsah je v cache relace (`sentInquiryQuery`). */
-export type InquirySentState = { inquiryId: string };
-
-function inquiryIdOf(state: unknown) {
-  return state &&
-    typeof state === 'object' &&
-    'inquiryId' in state &&
-    typeof state.inquiryId === 'string'
-    ? state.inquiryId
-    : null;
-}
+/** History state z formuláře: poptávka byla právě odeslána (zobrazí se hláška). */
+export type InquirySentState = { sent: true };
 
 const STATUS_CHIP: Record<
   InquiryStatus,
@@ -48,40 +43,41 @@ function InquiryStatusChip({ status }: { status: InquiryStatus }) {
   );
 }
 
-/** WF 02: potvrzení odeslané poptávky z dat odpovědi serveru (UC-07). */
+/**
+ * WF 02: odeslaná poptávka pro jejího odesílatele (UC-07). Údaje se načítají z API podle
+ * ID v adrese, takže stránka přežije reload i ukončení nabídky (stav pak „Vypršela“).
+ * Cizí nebo neexistující poptávka je 404. Kontakty se nezobrazují.
+ */
 export function InquirySentPage() {
-  const { offerId = '' } = useParams();
+  const { offerId = '', inquiryId = '' } = useParams();
   const location = useLocation();
   const { identity } = useCurrentSession();
-  const [confirmationOpen, setConfirmationOpen] = useState(true);
-  const inquiryId = inquiryIdOf(location.state);
-  // Klíč obsahuje aktuálního uživatele: po změně identity (i na otevřené stránce) se
-  // potvrzení hned skryje. Po reloadu ani přímém odkazu v cache nic není.
-  const sent = useQuery({
-    ...sentInquiryQuery(identity.userId, inquiryId ?? ''),
-    enabled: inquiryId !== null,
+  const [confirmationOpen, setConfirmationOpen] = useState(() => {
+    const state: unknown = location.state;
+    return !!state && typeof state === 'object' && 'sent' in state;
   });
-  const inquiry = sent.data?.offerId === offerId ? sent.data : null;
+  const offers = { pathname: OFFERS_PATH, search: location.search };
+  const query = useQuery(sentInquiryQuery(identity.userId, offerId, inquiryId));
 
-  if (inquiryId !== null && sent.isPending) return null;
-  if (!inquiry)
+  if (query.isPending) return <LoadingText>Načítám poptávku…</LoadingText>;
+  if (query.isError)
     return (
-      <StatePanel
-        icon={<FileQuestion />}
-        title="Potvrzení už není k dispozici"
-        action={
-          <Link
-            to={{ pathname: offerPath(offerId), search: location.search }}
-            className={buttonVariants({ variant: 'outline' })}
+      <QueryErrorState
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        retrying={query.isFetching}
+        notFound={
+          <NotFoundPanel
+            title="Poptávka není dostupná"
+            to={offers}
+            backLabel="Zpět na nabídky"
           >
-            Zpět na detail nabídky
-          </Link>
+            Poptávka neexistuje nebo k ní nemáte přístup.
+          </NotFoundPanel>
         }
-      >
-        Poptávka mohla být odeslána. Stav uvidíte v přehledu poptávek, až bude k
-        dispozici.
-      </StatePanel>
+      />
     );
+  const inquiry = query.data;
 
   return (
     <section className="mx-auto max-w-3xl space-y-8">
@@ -97,14 +93,11 @@ export function InquirySentPage() {
       <div className="space-y-4">
         <Breadcrumb
           items={[
-            {
-              label: 'Nabídky',
-              to: { pathname: OFFERS_PATH, search: location.search },
-            },
+            { label: 'Nabídky', to: offers },
             { label: 'Odeslaná poptávka' },
           ]}
         />
-        <PageHeader eyebrow="Poptávka" title="Potvrzení odeslání" />
+        <PageHeader eyebrow="Poptávka" title="Odeslaná poptávka" />
       </div>
       <Card className="flex flex-wrap items-start justify-between gap-4 rounded-2xl p-6">
         <div className="min-w-0 space-y-1">
@@ -134,10 +127,7 @@ export function InquirySentPage() {
         pozdější schválení poptávky.
       </p>
       <div className="flex justify-end">
-        <Link
-          to={{ pathname: OFFERS_PATH, search: location.search }}
-          className={buttonVariants()}
-        >
+        <Link to={offers} className={buttonVariants()}>
           Zpět na nabídky
         </Link>
       </div>

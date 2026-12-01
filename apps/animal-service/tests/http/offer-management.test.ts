@@ -52,9 +52,10 @@ describe('US-04 správa nabídek', () => {
         status: 'ACTIVE',
         canWithdraw: true,
         createdAt: NOW.toISOString(),
-        withdrawnAt: null,
       });
       expect(res.body).not.toHaveProperty('createdBy');
+      expect(res.body).not.toHaveProperty('withdrawn');
+      expect(res.body).not.toHaveProperty('withdrawnAt');
       expect(res.body).not.toHaveProperty('withdrawnBy');
       expect(res.body).not.toHaveProperty('ownerUserId');
       expect(res.headers.location).toBeUndefined();
@@ -218,7 +219,7 @@ describe('US-04 správa nabídek', () => {
       );
     });
 
-    it('UC04-AUD-1 stores createdAt/createdBy and null withdrawal audit; withdrawal then stores withdrawnAt/withdrawnBy', async () => {
+    it('UC04-AUD-1 stores createdAt/createdBy and withdrawn: false; withdrawal then stores only withdrawn: true', async () => {
       const animalId = await createAnimal();
       const created = await post(fixture.fixed, owner, {
         animalId,
@@ -234,23 +235,24 @@ describe('US-04 správa nabídek', () => {
         validTo: null,
         createdAt: NOW,
         createdBy: owner.userId,
-        withdrawnAt: null,
-        withdrawnBy: null,
+        withdrawn: false,
       });
       expect(stored!._id.toString()).toBe(created.body.id);
 
       const later = appAt(at(HOUR));
       const res = await withdraw(later, created.body.id).expect(200);
-      expect(res.body.withdrawnAt).toBe(at(HOUR).toISOString());
+      expect(res.body.status).toBe('WITHDRAWN');
+      expect(res.body).not.toHaveProperty('withdrawnAt');
       expect(res.body).not.toHaveProperty('withdrawnBy');
 
       const [afterWithdrawal] = await storedOffers(animalId);
       expect(afterWithdrawal).toMatchObject({
         createdAt: NOW,
         createdBy: owner.userId,
-        withdrawnAt: at(HOUR),
-        withdrawnBy: owner.userId,
+        withdrawn: true,
       });
+      expect(afterWithdrawal).not.toHaveProperty('withdrawnAt');
+      expect(afterWithdrawal).not.toHaveProperty('withdrawnBy');
     });
 
     it('logs offer.created and offer.withdrawn with ids only (no personal data)', async () => {
@@ -469,7 +471,7 @@ describe('US-04 správa nabídek', () => {
         .post('/offers')
         .send({ animalId, regionId: 'praha' })
         .expect(401);
-      expect((await storedOffers(animalId))[0]!.withdrawnAt).toBeNull();
+      expect((await storedOffers(animalId))[0]!.withdrawn).toBe(false);
       expect(await storedOffers(animalId)).toHaveLength(1);
     });
 
@@ -644,7 +646,7 @@ describe('US-04 správa nabídek', () => {
 
         const stored = await storedOffers(animalId);
         expect(stored).toHaveLength(1);
-        expect(stored.filter((o) => o.withdrawnAt === null)).toHaveLength(1);
+        expect(stored.filter((o) => !o.withdrawn)).toHaveLength(1);
       }
     });
 
@@ -658,10 +660,9 @@ describe('US-04 správa nabídek', () => {
         ]);
         const stored = await storedOffers(animalId);
         expect(
-          stored.find((offer) => offer._id.toString() === original)
-            ?.withdrawnAt,
-        ).toEqual(NOW);
-        const blocking = stored.filter((offer) => !offer.withdrawnAt);
+          stored.find((offer) => offer._id.toString() === original)?.withdrawn,
+        ).toBe(true);
+        const blocking = stored.filter((offer) => !offer.withdrawn);
         if (result.status === 201) {
           expect(blocking.map((offer) => offer._id.toString())).toEqual([
             result.body.id,
@@ -701,8 +702,7 @@ describe('US-04 správa nabídek', () => {
 
       const withdrawn = await storeOffer(luna, {
         createdAt: at(-10 * HOUR),
-        withdrawnAt: at(-9 * HOUR),
-        withdrawnBy: owner.userId,
+        withdrawn: true,
       });
       const expiredNew = await storeOffer(luna, {
         createdAt: at(-5 * HOUR),
@@ -758,12 +758,12 @@ describe('US-04 správa nabídek', () => {
         regionId: 'praha',
         message: 'Aktivní',
         validTo: null,
-        withdrawnAt: null,
       });
-      expect(body.items[3]!.withdrawnAt).toBe(at(-9 * HOUR).toISOString());
       for (const item of res.body.items) {
         expect(item).not.toHaveProperty('createdBy');
         expect(item).not.toHaveProperty('withdrawnBy');
+        expect(item).not.toHaveProperty('withdrawnAt');
+        expect(item).not.toHaveProperty('withdrawn');
         expect(item).not.toHaveProperty('ownerUserId');
       }
 
@@ -796,8 +796,7 @@ describe('US-04 správa nabídek', () => {
         const animalId = await createAnimal(owner, { name: `Zvíře ${i}` });
         await storeOffer(animalId, {
           createdAt: at(-(i + 3) * HOUR),
-          withdrawnAt: at(-HOUR),
-          withdrawnBy: owner.userId,
+          withdrawn: true,
         });
         await storeOffer(animalId, { createdAt: at(-(i + 2) * HOUR) });
       }
@@ -850,8 +849,8 @@ describe('US-04 správa nabídek', () => {
         animalId,
         status: 'WITHDRAWN',
         canWithdraw: false,
-        withdrawnAt: at(HOUR).toISOString(),
       });
+      expect(res.body).not.toHaveProperty('withdrawnAt');
       const list = MyOfferListSchema.parse(
         (await mine(fixture.fixed).expect(200)).body,
       );
@@ -875,7 +874,7 @@ describe('US-04 správa nabídek', () => {
         status: 'WITHDRAWN',
         canWithdraw: false,
       });
-      expect(res.body.withdrawnAt).toBe(NOW.toISOString());
+      expect(res.body).not.toHaveProperty('withdrawnAt');
       // naplánovaný začátek se stažením nemění
       expect(res.body.validFrom).toBe(at(3 * DAY).toISOString());
     });
@@ -977,7 +976,7 @@ describe('US-04 správa nabídek', () => {
         status: 'WITHDRAWN',
       });
       const [stored] = await storedOffers(animalId);
-      expect(stored!.withdrawnAt).toEqual(NOW);
+      expect(stored!.withdrawn).toBe(true);
     });
 
     it('withdraws only the addressed offer when the animal has several', async () => {
@@ -991,12 +990,12 @@ describe('US-04 správa nabídek', () => {
       await withdraw(fixture.fixed, current).expect(200);
 
       const stored = await storedOffers(animalId);
-      expect(
-        stored.find((o) => o._id.toString() === old)!.withdrawnAt,
-      ).toBeNull();
-      expect(
-        stored.find((o) => o._id.toString() === current)!.withdrawnAt,
-      ).toEqual(NOW);
+      expect(stored.find((o) => o._id.toString() === old)!.withdrawn).toBe(
+        false,
+      );
+      expect(stored.find((o) => o._id.toString() === current)!.withdrawn).toBe(
+        true,
+      );
     });
   });
   describe('UC04-ANI animals are unaffected', () => {
@@ -1063,7 +1062,7 @@ describe('US-04 správa nabídek', () => {
       });
     });
 
-    it('R3: deleting the animal removes its offers', async () => {
+    it('refuses to delete an animal with an offer and keeps the offer', async () => {
       const animalId = await createAnimal();
       const created = await post(fixture.fixed, owner, {
         animalId,
@@ -1073,17 +1072,14 @@ describe('US-04 správa nabídek', () => {
       await request(fixture.app)
         .delete(`/animals/${animalId}`)
         .set(auth(owner))
-        .expect(204);
+        .expect(409, { error: 'Animal has offers' });
 
-      expect(await offersInDatabase()).toBe(0);
+      expect(await offersInDatabase()).toBe(1);
       expect(
-        MyOfferListSchema.parse((await mine(fixture.fixed).expect(200)).body)
-          .items,
-      ).toEqual([]);
-      await withdraw(fixture.fixed, created.body.id).expect(404);
-      await post(fixture.fixed, owner, { animalId, regionId: 'praha' }).expect(
-        404,
-      );
+        MyOfferListSchema.parse(
+          (await mine(fixture.fixed).expect(200)).body,
+        ).items.map((offer) => offer.id),
+      ).toEqual([created.body.id]);
     });
   });
   describe('no other offer routes exist', () => {

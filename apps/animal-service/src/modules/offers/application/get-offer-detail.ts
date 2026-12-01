@@ -1,18 +1,20 @@
 import type { Identity } from '@anico/auth';
 import { approvedDocumentTypes } from '../../documents/domain/animal-documents.js';
-import { offerNotFound } from '../domain/errors.js';
+import { offerNotActive, offerNotFound } from '../domain/errors.js';
 import {
   offerStatus,
-  offerVisibleTo,
+  offerVisibility,
   hasPendingInquiry,
   inquiryAvailability,
 } from '../domain/offer.js';
+import { ownerVerified } from './owner-verification.js';
 import type { OfferDetailView } from './views.js';
 import type { OfferContext } from './offers.js';
 
 /**
  * Detail nabídky pro ověřeného chovatele: vlastník vidí svou nabídku v každém stavu,
- * ostatní jen `ACTIVE`; jinak 404 jako u neexistující nabídky.
+ * ostatní jen `ACTIVE` nabídku ověřeného vlastníka. Cizí ukončená nabídka je `NOT_ACTIVE`
+ * bez dat; cizí naplánovaná a nabídka neověřeného vlastníka 404 jako neexistující.
  */
 export async function getOfferDetail(
   context: OfferContext,
@@ -26,13 +28,19 @@ export async function getOfferDetail(
   if (!source) throw offerNotFound();
   const status = offerStatus(source.offer, now);
   const isOwner = source.offer.ownerUserId === identity.userId;
-  if (!offerVisibleTo(status, isOwner)) throw offerNotFound();
+  const visibility = offerVisibility({
+    status,
+    isOwner,
+    ownerVerified:
+      isOwner || (await ownerVerified(context, source.offer.ownerUserId)),
+  });
+  if (visibility === 'NOT_ACTIVE') throw offerNotActive();
+  if (visibility === 'HIDDEN') throw offerNotFound();
 
   const { documents, ...animal } = source.animal;
   const documentTypes = approvedDocumentTypes(documents);
   const availability = inquiryAvailability({
     isOwner,
-    status,
     pendingInquiry: hasPendingInquiry(source.viewerInquiries, status),
   });
   return {

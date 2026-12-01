@@ -399,12 +399,16 @@ export function mongooseBreederRepository(
                       event: {
                         eventId,
                         type: 'breeder.verified',
-                        schemaVersion: 1,
+                        schemaVersion: 2,
                         producer: 'breeder-service',
                         occurredAt: decision.reviewedAt.toISOString(),
                         data: {
                           breederId: '$breederId',
                           verifiedAt: decision.reviewedAt.toISOString(),
+                          // jméno je od podání do schválení zamčené (úprava profilu
+                          // jen bez žádosti, oprava jen u RETURNED), událost ho tedy nese konečné
+                          firstName: '$firstName',
+                          lastName: '$lastName',
                         },
                       },
                     },

@@ -20,6 +20,8 @@ export interface AnimalOffers {
   animalId: string;
   ownerUserId: string;
   offers: OfferRecord[];
+  /** `false` = archivované zvíře: nabídku k němu nelze vytvořit. */
+  active: boolean;
 }
 
 /**
@@ -70,12 +72,19 @@ export interface ActiveOfferSource {
   };
 }
 
+/** Odeslaná poptávka s nabídkou a jménem zvířete pro potvrzení odesílateli (UC-07). */
+export interface SentInquirySource {
+  inquiry: InquiryRecord;
+  offer: OfferRecord;
+  animalName: string;
+}
+
 export interface OfferRepository {
   /** Nabídky zvířete a jeho vlastník; `null`, když zvíře neexistuje. */
   load(animalId: string): Promise<AnimalOffers | null>;
   /**
    * Jeden atomický podmíněný zápis: přidá nabídku jen zvířeti `offer.ownerUserId`, které
-   * k `now` nemá blokující (SCHEDULED/ACTIVE) nabídku; jinak `false`.
+   * k `now` nemá blokující (SCHEDULED/ACTIVE) nabídku a není archivované; jinak `false`.
    */
   append(offer: OfferRecord, now: Date): Promise<boolean>;
   /** Všechny nabídky vlastníka se základními údaji zvířete – jeden dotaz do DB. */
@@ -84,13 +93,13 @@ export interface OfferRepository {
   ): Promise<{ offer: OfferRecord; animal: OfferAnimal }[]>;
   findOwned(offerId: string, ownerUserId: string): Promise<OfferRecord | null>;
   /**
-   * Jeden atomický podmíněný zápis: stáhne nabídku vlastníka, jen když je k `at` blokující;
-   * jinak `null`.
+   * Jeden atomický podmíněný zápis: stáhne nabídku vlastníka (příznak `withdrawn`), jen když
+   * je k `now` blokující; jinak `null`.
    */
   withdraw(
     offerId: string,
     ownerUserId: string,
-    withdrawal: { at: Date; by: string },
+    now: Date,
   ): Promise<OfferRecord | null>;
   /** Nabídka, základní údaje zvířete a vlastník potřební pro UC-07. */
   findForInquiry(offerId: string): Promise<OfferInquiryTarget | null>;
@@ -110,6 +119,15 @@ export interface OfferRepository {
     offerId: string,
     photoId: string,
   ): Promise<{ offer: OfferRecord; photo: AnimalPhoto | null } | null>;
+  /**
+   * Poptávka `inquiryId` k nabídce `offerId`, jen když ji odeslal `senderBreederId`; jinak
+   * `null`. Jeden dotaz do DB; poptávky ostatních odesílatelů repozitář nevrací.
+   */
+  findSentInquiry(
+    offerId: string,
+    inquiryId: string,
+    senderBreederId: string,
+  ): Promise<SentInquirySource | null>;
   /**
    * Jeden podmíněný zápis: aktivní cizí nabídka, bez PENDING poptávky stejného odesílatele.
    * `false` znamená duplicitní/inaktivní stav nebo změnu vlastníka/nabídky.

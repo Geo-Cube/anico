@@ -52,7 +52,12 @@ export const InquirySchema = z.strictObject({
 });
 export type Inquiry = z.infer<typeof InquirySchema>;
 
-export const SubmitInquiryResponseSchema = z.strictObject({
+/**
+ * Odeslaná poptávka pro jejího odesílatele (UC-07): odpověď na odeslání i potvrzení načtené
+ * později (`GET /offers/{offerId}/inquiries/{inquiryId}`). `status` je odvozený: `PENDING`
+ * poptávka ukončené nabídky je `EXPIRED`. Odesílatele ani kontakty nenese.
+ */
+export const SentInquirySchema = z.strictObject({
   id: InquiryIdSchema,
   offerId: OfferIdSchema,
   animalName: z.string(),
@@ -61,7 +66,7 @@ export const SubmitInquiryResponseSchema = z.strictObject({
   status: InquiryStatusSchema,
   submittedAt: z.iso.datetime(),
 });
-export type SubmitInquiryResponse = z.infer<typeof SubmitInquiryResponseSchema>;
+export type SentInquiry = z.infer<typeof SentInquirySchema>;
 
 /** Stav nabídky se odvozuje z časů a stažení; neukládá se (US-04). */
 export const OfferStatusSchema = z.enum([
@@ -100,7 +105,7 @@ export const CreateOfferSchema = z.strictObject({
 });
 export type CreateOfferInput = z.infer<typeof CreateOfferSchema>;
 
-/** Nabídka v odpovědi; `createdBy` a `withdrawnBy` se nevracejí. */
+/** Nabídka v odpovědi; `createdBy` se nevrací, čas ručního stažení se neeviduje. */
 export const OfferSchema = z.strictObject({
   id: OfferIdSchema,
   animalId: AnimalIdSchema,
@@ -111,7 +116,6 @@ export const OfferSchema = z.strictObject({
   status: OfferStatusSchema,
   canWithdraw: z.boolean(),
   createdAt: z.iso.datetime(),
-  withdrawnAt: z.iso.datetime().nullable(),
 });
 export type Offer = z.infer<typeof OfferSchema>;
 
@@ -133,10 +137,12 @@ export const MyOfferListSchema = z.strictObject({
 });
 export type MyOfferList = z.infer<typeof MyOfferListSchema>;
 
-/** Proč čtenář nemůže poslat poptávku; priorita `OWN_OFFER` > `NOT_ACTIVE` > `INQUIRY_PENDING` (UC-06). */
+/**
+ * Proč čtenář nemůže poslat poptávku; priorita `OWN_OFFER` > `INQUIRY_PENDING` (UC-06).
+ * Cizí nabídku vidí čtenář jen `ACTIVE`, ukončená vrací `410 OFFER_NOT_ACTIVE` bez detailu.
+ */
 export const InquiryUnavailableReasonSchema = z.enum([
   'OWN_OFFER',
-  'NOT_ACTIVE',
   'INQUIRY_PENDING',
 ]);
 export type InquiryUnavailableReason = z.infer<

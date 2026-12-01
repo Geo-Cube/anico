@@ -2,6 +2,7 @@ import {
   animalBreeds,
   type Animal,
   type AnimalDocumentList,
+  type MyOffer,
 } from '@anico/shared-schemas';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -154,13 +155,13 @@ describe('Moje zvířata (WF 01)', () => {
       'src',
       `/api/animal/animals/${animal.id}/photos/${animal.photos[0]!.id}/file?size=thumbnail`,
     );
-    expect(card).toHaveTextContent('Doklady čekají na posouzení');
+    expect(card).toHaveTextContent('K posouzení');
     await userEvent.click(button('Načíst další'));
     const luna = (await screen.findByRole('heading', { name: 'Luna' })).closest(
       'li',
     )!;
     expect(luna).toHaveTextContent('Bez fotografie');
-    expect(luna).toHaveTextContent('Bez dokladů');
+    expect(luna).toHaveTextContent('Nedoložená');
   });
 
   it('filtruje podle druhu, plemene daného druhu a pohlaví', async () => {
@@ -198,6 +199,36 @@ describe('Moje zvířata (WF 01)', () => {
     );
     expect(select('Plemeno')).toHaveValue('');
     await userEvent.click(button('Vymazat filtry'));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('filtruje podle stavu dokladů a stav drží v adrese', async () => {
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/animal/animals', ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [animal], nextCursor: null });
+      }),
+    );
+    const { router } = renderApp('/zvirata?documentsState=NOT_SUBMITTED');
+    await screen.findByRole('heading', { name: 'Argo' });
+    expect(screen.getByRole('radio', { name: 'Nedoložená' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(queries.at(-1)!.get('documentsState')).toBe('NOT_SUBMITTED');
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Zamítnutá' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?documentsState=REJECTED'),
+    );
+    await waitFor(() =>
+      expect(Object.fromEntries(queries.at(-1)!)).toEqual({
+        documentsState: 'REJECTED',
+        limit: '20',
+      }),
+    );
+    await userEvent.click(screen.getByRole('radio', { name: 'Všechna' }));
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
@@ -999,7 +1030,7 @@ describe('Odstranění zvířete (WF 07, 08)', () => {
       await screen.findByRole('button', { name: 'Smazat zvíře' }),
     );
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('všechny doklady');
+    expect(dialog).toHaveTextContent('všechny verze dokladů');
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Zrušit' }),
     );
@@ -1088,6 +1119,121 @@ describe('Odstranění zvířete (WF 07, 08)', () => {
         /Služba je dočasně nedostupná/,
       ),
     ).not.toBeInTheDocument();
+  });
+
+  it('zvíře s jakoukoli nabídkou (i staženou) smazat nenabídne', async () => {
+    const withdrawn: MyOffer = {
+      id: '6740a1b2c3d4e5f60123abcd',
+      animalId: animal.id,
+      regionId: 'praha',
+      validFrom: '2026-11-18T15:30:00.000Z',
+      validTo: null,
+      message: null,
+      status: 'WITHDRAWN',
+      canWithdraw: false,
+      createdAt: '2026-11-18T15:30:00.000Z',
+      animal: {
+        id: animal.id,
+        name: animal.name,
+        species: animal.species,
+        breedId: animal.breedId,
+      },
+    };
+    const remove = vi.fn(() => new HttpResponse(null, { status: 204 }));
+    server.use(
+      http.get('/api/animal/offers/mine', () =>
+        HttpResponse.json({ items: [withdrawn], nextCursor: null }),
+      ),
+      http.delete('/api/animal/animals/:id', remove),
+    );
+    renderApp(`/zvirata/${animal.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Smazat zvíře' }),
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(
+      await within(dialog).findByText(/Zvíře s existující nabídkou nelze/),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Nenávratně smazat' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Místo smazání archivovat' }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zavřít' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('archivuje zvíře, skryje změny a umožní obnovení', async () => {
+    let active = true;
+    server.use(
+      http.get(`/api/animal/animals/${animal.id}`, () =>
+        HttpResponse.json({ ...animal, active }),
+      ),
+      http.post(`/api/animal/animals/${animal.id}/archive`, () => {
+        active = false;
+        return HttpResponse.json({ ...animal, active });
+      }),
+      http.post(`/api/animal/animals/${animal.id}/restore`, () => {
+        active = true;
+        return HttpResponse.json({ ...animal, active });
+      }),
+    );
+    renderApp(`/zvirata/${animal.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Archivovat zvíře' }),
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/nevyřízené poptávky vyprší/)).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Archivovat' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Archivované zvíře')).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Upravit' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Zveřejnit nabídku' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Nahrát doklady' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(button('Obnovit zvíře'));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Obnovit',
+      }),
+    );
+    expect(await screen.findByRole('link', { name: 'Upravit' })).toBeVisible();
+  });
+
+  it('odmítnutí kvůli souběžně vzniklé nabídce (409) vysvětlí v dialogu', async () => {
+    server.use(
+      http.delete('/api/animal/animals/:id', () =>
+        HttpResponse.json({ error: 'Animal has offers' }, { status: 409 }),
+      ),
+    );
+    const { router } = renderApp(`/zvirata/${animal.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Smazat zvíře' }),
+    );
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Nenávratně smazat',
+      }),
+    );
+    expect(
+      await within(screen.getByRole('dialog')).findByText(
+        'Zvíře s existující nabídkou nelze odstranit.',
+      ),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/zvirata/${animal.id}`);
   });
 });
 
