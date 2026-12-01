@@ -167,10 +167,32 @@ docker exec anico-dev-mongodb sh -eu -c 'command -v mongodump; command -v mongor
 mongo_tool() {
   docker exec -i anico-dev-mongodb sh -eu -c '
     tool=$1; shift
-    exec "$tool" --host 127.0.0.1 --authenticationDatabase admin \
-      --username "$(cat /run/secrets/root-username)" \
-      --password "$(cat /run/secrets/root-password)" "$@"
+    case "$tool" in mongodump|mongorestore) ;; *) exit 2 ;; esac
+    umask 077
+    config=$(mktemp /tmp/anico-rollback-mongo.XXXXXX)
+    trap "exit 1" HUP INT TERM
+    trap '\''rm -f -- "$config"'\'' EXIT
+    ANICO_MONGO_TOOL_CONFIG="$config" mongosh --nodb --quiet --norc --eval '\''
+      const fs = require("node:fs");
+      const user = fs.readFileSync("/run/secrets/root-username", "utf8").trim();
+      const password = fs.readFileSync("/run/secrets/root-password", "utf8").trim();
+      if (!user || !password) quit(1);
+      fs.writeFileSync(process.env.ANICO_MONGO_TOOL_CONFIG, JSON.stringify({
+        uri: `mongodb://${encodeURIComponent(user)}@127.0.0.1/?authSource=admin`,
+        password,
+      }));
+    '\'' </dev/null >/dev/null
+    "$tool" --config "$config" "$@"
   ' sh "$@"
+}
+mongo_admin() {
+  docker exec anico-dev-mongodb mongosh --host 127.0.0.1 --quiet --norc --eval '
+    const fs = require("node:fs");
+    db.getSiblingDB("admin").auth({
+      user: fs.readFileSync("/run/secrets/root-username", "utf8").trim(),
+      pwd: fs.readFileSync("/run/secrets/root-password", "utf8").trim(),
+    });
+  '"$1"
 }
 events_data=$(docker volume inspect --format '{{.Mountpoint}}' anico-dev-events-data)
 test -d "$events_data/jetstream"
@@ -188,14 +210,18 @@ tar -tf "$point/jetstream.tar" > /dev/null
 ```
 
 Ulož zaznamenanou revizi a digest reference spolu s bodem obnovy, šifrovaně mimo VPS.
+Heslo není v argumentech ani proměnných prostředí. Nástroje pro dump a restore čtou chráněný konfigurační soubor
+v kontejnerovém `/tmp`; wrapper ho po každém použití odstraní. `mongosh` se autentizuje přímo ze secret mountů.
 Teprve potom spusť broker a uvolni nasazení PR #68. Pokud bod nevznikl, starý release po migracích
 bezpečně nenasazuj; použij opravu dopředu.
 
 **Při obnově:** Pozastav další deploye, opět zastav všechny aplikace a broker a ověř jejich ukončení.
 Než začneš obnovovat, stejným postupem ulož i stav **po** releasu do jiného adresáře pro případ pozdějšího návratu
 k aktuálním datům. Ověř správný bod, revizi, digest reference, checksumy a dostupný prostor. V následující smyčce
-se smažou pouze jmenované sdílené DB; spusť ji až po výslovném souhlasu s návratem dat a v shellu s funkcí
-`mongo_tool`, seznamem `dbs` a `events_data` z předchozího bloku. `point` musí ukazovat na bod **před** releasem.
+se smažou pouze jmenované sdílené DB; spusť ji až po výslovném souhlasu s návratem dat a v shellu s funkcemi
+`require_quiescent`, `mongo_tool`, `mongo_admin` a proměnnými `dbs` a `events_data` z předchozího bloku.
+`point` musí ukazovat na bod **před** releasem. Po obnově auth dat se odstraní všechny vrácené relace a rozpracovaná
+přihlášení (i místní vývojová). Uživatelé se znovu přihlásí; účty, role a indexy se nemažou.
 
 ```bash
 require_quiescent
@@ -205,11 +231,20 @@ for db in "${dbs[@]}"; do
     < "$point/$db.archive.gz"
 done
 for db in "${dbs[@]}"; do
-  mongo_tool mongosh --quiet --norc --eval \
-    "if (!db.getSiblingDB('$db').dropDatabase().ok) quit(1)"
+  mongo_admin "if (!db.getSiblingDB('$db').dropDatabase().ok) quit(1)"
   mongo_tool mongorestore --stopOnError --archive --gzip --nsInclude "$db.*" \
     < "$point/$db.archive.gz"
 done
+mongo_admin '
+  const authDb = db.getSiblingDB("anico_auth");
+  const transient = [
+    "sessions", "login_attempts", "development_sessions", "development_requests", "development_codes",
+  ];
+  for (const name of transient) {
+    const collection = authDb.getCollection(name);
+    if (!collection.deleteMany({}).acknowledged || collection.findOne({}) !== null) quit(1);
+  }
+'
 # Stávající JetStream zachovej vedle něj, nikdy neslučuj dva stavy do jednoho.
 rescue=$(mktemp -d "$events_data/.before-restore.XXXXXX")
 mv -- "$events_data/jetstream" "$rescue/"
@@ -218,8 +253,9 @@ tar --numeric-owner -xpf "$point/jetstream.tar" -C "$events_data"
 
 Při chybě aplikace nespouštěj. Po úspěchu spusť broker (`docker start anico-dev-events`), ověř dostupnost obou
 streamů a durable consumeru a nasaď všech pět uložených digestů jediného předchozího commitu příkazem
-`deploy:dev-release` výše. Migrace ponech zapnuté. Ověř zdraví služeb a release manifest, čtení zvířat ověřeným
-účtem, že stažená nabídka není ve vyhledávání, a nové schválení až do projekce animal-service.
+`deploy:dev-release` výše. Migrace ponech zapnuté. Ověř zdraví služeb a release manifest. Relace z doby před
+obnovou se už nesmí přijmout (běžná ani vývojová). Po novém přihlášení ověř čtení zvířat, že stažená nabídka
+není ve vyhledávání, a nové schválení až do projekce animal-service.
 Automatické nasazení z `dev` povol až po rozhodnutí, zda znovu nasadit nový release.
 
 Sdílený seed své služby spusť výslovně v jejím backendovém kontejneru v Coolify,
