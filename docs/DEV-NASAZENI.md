@@ -227,13 +227,15 @@ Proto ještě **před prvním smazáním DB** ulož seznam účtů, jejich rolí
 použij původní kontrolní soubor; nikdy ho nevytvářej z už obnovené DB.
 
 ```bash
+set -euo pipefail
+umask 077
 require_quiescent
 (cd "$point" && sha256sum -c SHA256SUMS)
 : "${before_restore:?Nastav adresář zálohy těsně před obnovou}"
 test -d "$before_restore" && test ! "$point" -ef "$before_restore" || exit 1
 account_access() {
-  mongo_admin '
-    const auth = db.getSiblingDB("anico_auth");
+  case "$1" in anico_auth|anico_rollback_probe) ;; *) return 2 ;; esac
+  mongo_admin "const auth = db.getSiblingDB('$1');"'
     if (!auth.getCollectionNames().includes("users")) quit(1);
     const fields = { _id: 0, userId: 1, roles: 1, status: 1 };
     for (const u of auth.users.find({}, fields).sort({ userId: 1 })) {
@@ -245,12 +247,30 @@ account_access() {
   '
 }
 # Pouze při prvním průchodu, dokud jsou v DB aktuální data. Existující soubor nepřepisuj.
-(set -C; account_access > "$before_restore/account-access.jsonl")
+(set -C; account_access anico_auth > "$before_restore/account-access.jsonl")
 test "$(tail -n 1 "$before_restore/account-access.jsonl")" = END
 for db in "${dbs[@]}"; do
   mongo_tool mongorestore --dryRun --archive --gzip --nsInclude "$db.*" \
     < "$point/$db.archive.gz"
 done
+# Z archivu obnov pouze users do vyhrazené dočasné DB. Existující DB tohoto jména se nesmí použít.
+(
+  mongo_admin '
+    const r = db.adminCommand({listDatabases: 1, nameOnly: true});
+    if (!r.ok || r.databases.some(d => d.name === "anico_rollback_probe")) quit(1);
+  '
+  cleanup_probe() {
+    mongo_admin 'if (!db.getSiblingDB("anico_rollback_probe").dropDatabase().ok) quit(1)'
+  }
+  trap 'cleanup_probe || exit 1' EXIT
+  mongo_tool mongorestore --stopOnError --archive --gzip --nsInclude 'anico_auth.users' \
+    --nsFrom 'anico_auth.users' --nsTo 'anico_rollback_probe.users' < "$point/anico_auth.archive.gz"
+  account_access anico_rollback_probe > "$before_restore/account-access.candidate"
+  if ! cmp -s "$before_restore/account-access.jsonl" "$before_restore/account-access.candidate"; then
+    echo 'Záloha neodpovídá aktuálním účtům. Žádná sdílená DB se nepřepsala.' >&2
+    exit 1
+  fi
+)
 for db in "${dbs[@]}"; do
   mongo_admin "if (!db.getSiblingDB('$db').dropDatabase().ok) quit(1)"
   mongo_tool mongorestore --stopOnError --archive --gzip --nsInclude "$db.*" \
@@ -266,7 +286,7 @@ mongo_admin '
     if (!collection.deleteMany({}).acknowledged || collection.findOne({}) !== null) quit(1);
   }
 '
-account_access > "$before_restore/account-access.restored"
+account_access anico_auth > "$before_restore/account-access.restored"
 if ! cmp -s "$before_restore/account-access.jsonl" "$before_restore/account-access.restored"; then
   echo 'Účty, role nebo stav nesouhlasí. Broker ani aplikace nespouštěj.' >&2
   exit 1
@@ -276,6 +296,10 @@ rescue=$(mktemp -d "$events_data/.before-restore.XXXXXX")
 mv -- "$events_data/jetstream" "$rescue/"
 tar --numeric-owner -xpf "$point/jetstream.tar" -C "$events_data"
 ```
+
+Pokud neprojde **předběžná kontrola**, čtyři sdílené DB i data JetStreamu jsou stále ve stavu před pokusem
+o obnovu. Nepokračuj ručně destruktivní smyčkou. Lze znovu spustit broker a dosud nasazený release nad
+nezměněnými daty a zvolit opravu dopředu. Druhé porovnání po přepsání DB je nezávislá pojistka před startem.
 
 Při neshodě porovnej oba soubory pouze na chráněném úložišti. Odebranou roli (`admin` i `owner`) nevracej
 a deaktivovaný účet neaktivuj. Po schválené opravě zopakuj export obnoveného stavu a `cmp` proti původnímu
