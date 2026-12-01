@@ -3,7 +3,7 @@
   "info": {
     "title": "AniCo animal-service – zvířata, doklady a nabídky",
     "version": "0.4.0",
-    "description": "Profily zvířat s fotografiemi (UC-02) a doklady zvířat (UC-03, ADR-0005). Chovatel spravuje jen svá zvířata; administrátor posuzuje doklady.\n\nProfil a fotografie se vytvářejí i mění jedním požadavkem a jedním zápisem: buď se uloží vše, nebo nic. Jméno je povinné, oříznuté, 1–120 znaků a nelze je vymazat při PATCH. Nevyplněné volitelné údaje (vynechané, `null`, prázdný nebo jen mezerový text) se ukládají jako `null`. Neprázdný seznam fotografií má právě jednu hlavní: zvolenou, jinak dosavadní, jinak první. Odebrání hlavní udělá hlavní první zbývající.\n\nKaždá příloha zakládá samostatnou řadu verzí: `versionNumber: 1`, `previousDocumentId: null`, `PENDING`. Více řad stejného typu je povoleno i v jednom podání. Nová verze vzniká jen explicitní náhradou aktuální zamítnuté verze; původní soubor a rozhodnutí zůstávají v historii. Rozhodnout lze jen o aktuální verzi ve stavu `PENDING`; rozhodnutí je konečné.\n\nOperace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.\n\nNabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů a stažení, neukládá se. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE`."
+    "description": "Profily zvířat s fotografiemi (UC-02) a doklady zvířat (UC-03, ADR-0005). Chovatel spravuje jen svá zvířata; administrátor posuzuje doklady.\n\nProfil a fotografie se vytvářejí i mění jedním požadavkem a jedním zápisem: buď se uloží vše, nebo nic. Jméno je povinné, oříznuté, 1–120 znaků a nelze je vymazat při PATCH. Nevyplněné volitelné údaje (vynechané, `null`, prázdný nebo jen mezerový text) se ukládají jako `null`. Neprázdný seznam fotografií má právě jednu hlavní: zvolenou, jinak dosavadní, jinak první. Odebrání hlavní udělá hlavní první zbývající.\n\nKaždá příloha zakládá samostatnou řadu verzí: `versionNumber: 1`, `previousDocumentId: null`, `PENDING`. Více řad stejného typu je povoleno i v jednom podání. Nová verze vzniká jen explicitní náhradou aktuální zamítnuté verze; původní soubor a rozhodnutí zůstávají v historii. Rozhodnout lze jen o aktuální verzi ve stavu `PENDING`; rozhodnutí je konečné.\n\nOperace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.\n\nNabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat."
   },
   "servers": [
     {
@@ -132,6 +132,20 @@
             "required": false,
             "description": "Filtr pohlaví.",
             "schema": { "$ref": "#/components/schemas/AnimalSex" }
+          },
+          {
+            "name": "documentsState",
+            "in": "query",
+            "required": false,
+            "description": "Filtr odvozeného stavu dokladů (stejný údaj jako `documentsState` zvířete).",
+            "schema": { "$ref": "#/components/schemas/AnimalDocumentsState" }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "description": "`true` vrátí jen archivovaná zvířata; bez parametru (nebo `false`) jen aktivní.",
+            "schema": { "type": "string", "enum": ["true", "false"] }
           },
           {
             "name": "limit",
@@ -274,7 +288,7 @@
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": {
-            "description": "Zvíře se opakovaně souběžně měnilo – `{\"error\":\"Animal changed concurrently; retry\"}`. Nic se neuložilo.",
+            "description": "Zvíře se opakovaně souběžně měnilo – `{\"error\":\"Animal changed concurrently; retry\"}`, nebo je archivované – `{\"error\":\"Animal is archived\"}`. Nic se neuložilo.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -291,9 +305,83 @@
         "tags": ["animals"],
         "operationId": "deleteAnimal",
         "summary": "Odstranit zvíře",
-        "description": "Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina.",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina. Zvíře s jakoukoli nabídkou (i staženou nebo prošlou) odstranit nelze.",
         "responses": {
           "204": { "description": "Zvíře odstraněno." },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Zvíře má nabídku (i staženou nebo prošlou) – `{\"error\":\"Animal has offers\"}`. Nic se nesmazalo.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/archive": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "post": {
+        "tags": ["animals"],
+        "operationId": "archiveAnimal",
+        "summary": "Archivovat zvíře",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Jedním zápisem nastaví `active: false` a stáhne aktivní nebo naplánovanou nabídku zvířete; její nevyřízené poptávky tím vyprší. Archivované zvíře je jen pro čtení: úprava profilu a fotografií, nová nabídka, nové doklady ani doplnění zamítnutého dokladu nejsou možné (409 `Animal is archived`). Čekající doklady zůstávají k posouzení. Opakované volání vrátí zvíře beze změny.",
+        "responses": {
+          "200": {
+            "description": "Archivované zvíře.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/restore": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "post": {
+        "tags": ["animals"],
+        "operationId": "restoreAnimal",
+        "summary": "Obnovit archivované zvíře",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Nastaví `active: true`; stažené nabídky se neobnovují. Opakované volání vrátí zvíře beze změny.",
+        "responses": {
+          "200": {
+            "description": "Obnovené (aktivní) zvíře.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
@@ -432,7 +520,7 @@
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": {
-            "description": "Doklady zvířete se opakovaně souběžně měnily – `Documents changed concurrently; retry`. Nic se neuložilo.",
+            "description": "Doklady zvířete se opakovaně souběžně měnily – `Documents changed concurrently; retry`, nebo je zvíře archivované – `Animal is archived`. Nic se neuložilo.",
             "content": {
               "application/json": {
                 "schema": {
@@ -491,7 +579,7 @@
         "tags": ["documents"],
         "operationId": "getAnimalDocumentHistory",
         "summary": "Historie verzí dokladu",
-        "description": "Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje. Všechny verze řady, do které `documentId` patří, nejstarší první.",
+        "description": "Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje. Všechny verze řady, do které `documentId` patří, nejstarší první. Posuzovatel dostane u zvířete i `owner` (jméno chovatele z projekce ověřených chovatelů, `null`, když ho projekce nezná); vlastníkovi se `owner` nevrací.",
         "responses": {
           "200": {
             "description": "Verze řady.",
@@ -621,7 +709,7 @@
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": {
-            "description": "`Only a rejected document can be replaced`, `Document version was already replaced`, nebo `Documents changed concurrently; retry`.",
+            "description": "`Only a rejected document can be replaced`, `Document version was already replaced`, `Documents changed concurrently; retry`, nebo `Animal is archived` (archivované zvíře).",
             "content": {
               "application/json": {
                 "schema": {
@@ -707,7 +795,7 @@
         "tags": ["document-review"],
         "operationId": "listDocumentReviews",
         "summary": "Fronta dokladů k posouzení",
-        "description": "Vyžaduje roli `admin` nebo `owner`. Jen aktuální verze `PENDING`, nejdéle čekající první, nejvýše 500 položek, včetně údajů o zvířeti.",
+        "description": "Vyžaduje roli `admin` nebo `owner`. Jen aktuální verze `PENDING`, nejdéle čekající první, nejvýše 500 položek, včetně údajů o zvířeti a jména chovatele (`animal.owner`, `null`, když ho projekce ověřených chovatelů nezná).",
         "responses": {
           "200": {
             "description": "Doklady k posouzení.",
@@ -728,7 +816,7 @@
         "tags": ["offers"],
         "operationId": "listActiveOffers",
         "summary": "Vyhledat aktivní nabídky",
-        "description": "Ověřený chovatel (US-05). Vrací pouze aktivní nabídky (`ACTIVE` k okamžiku požadavku) s volitelným filtrováním podle druhu, plemene (vyžaduje odpovídající `species`), kraje a pohlaví. Stránkování přes kurzor `before=nextCursor`.",
+        "description": "Ověřený chovatel (US-05). Vrací pouze aktivní nabídky (`ACTIVE` k okamžiku požadavku) vlastníků, kteří jsou ověření chovatelé (projekce `verifiedBreeders`, filtr v databázi před stránkováním), s volitelným filtrováním podle druhu, plemene (vyžaduje odpovídající `species`), kraje a pohlaví. Stránkování přes kurzor `before=nextCursor`.",
         "parameters": [
           {
             "name": "species",
@@ -821,7 +909,7 @@
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/AnimalNotFound" },
           "409": {
-            "description": "`Animal already has an active offer` – `current` je blokující nabídka (chybí jen při opakovaném souběhu zápisu).",
+            "description": "`Animal already has an active offer` – `current` je blokující nabídka (chybí jen při opakovaném souběhu zápisu); `Animal is archived` – zvíře je archivované (bez `current`).",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/OfferConflict" }
@@ -877,7 +965,7 @@
         "tags": ["offers"],
         "operationId": "getOfferDetail",
         "summary": "Detail nabídky",
-        "description": "Ověřený chovatel (UC-06). Vlastník vidí svou nabídku v každém stavu, ostatní jen `ACTIVE`; jinak je odpověď `404` stejná jako u neexistující nabídky. Údaje zvířete jsou aktuální (ne snapshot) včetně čipu a čísla průkazu původu. `verification` říká, zda má zvíře alespoň jednu aktuální schválenou verzi dokladu, a uvádí jejich typy; soubory dokladů, poptávky, vlastník ani kontakty se nevracejí. Fotografie nesou jen `id` a `isPrimary` v pořadí zvířete; URL skládá klient jako `/offers/{offerId}/photos/{photoId}/file` (s `?size=thumbnail|preview`). `canSendInquiry` je pravda u `ACTIVE` cizí nabídky, ke které čtenář nemá `PENDING` poptávku; jinak `inquiryUnavailableReason` říká proč (priorita `OWN_OFFER`, `NOT_ACTIVE`, `INQUIRY_PENDING`).",
+        "description": "Ověřený chovatel (UC-06). Vlastník vidí svou nabídku v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka. Cizí ukončená (`EXPIRED`, `WITHDRAWN`) nabídka ověřeného vlastníka vrací `410` s kódem `OFFER_NOT_ACTIVE` bez dat nabídky i zvířete; cizí `SCHEDULED` nabídka a nabídka neověřeného vlastníka jsou `404` stejně jako neexistující nabídka. Údaje zvířete jsou aktuální (ne snapshot) včetně čipu a čísla průkazu původu. `verification` říká, zda má zvíře alespoň jednu aktuální schválenou verzi dokladu, a uvádí jejich typy; soubory dokladů, poptávky, vlastník ani kontakty se nevracejí. Fotografie nesou jen `id` a `isPrimary` v pořadí zvířete; URL skládá klient jako `/offers/{offerId}/photos/{photoId}/file` (s `?size=thumbnail|preview`). `canSendInquiry` je pravda u cizí nabídky, ke které čtenář nemá `PENDING` poptávku; jinak `inquiryUnavailableReason` říká proč (priorita `OWN_OFFER`, `INQUIRY_PENDING`).",
         "responses": {
           "200": {
             "description": "Detail nabídky.",
@@ -891,6 +979,7 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/OfferVisibilityNotFound" },
+          "410": { "$ref": "#/components/responses/OfferNotActive" },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/VerificationUnavailable" }
         }
@@ -917,7 +1006,7 @@
         "tags": ["offers"],
         "operationId": "getOfferPhotoFile",
         "summary": "Soubor fotografie nabídky",
-        "description": "Ověřený chovatel; viditelnost stejná jako u detailu nabídky (vlastník vždy, ostatní jen `ACTIVE`) a ověřuje se při každém požadavku. Vždy JPEG zmenšenina bez metadat (EXIF, poloha GPS), bez `size` `preview`; originál ani jeho rozlišení se nevrací (vlastník ho čte přes `GET /animals/{animalId}/photos/{photoId}/file`). Název souboru v `Content-Disposition` je neutrální (`{photoId}.jpg`), původní název vlastníka se neprozrazuje.",
+        "description": "Ověřený chovatel; viditelnost se ověřuje při každém požadavku: vlastník vždy, ostatní jen u `ACTIVE` nabídky ověřeného vlastníka (fotografie ukončené cizí nabídky jsou `404`, ne `410`). Vždy JPEG zmenšenina bez metadat (EXIF, poloha GPS), bez `size` `preview`; originál ani jeho rozlišení se nevrací (vlastník ho čte přes `GET /animals/{animalId}/photos/{photoId}/file`). Název souboru v `Content-Disposition` je neutrální (`{photoId}.jpg`), původní název vlastníka se neprozrazuje.",
         "parameters": [
           {
             "name": "size",
@@ -1014,9 +1103,7 @@
             "description": "Poptávka vytvořená ve stavu PENDING.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubmitInquiryResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/SentInquiry" }
               }
             }
           },
@@ -1040,6 +1127,46 @@
               }
             }
           },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/offers/{offerId}/inquiries/{inquiryId}": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        },
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getSentInquiry",
+        "summary": "Odeslaná poptávka (pro odesílatele)",
+        "description": "Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Odpověď nenese odesílatele, vlastníka ani kontakty.",
+        "responses": {
+          "200": {
+            "description": "Odeslaná poptávka s nabídkou (jméno zvířete, kraj).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiry" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/InquiryNotFound" },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/VerificationUnavailable" }
         }
@@ -1151,7 +1278,8 @@
           "updatedAt": { "type": "string", "format": "date-time" },
           "documentsState": {
             "$ref": "#/components/schemas/AnimalDocumentsState"
-          }
+          },
+          "active": { "type": "boolean" }
         },
         "required": [
           "id",
@@ -1170,7 +1298,8 @@
           "photos",
           "createdAt",
           "updatedAt",
-          "documentsState"
+          "documentsState",
+          "active"
         ],
         "additionalProperties": false
       },
@@ -1481,7 +1610,35 @@
           "species": { "$ref": "#/components/schemas/AnimalSpecies" },
           "breedId": { "type": "string" },
           "sex": { "$ref": "#/components/schemas/AnimalSex" },
-          "microchipNumber": { "type": ["string", "null"] }
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "coatColor": { "type": ["string", "null"] },
+          "weightKg": { "type": ["number", "null"] },
+          "city": { "type": ["string", "null"] },
+          "pedigreeNumber": { "type": ["string", "null"] },
+          "microchipNumber": { "type": ["string", "null"] },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "firstName": { "type": "string" },
+                  "lastName": { "type": "string" }
+                },
+                "required": ["firstName", "lastName"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          }
         },
         "required": [
           "id",
@@ -1490,6 +1647,11 @@
           "species",
           "breedId",
           "sex",
+          "birthDate",
+          "coatColor",
+          "weightKg",
+          "city",
+          "pedigreeNumber",
           "microchipNumber"
         ],
         "additionalProperties": false
@@ -1673,13 +1835,7 @@
           "message": { "type": ["string", "null"] },
           "status": { "$ref": "#/components/schemas/OfferStatus" },
           "canWithdraw": { "type": "boolean" },
-          "createdAt": { "type": "string", "format": "date-time" },
-          "withdrawnAt": {
-            "anyOf": [
-              { "type": "string", "format": "date-time" },
-              { "type": "null" }
-            ]
-          }
+          "createdAt": { "type": "string", "format": "date-time" }
         },
         "required": [
           "id",
@@ -1690,8 +1846,7 @@
           "message",
           "status",
           "canWithdraw",
-          "createdAt",
-          "withdrawnAt"
+          "createdAt"
         ],
         "additionalProperties": false
       },
@@ -1712,12 +1867,6 @@
           "status": { "$ref": "#/components/schemas/OfferStatus" },
           "canWithdraw": { "type": "boolean" },
           "createdAt": { "type": "string", "format": "date-time" },
-          "withdrawnAt": {
-            "anyOf": [
-              { "type": "string", "format": "date-time" },
-              { "type": "null" }
-            ]
-          },
           "animal": {
             "type": "object",
             "properties": {
@@ -1740,7 +1889,6 @@
           "status",
           "canWithdraw",
           "createdAt",
-          "withdrawnAt",
           "animal"
         ],
         "additionalProperties": false
@@ -1856,7 +2004,7 @@
       },
       "InquiryUnavailableReason": {
         "type": "string",
-        "enum": ["OWN_OFFER", "NOT_ACTIVE", "INQUIRY_PENDING"]
+        "enum": ["OWN_OFFER", "INQUIRY_PENDING"]
       },
       "OfferDetail": {
         "type": "object",
@@ -2022,10 +2170,11 @@
         "required": ["message"],
         "additionalProperties": false
       },
-      "SubmitInquiryResponse": {
+      "InquiryId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+      "SentInquiry": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+          "id": { "$ref": "#/components/schemas/InquiryId" },
           "offerId": { "$ref": "#/components/schemas/OfferId" },
           "animalName": { "type": "string" },
           "regionId": { "$ref": "#/components/schemas/RegionId" },
@@ -2042,6 +2191,15 @@
           "status",
           "submittedAt"
         ],
+        "additionalProperties": false
+      },
+      "OfferNotActive": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "const": "Offer is no longer active" },
+          "code": { "type": "string", "const": "OFFER_NOT_ACTIVE" }
+        },
+        "required": ["error", "code"],
         "additionalProperties": false
       },
       "ServiceHealthResponse": {
@@ -2150,15 +2308,31 @@
         }
       },
       "OfferVisibilityNotFound": {
-        "description": "Nabídka neexistuje, nebo ji čtenář nesmí vidět (cizí nabídka, která není `ACTIVE`) – `{\"error\":\"Offer not found\"}`.",
+        "description": "Nabídka neexistuje, nebo ji čtenář nesmí vidět (cizí `SCHEDULED` nabídka nebo nabídka vlastníka, který není ověřený chovatel) – `{\"error\":\"Offer not found\"}`.",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" }
           }
         }
       },
+      "OfferNotActive": {
+        "description": "Cizí nabídka ověřeného vlastníka skončila (`EXPIRED` nebo `WITHDRAWN`); odpověď nenese žádná data nabídky ani zvířete a poptávku nelze odeslat – `{\"error\":\"Offer is no longer active\",\"code\":\"OFFER_NOT_ACTIVE\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/OfferNotActive" }
+          }
+        }
+      },
       "OfferPhotoNotFound": {
-        "description": "Nabídka neexistuje, nebo ji čtenář nesmí vidět (`{\"error\":\"Offer not found\"}`), případně nabídnuté zvíře takovou fotografii nemá (`{\"error\":\"Photo not found\"}`).",
+        "description": "Nabídka neexistuje, nebo ji čtenář nesmí vidět – cizí nabídka, která není `ACTIVE`, nebo nabídka neověřeného vlastníka (`{\"error\":\"Offer not found\"}`), případně nabídnuté zvíře takovou fotografii nemá (`{\"error\":\"Photo not found\"}`).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "InquiryNotFound": {
+        "description": "Poptávka k této nabídce neexistuje, nebo ji neodeslal čtenář – `{\"error\":\"Inquiry not found\"}`.",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" }

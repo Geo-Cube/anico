@@ -2,8 +2,8 @@ import type { AnimalDocument } from '@anico/shared-schemas';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileUp, FileX } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { animalKey } from '@/features/animals/api';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { animalKey, animalQuery } from '@/features/animals/api';
 import type { ResultState } from '@/features/animals/ResultMessage';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
@@ -38,10 +38,13 @@ const REPLACED_MEANWHILE =
 export function DocumentReplacePage() {
   const { animalId = '', documentId = '' } = useParams();
   const query = useQuery(historyQuery(animalId, documentId));
+  const animal = useQuery(animalQuery(animalId));
   const [changedDocumentId, setChangedDocumentId] = useState<string | null>(
     null,
   );
   const target = query.data?.versions.find(({ id }) => id === documentId);
+  if (animal.data?.active === false)
+    return <Navigate to={`/zvirata/${animalId}`} replace />;
   return (
     <section className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-4">

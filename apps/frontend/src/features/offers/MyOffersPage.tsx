@@ -18,6 +18,7 @@ import {
   createdOfferQuery,
   createdOfferText,
   myOffersQuery,
+  NEW_OFFER_PATH,
   offerKey,
   offerPath,
   regionName,
@@ -85,12 +86,6 @@ function OfferRow({
           <p className="text-sm text-muted-foreground">
             Platí od <DateTime value={offer.validFrom} /> · Do:{' '}
             {offer.validTo ? <DateTime value={offer.validTo} /> : 'Bez omezení'}
-            {offer.withdrawnAt && (
-              <>
-                {' '}
-                · Stažena <DateTime value={offer.withdrawnAt} />
-              </>
-            )}
           </p>
         </div>
         {offer.canWithdraw && (
@@ -105,7 +100,7 @@ function OfferRow({
 
 /**
  * US-04: nabídky přihlášeného chovatele ve všech stavech a jejich stažení.
- * Novou nabídku chovatel zveřejní z detailu zvířete.
+ * Novou nabídku chovatel zveřejní formulářem s výběrem svého zvířete.
  */
 export function MyOffersPage() {
   const { identity } = useCurrentSession();
@@ -138,10 +133,10 @@ function MyOffersView() {
     onError: () => client.invalidateQueries({ queryKey: offerKey }),
   });
 
-  const animalsLink = (
-    <Link to="/zvirata" className={buttonVariants()}>
+  const newOfferLink = (
+    <Link to={NEW_OFFER_PATH} className={buttonVariants()}>
       <Megaphone aria-hidden />
-      Zveřejnit nabídku
+      Vytvořit nabídku
     </Link>
   );
 
@@ -150,8 +145,8 @@ function MyOffersView() {
       <PageHeader
         eyebrow="Nabídky krytí"
         title="Moje nabídky"
-        description="Nabídku zveřejníte z detailu svého zvířete. Zveřejněnou nabídku nelze upravit, jen stáhnout."
-        actions={animalsLink}
+        description="Zveřejněnou nabídku nelze upravit, jen stáhnout."
+        actions={newOfferLink}
       />
       <CreatedOfferMessage />
       {result && (
@@ -171,7 +166,7 @@ function MyOffersView() {
         <StatePanel
           icon={<Megaphone />}
           title="Zatím nemáte žádnou nabídku"
-          action={animalsLink}
+          action={newOfferLink}
         >
           Vyberte zvíře a zveřejněte k němu nabídku krytí.
         </StatePanel>
@@ -204,7 +199,8 @@ function MyOffersView() {
       >
         <p className="text-sm text-muted-foreground">
           Stažená nabídka přestane být vidět ve vyhledávání a nelze ji znovu
-          aktivovat. Pro zvíře pak můžete zveřejnit novou nabídku.
+          aktivovat. Nevyřízené poptávky k této nabídce vyprší. Pro zvíře pak
+          můžete zveřejnit novou nabídku.
         </p>
         {withdraw.isError && (
           <Alert variant="error">{withdrawErrorText(withdraw.error)}</Alert>

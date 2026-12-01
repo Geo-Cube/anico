@@ -99,7 +99,7 @@ export function BreederRequestQueue() {
           columns={[
             'Chovatel',
             'Typ',
-            statusFilter === 'RETURNED' ? 'Vráceno' : 'Odesláno',
+            'Odesláno',
             'Stav',
             <span key="actions" className="sr-only">
               Akce
@@ -116,11 +116,6 @@ export function BreederRequestQueue() {
             const name = breederName(request);
             const action =
               request.status === 'PENDING' ? 'Posoudit' : 'Zobrazit';
-            // Vrácená žádost čeká na chovatele od okamžiku vrácení.
-            const shownAt =
-              request.status === 'RETURNED' && request.reviewedAt
-                ? request.reviewedAt
-                : request.lastSubmittedAt;
             return (
               <tr key={request.id} className={rowClassName}>
                 <th
@@ -131,7 +126,7 @@ export function BreederRequestQueue() {
                 </th>
                 <td className={tdClassName}>{REQUEST_TYPE}</td>
                 <td className={cn(tdClassName, 'text-muted-foreground')}>
-                  <DateTime value={shownAt} />
+                  <DateTime value={request.submittedAt} />
                 </td>
                 <td className={tdClassName}>
                   <StatusChip status={request.status} />

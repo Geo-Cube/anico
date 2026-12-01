@@ -10,6 +10,7 @@ export type OfferErrorCode =
   | 'INVALID_VALIDITY'
   | 'NOT_VERIFIED'
   | 'NOT_FOUND'
+  | 'NOT_ACTIVE'
   | 'CONFLICT'
   | 'VERIFICATION_UNAVAILABLE';
 
@@ -28,3 +29,10 @@ export class OfferError extends Error {
 
 export const offerNotFound = () =>
   new OfferError('NOT_FOUND', 'Offer not found');
+
+/** Cizí nabídka skončila (UC-06); chyba nenese žádná data nabídky ani zvířete. */
+export const offerNotActive = () =>
+  new OfferError('NOT_ACTIVE', 'Offer is no longer active');
+
+export const inquiryNotFound = () =>
+  new OfferError('NOT_FOUND', 'Inquiry not found');

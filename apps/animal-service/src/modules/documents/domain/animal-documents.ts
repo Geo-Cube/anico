@@ -38,6 +38,8 @@ export interface AnimalDocuments {
   animal: DocumentAnimal;
   revision: number;
   versions: DocumentVersion[];
+  /** `false` = archivované zvíře: nové doklady ani doplnění nejsou možné (posouzení ano). */
+  active: boolean;
 }
 
 export type StoredFile = DocumentVersion['file'];

@@ -37,8 +37,7 @@ describe('offer creation', () => {
       message: 'Ahoj',
       createdAt: NOW,
       createdBy: owner.userId,
-      withdrawnAt: null,
-      withdrawnBy: null,
+      withdrawn: false,
     });
     expect(animals.get(ANIMAL_ID)!.offers).toEqual([view.offer]);
     expect(repository.append).toHaveBeenCalledTimes(1);
@@ -134,11 +133,7 @@ describe('offer creation', () => {
 
   it('does not let withdrawn or expired offers block a new one', async () => {
     const history = [
-      record({
-        id: 'a'.repeat(24),
-        withdrawnAt: at(-1),
-        withdrawnBy: owner.userId,
-      }),
+      record({ id: 'a'.repeat(24), withdrawn: true }),
       record({ id: 'b'.repeat(24), validTo: at(0) }),
     ];
     const { repository, animals } = memoryRepository([myAnimal(history)]);
@@ -154,7 +149,7 @@ describe('offer creation', () => {
     vi.mocked(repository.append).mockImplementationOnce(async () => false);
     const loads: AnimalOffers[] = [
       myAnimal(),
-      myAnimal([{ ...stale, withdrawnAt: at(-1), withdrawnBy: owner.userId }]),
+      myAnimal([{ ...stale, withdrawn: true }]),
     ];
     vi.mocked(repository.load)
       .mockResolvedValueOnce(loads[0]!) // první čtení: zvíře je moje
@@ -185,7 +180,12 @@ describe('offer creation', () => {
   it('answers 404 when the animal disappears or changes owner after a failed append', async () => {
     for (const afterFailure of [
       null,
-      { animalId: ANIMAL_ID, ownerUserId: stranger.userId, offers: [] },
+      {
+        animalId: ANIMAL_ID,
+        ownerUserId: stranger.userId,
+        offers: [],
+        active: true,
+      },
     ]) {
       const { repository } = memoryRepository([myAnimal()]);
       vi.mocked(repository.append).mockResolvedValue(false);
@@ -297,7 +297,7 @@ describe('UC04-LST-3 listMine ordering', () => {
     const second = '000000000000000000000002';
     const { repository } = memoryRepository([
       myAnimal([
-        mk('1', -10 * HOUR, { withdrawnAt: at(-9 * HOUR) }), // WITHDRAWN, starší
+        mk('1', -10 * HOUR, { withdrawn: true }), // WITHDRAWN, starší
         mk('2', -5 * HOUR, { validTo: at(-4 * HOUR) }), // EXPIRED, novější
         mk('3', -8 * HOUR, { validTo: at(-HOUR) }), // EXPIRED, starší než '2'
       ]),
@@ -353,7 +353,7 @@ describe('UC04-LST-3 listMine ordering', () => {
 describe('withdrawal', () => {
   const offerId = 'e'.repeat(24);
 
-  it('withdraws an ACTIVE and a SCHEDULED offer with server time and the actor as audit', async () => {
+  it('withdraws an ACTIVE and a SCHEDULED offer with server time, storing only the withdrawn flag', async () => {
     for (const validFrom of [at(-HOUR), at(HOUR)]) {
       const { repository, animals } = memoryRepository([
         myAnimal([record({ id: offerId, validFrom })]),
@@ -361,13 +361,15 @@ describe('withdrawal', () => {
       const view = await useCases(repository).offers.withdraw(owner, offerId);
       expect(view.status).toBe('WITHDRAWN');
       expect(view.canWithdraw).toBe(false);
-      expect(view.offer.withdrawnAt).toEqual(NOW);
-      expect(view.offer.withdrawnBy).toBe(owner.userId);
-      expect(repository.withdraw).toHaveBeenCalledWith(offerId, owner.userId, {
-        at: NOW,
-        by: owner.userId,
-      });
-      expect(animals.get(ANIMAL_ID)!.offers[0]!.withdrawnAt).toEqual(NOW);
+      expect(view.offer.withdrawn).toBe(true);
+      expect(view.offer).not.toHaveProperty('withdrawnAt');
+      expect(view.offer).not.toHaveProperty('withdrawnBy');
+      expect(repository.withdraw).toHaveBeenCalledWith(
+        offerId,
+        owner.userId,
+        NOW,
+      );
+      expect(animals.get(ANIMAL_ID)!.offers[0]!.withdrawn).toBe(true);
       expect(repository.findOwned).not.toHaveBeenCalled();
     }
   });
@@ -387,13 +389,13 @@ describe('withdrawal', () => {
         message: 'Offer not found',
       });
     }
-    expect(animals.get(ANIMAL_ID)!.offers[0]!.withdrawnAt).toBeNull();
+    expect(animals.get(ANIMAL_ID)!.offers[0]!.withdrawn).toBe(false);
   });
 
   it('answers 409 with current status for already withdrawn and for expired offers', async () => {
     const { repository } = memoryRepository([
       myAnimal([
-        record({ id: offerId, withdrawnAt: at(-1), withdrawnBy: owner.userId }),
+        record({ id: offerId, withdrawn: true }),
         record({ id: 'd'.repeat(24), validTo: at(0) }),
       ]),
     ]);
@@ -439,6 +441,10 @@ describe('UC04-ACC guard', () => {
       offers.submitInquiry(actor, 'e'.repeat(24), async () => ({
         message: 'Ahoj',
       })),
+    sentInquiry: (
+      offers: ReturnType<typeof useCases>['offers'],
+      actor?: typeof owner,
+    ) => offers.sentInquiry(actor, 'e'.repeat(24), 'a'.repeat(24)),
   };
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(

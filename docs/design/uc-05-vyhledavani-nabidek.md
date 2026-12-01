@@ -11,21 +11,21 @@ Testovací plán: [`docs/qa/uc-05-test-plan.md`](../qa/uc-05-test-plan.md).
 ## 1. Kontext a rozhodnutí
 
 Nabídky jsou vnořené v dokumentu zvířete (`animals.offers[]`, ADR-0008). Stav nabídky se neukládá; odvozuje se
-z `validFrom`, `validTo` a `withdrawnAt` k okamžiku čtení (`offerStatus`). Vyhledávání proto filtruje podle časů,
+z `validFrom`, `validTo` a příznaku `withdrawn` k okamžiku čtení (`offerStatus`). Vyhledávání proto filtruje podle časů,
 ne podle uloženého stavu, a nepotřebuje žádný plánovač ani zápis.
 
-| #   | Rozhodnutí                                                                                                                                                                                                                   |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Výsledky obsahují jen nabídky `ACTIVE` k serverovému `now` jedné operace: nestažené, `validFrom ≤ now`, `validTo` chybí nebo `validTo > now`. `SCHEDULED`, `WITHDRAWN` a `EXPIRED` se nezobrazují nikomu, ani vlastníkovi.   |
-| R2  | Vlastní aktivní nabídka se ve výsledcích objeví (spec CAF). Poptávku na ni nejde odeslat; rozhoduje o tom detail (`canSendInquiry`, UC-06), ne seznam.                                                                       |
-| R3  | Filtry `species`, `breedId` a `sex` se berou z **aktuálního** zvířete, `regionId` z nabídky. Nejde o snímek: změna profilu se ve výsledcích projeví hned.                                                                    |
-| R4  | `breedId` je platný jen s odpovídajícím `species` (refine v `ListOffersQuerySchema`). Jinak 400, aby klient nedostal tiše prázdný nebo nefiltrovaný výsledek.                                                                |
-| R5  | Řazení od nejnovější nabídky: `offers.createdAt` sestupně, při shodě `offers._id` sestupně. Řadí se podle vzniku nabídky, ne zvířete.                                                                                        |
-| R6  | Stránkování kurzorem `before` = ID poslední nabídky předchozí stránky, `limit` 1–100 (výchozí 20). Offset se nepoužívá: přibývání a stahování nabídek mezi stránkami tak nezpůsobí přeskočení ani opakování položek.         |
-| R7  | Odznak **Ověřeno** se počítá stejně jako v detailu: `verified = approvedDocumentTypes(documents).length > 0` (aktuální `APPROVED` verze). `documentTypes` jsou v pořadí katalogu. Stav `PENDING`/`REJECTED` se nezveřejňuje. |
-| R8  | Číst může jen ověřený chovatel (guard `verifiedBreeder`): 401 bez identity, 403 neověřený, 503 při výpadku projekce `verifiedBreeders`. Ověření vlastníka nabídky se nekontroluje (stejně jako R4 v návrhu UC-06).           |
-| R9  | Položka nese jen souhrn karty: nabídku bez auditu a zvíře bez dokladů, čipu, průkazu původu, popisu a fotek (kromě `primaryPhotoId`). Všechno ostatní je v detailu (UC-06).                                                  |
-| R10 | Počet výsledků (`total`) se nevrací. Spec ho nevyžaduje a `countDocuments` nad agregací by znamenal druhý průchod kolekcí.                                                                                                   |
+| #   | Rozhodnutí                                                                                                                                                                                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Výsledky obsahují jen nabídky `ACTIVE` k serverovému `now` jedné operace: nestažené, `validFrom ≤ now`, `validTo` chybí nebo `validTo > now`. `SCHEDULED`, `WITHDRAWN` a `EXPIRED` se nezobrazují nikomu, ani vlastníkovi.                                                    |
+| R2  | Vlastní aktivní nabídka se ve výsledcích objeví (spec CAF). Poptávku na ni nejde odeslat; rozhoduje o tom detail (`canSendInquiry`, UC-06), ne seznam.                                                                                                                        |
+| R3  | Filtry `species`, `breedId` a `sex` se berou z **aktuálního** zvířete, `regionId` z nabídky. Nejde o snímek: změna profilu se ve výsledcích projeví hned.                                                                                                                     |
+| R4  | `breedId` je platný jen s odpovídajícím `species` (refine v `ListOffersQuerySchema`). Jinak 400, aby klient nedostal tiše prázdný nebo nefiltrovaný výsledek.                                                                                                                 |
+| R5  | Řazení od nejnovější nabídky: `offers.createdAt` sestupně, při shodě `offers._id` sestupně. Řadí se podle vzniku nabídky, ne zvířete.                                                                                                                                         |
+| R6  | Stránkování kurzorem `before` = ID poslední nabídky předchozí stránky, `limit` 1–100 (výchozí 20). Offset se nepoužívá: přibývání a stahování nabídek mezi stránkami tak nezpůsobí přeskočení ani opakování položek.                                                          |
+| R7  | Odznak **Ověřeno** se počítá stejně jako v detailu: `verified = approvedDocumentTypes(documents).length > 0` (aktuální `APPROVED` verze). `documentTypes` jsou v pořadí katalogu. Stav `PENDING`/`REJECTED` se nezveřejňuje.                                                  |
+| R8  | Číst může jen ověřený chovatel (guard `verifiedBreeder`): 401 bez identity, 403 neověřený, 503 při výpadku projekce `verifiedBreeders`. Obrana do hloubky: výsledky obsahují jen nabídky vlastníků, kteří jsou v projekci `verifiedBreeders` (stejně jako R4 v návrhu UC-06). |
+| R9  | Položka nese jen souhrn karty: nabídku bez auditu a zvíře bez dokladů, čipu, průkazu původu, popisu a fotek (kromě `primaryPhotoId`). Všechno ostatní je v detailu (UC-06).                                                                                                   |
+| R10 | Počet výsledků (`total`) se nevrací. Spec ho nevyžaduje a `countDocuments` nad agregací by znamenal druhý průchod kolekcí.                                                                                                                                                    |
 
 ## 2. API
 
@@ -109,13 +109,16 @@ S kurzorem jde o dva příkazy nad `animals`, bez kurzoru o jeden; nic se nezapi
 2. **Agregace**:
    - `$match` zvířete: `species`/`breedId`/`sex` a `offers: { $elemMatch: aktivní ∧ regionId }`. Projdou jen zvířata,
      která mají aspoň jednu odpovídající nabídku. Aktivitu vyjadřuje `blockingOfferMatch(now)` z `offer-filters.ts`
-     a navíc `validFrom ≤ now`.
+     (`withdrawn: { $ne: true }`, nevypršelá) a navíc `validFrom ≤ now`.
+   - `$lookup` do `verifiedBreeders` (`ownerUserId` = `breederId`, unikátní index `verified_breeders_breeder_unique`,
+     nejvýše jeden dokument) a `$match` na existenci shody: zvířata neověřených vlastníků vypadnou **před** `$unwind`
+     a `$limit`, takže stránka je plná a kurzor sedí.
    - `$unwind: '$offers'` a druhý `$match` nad rozbalenou nabídkou se stejnými podmínkami a kurzorem
      (`createdAt < c` ∨ (`createdAt = c` ∧ `_id < c_id`)). Bez druhého `$match` by se zvíře se starou staženou nabídkou
      v kraji A a aktivní nabídkou v kraji B vrátilo i pro filtr A.
    - `$sort { offers.createdAt: -1, offers._id: -1 }` → `$limit` → inkluzní `$project`: profil zvířete,
      `photos._id`/`isPrimary`, `documents.documentType`/`isCurrent`/`assessmentStatus` a vyjmenovaná pole nabídky
-     (`_id`, `regionId`, `validFrom`, `validTo`, `message`, `createdAt`, `createdBy`, `withdrawnAt`, `withdrawnBy`).
+     (`_id`, `regionId`, `validFrom`, `validTo`, `message`, `createdAt`, `createdBy`, `withdrawn`).
      Poptávky (`offers.inquiries`), reference na soubory, `variants`, `rejectionReason`, `reviewedBy` ani `submittedBy`
      se z DB nečtou.
 3. `ownerUserId` a audit nabídky se načtou jen kvůli doménovému `OfferRecord`; router je do odpovědi nepřevezme.
@@ -123,7 +126,7 @@ S kurzorem jde o dva příkazy nad `animals`, bez kurzoru o jeden; nic se nezapi
 **Indexy a objem (rozhodnutí 29. 11. 2026: neřešit).** Pro vyhledávání neexistuje žádný specializovaný index. První
 `$match` prochází kolekci `animals` a řazení probíhá v paměti nad aktivními nabídkami. Pro objem MVP to stačí: na zvíře
 připadá nejvýše jedna blokující nabídka, takže počet aktivních nabídek ≤ počet zvířat. Prostý multikey index nad
-`offers.*` by nepomohl: řazení po `$unwind` index neobslouží a podmínka `withdrawnAt: null` sedí i na zvířata bez
+`offers.*` by nepomohl: řazení po `$unwind` index neobslouží a podmínka `withdrawn: { $ne: true }` sedí i na zvířata bez
 nabídek. Až vyhledávání zpomalí (desítky tisíc zvířat nebo pomalé `GET /offers` v monitoringu), dalším krokem je
 vyčlenění nabídek do vlastní kolekce s indexem (ADR-0008, „Důsledky“), nebo částečný index s podmínkou na existenci
 nabídky. Obojí znamená novou migraci a měření.
@@ -150,7 +153,7 @@ nabídky. Obojí znamená novou migraci a měření.
 - Identita pochází jen z `req.auth` (`@anico/auth`), nikdy z těla ani z `x-user-*`.
 - Vrstvený whitelist výstupu: inkluzní `$project` → úzký typ portu `ActiveOfferSource` → explicitní mapování v routeru
   → `strictObject` `OfferListSchema` přes `contract`. Odpověď nikdy neobsahuje `ownerUserId`, audit
-  (`createdBy`, `withdrawnBy`, `createdAt`, `withdrawnAt`), `inquiries`, `documents`, soubory a jejich názvy ani kontakty.
+  (`createdBy`, `createdAt`, `withdrawn`), `inquiries`, `documents`, soubory a jejich názvy ani kontakty.
 - Vstup je `strictObject` výčtů a katalogů, takže operátory Mongo nelze podstrčit.
 - Seznam je jen čtení a nemění data nabídek ani zvířat (post-condition UC-05).
 
@@ -158,4 +161,4 @@ nabídky. Obojí znamená novou migraci a měření.
 
 - Fulltext, řazení podle jiného klíče, počet výsledků, uložená hledání a notifikace.
 - Vyřízení poptávek a sdílení kontaktů (US-08–US-10).
-- US-04 frontend (vytvoření a stažení nabídky v UI), viz [stav projektu](../STAV-PROJEKTU.md).
+- Vyřízení poptávek majitelem (US-08); vytvoření a stažení nabídky v UI popisuje [návrh UC-04](uc-04-nabidky.md) §10.

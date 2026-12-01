@@ -7,6 +7,7 @@ import type {
 import type { OfferRepository } from '../domain/ports.js';
 import { createOffer } from './create-offer.js';
 import { getOfferDetail } from './get-offer-detail.js';
+import { getSentInquiry } from './get-sent-inquiry.js';
 import { listActiveOffers } from './list-active-offers.js';
 import { listMyOffers } from './list-my-offers.js';
 import { openOfferPhoto } from './open-offer-photo.js';
@@ -44,5 +45,6 @@ export function offerUseCases(
     detail: getOfferDetail.bind(undefined, context),
     openPhoto: openOfferPhoto.bind(undefined, context),
     submitInquiry: submitInquiry.bind(undefined, context),
+    sentInquiry: getSentInquiry.bind(undefined, context),
   };
 }

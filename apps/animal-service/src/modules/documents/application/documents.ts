@@ -26,6 +26,7 @@ import {
   verifiedBreeder,
   type WarnLogger,
 } from '../../animal/application/verified-breeder.js';
+import { ANIMAL_ARCHIVED } from '../../animal/domain/entity.js';
 import type { AnimalDocumentsRepository } from '../domain/ports.js';
 
 const QUEUE_LIMIT = 500;
@@ -59,6 +60,7 @@ export function documentUseCases(dependencies: {
   const { repository, files, logger } = dependencies;
   const now = dependencies.now ?? (() => new Date());
   const breeder = verifiedBreeder(dependencies.verification);
+  const animalArchived = () => new DocumentError(409, ANIMAL_ARCHIVED);
 
   /** Vlastník zvířete s ověřeným účtem; cizí i neexistující zvíře je 404. */
   async function ownedAnimal(actor: Identity | undefined, animalId: string) {
@@ -67,6 +69,13 @@ export function documentUseCases(dependencies: {
     if (!documents || documents.animal.ownerUserId !== identity.userId)
       throw new DocumentError(404, 'Animal not found');
     return { identity, documents };
+  }
+
+  /** Podání i doplnění: archivované zvíře je jen pro čtení (409). */
+  async function writableAnimal(actor: Identity | undefined, animalId: string) {
+    const owned = await ownedAnimal(actor, animalId);
+    if (!owned.documents.active) throw animalArchived();
+    return owned;
   }
 
   /** Čtení: posuzovatel bez dalších podmínek, jinak ověřený vlastník. */
@@ -178,6 +187,8 @@ export function documentUseCases(dependencies: {
         const documents = await repository.load(animalId);
         if (!documents || documents.animal.ownerUserId !== identity.userId)
           throw new DocumentError(404, 'Animal not found');
+        // zápis mohl selhat kvůli souběžné archivaci (podmínka `active` v zápisu)
+        if (!documents.active) throw animalArchived();
         const submission = {
           id: dependencies.newId,
           now: now(),
@@ -228,7 +239,7 @@ export function documentUseCases(dependencies: {
         (Upload & { documentType: AnimalDocumentType })[]
       >,
     ): Promise<DocumentVersion[]> {
-      const { identity } = await ownedAnimal(actor, animalId);
+      const { identity } = await writableAnimal(actor, animalId);
       const stored = await storeFiles(await readUploads());
       return writeVersions(identity, animalId, stored);
     },
@@ -240,7 +251,7 @@ export function documentUseCases(dependencies: {
       documentId: string,
       readUpload: () => Promise<Upload>,
     ): Promise<DocumentVersion> {
-      const { identity, documents } = await ownedAnimal(actor, animalId);
+      const { identity, documents } = await writableAnimal(actor, animalId);
       const { documentType } = assertReplaceable(
         documents.versions,
         documentId,
@@ -262,16 +273,23 @@ export function documentUseCases(dependencies: {
       return documents.versions.filter((version) => version.isCurrent);
     },
 
-    /** UC-03/8: verze řady a zvíře, ke kterému patří (posuzovatel nemá přístup ke správě zvířat). */
+    /**
+     * UC-03/8: verze řady a zvíře, ke kterému patří (posuzovatel nemá přístup ke správě zvířat).
+     * Jméno chovatele dostává jen posuzovatel; vlastníkovi se `owner` nevrací.
+     */
     async history(
       actor: Identity | undefined,
       animalId: string,
       documentId: string,
     ) {
       const documents = await readableAnimal(actor, animalId);
+      const versions = historyOf(documents.versions, documentId);
+      const { animal } = documents;
       return {
-        animal: documents.animal,
-        versions: historyOf(documents.versions, documentId),
+        animal: isReviewer(requireActor(actor))
+          ? { ...animal, owner: await repository.ownerName(animal.ownerUserId) }
+          : animal,
+        versions,
       };
     },
 

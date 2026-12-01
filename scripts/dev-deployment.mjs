@@ -305,8 +305,11 @@ function addDomainServices(compose, images, common) {
       },
     };
   };
-  compose.services.breeder = domain('breeder', 'breeder-service');
   compose.services.animal = domain('animal', 'animal-service');
+  const breeder = domain('breeder', 'breeder-service');
+  // Compose starts the new animal consumer before breeder migrations and v2 publishing.
+  breeder.depends_on.animal = { condition: 'service_healthy' };
+  compose.services.breeder = breeder;
 }
 
 /**

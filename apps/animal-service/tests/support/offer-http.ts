@@ -23,6 +23,7 @@ import { migrateDatabase } from '../../src/database/engine.js';
 import { loadMigrations } from '../../src/database/registry.js';
 import { OffersRouter } from '../../src/modules/offers/http/offers-router.js';
 import { mongooseOffersRepository } from '../../src/modules/offers/infrastructure/mongoose-offers-repository.js';
+import { VERIFIED_BREEDERS_COLLECTION } from '../../src/modules/animal/infrastructure/verified-breeders.js';
 
 const owner = testIdentity({ roles: ['breeder'] });
 const stranger = testIdentity({ roles: ['breeder'] });
@@ -66,7 +67,6 @@ const SENTINEL = {
   reason: 'SENTINEL-DUVOD-ZAMITNUTI',
   reviewer: 'sentinel-reviewer-0001',
   createdBy: 'sentinel-created-by-0001',
-  withdrawnBy: 'sentinel-withdrawn-by-0001',
   inquiryMessage: 'SENTINEL-ZPRAVA-CIZI-POPTAVKY',
   email: 'sentinel-majitel@example.test',
   givenName: 'SentinelJmeno',
@@ -96,6 +96,7 @@ const FORBIDDEN_KEYS = [
   'createdAt',
   'withdrawnBy',
   'withdrawnAt',
+  'withdrawn',
   'inquiries',
   'documents',
   'senderBreederId',
@@ -109,7 +110,7 @@ const FORBIDDEN_KEYS = [
 const OFFER_STATE: Record<OfferStatus, Partial<StoredOfferDocument>> = {
   SCHEDULED: { validFrom: at(HOUR) },
   ACTIVE: {},
-  WITHDRAWN: { withdrawnAt: at(-HOUR), withdrawnBy: owner.userId },
+  WITHDRAWN: { withdrawn: true },
   EXPIRED: { validFrom: at(-2 * DAY), validTo: at(-HOUR) },
 };
 
@@ -131,8 +132,7 @@ interface StoredOfferDocument {
   message: string | null;
   createdAt: Date;
   createdBy: string;
-  withdrawnAt: Date | null;
-  withdrawnBy: string | null;
+  withdrawn: boolean;
   inquiries?: {
     _id: Types.ObjectId;
     senderBreederId: string;
@@ -237,6 +237,16 @@ export function setupOfferHttp() {
     for (const identity of [owner, stranger, unverified, bystander])
       tokens.set(identity.userId, await sign(identity));
     await animals().deleteMany({});
+    // vyhledávání čte projekci ověřených chovatelů přímo z DB (`$lookup`); `unverified` v ní není
+    await verifiedBreeders().deleteMany({});
+    await verifiedBreeders().insertMany(
+      [owner, stranger, bystander].map((identity) => ({
+        breederId: identity.userId,
+        verifiedAt: FAR_PAST,
+        eventId: randomUUID(),
+        projectedAt: FAR_PAST,
+      })),
+    );
   });
 
   afterAll(async () => {
@@ -245,6 +255,8 @@ export function setupOfferHttp() {
   });
 
   const animals = () => connection.db!.collection('animals');
+  const verifiedBreeders = () =>
+    connection.db!.collection(VERIFIED_BREEDERS_COLLECTION);
   const auth = (identity: Identity) => ({
     'x-anico-identity': tokens.get(identity.userId)!,
   });
@@ -313,8 +325,7 @@ export function setupOfferHttp() {
       message: null,
       createdAt: FAR_PAST,
       createdBy: owner.userId,
-      withdrawnAt: null,
-      withdrawnBy: null,
+      withdrawn: false,
       ...overrides,
     };
     await pushOffer(animalId, stored);
@@ -419,6 +430,7 @@ export function setupOfferHttp() {
   return {
     newId,
     animals,
+    verifiedBreeders,
     auth,
     appAt,
     createAnimal,

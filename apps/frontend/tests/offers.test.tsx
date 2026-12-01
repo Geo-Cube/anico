@@ -118,11 +118,6 @@ describe('Detail nabídky (US-06)', () => {
       { inquiryUnavailableReason: 'INQUIRY_PENDING' },
       'Poptávku k této nabídce jste již odeslali. Čeká na vyřízení.',
     ],
-    [
-      'neaktivní nabídka',
-      { status: 'EXPIRED', inquiryUnavailableReason: 'NOT_ACTIVE' },
-      'Nabídka již není aktivní. Odeslání poptávky není možné.',
-    ],
   ] as const)(
     '%s vysvětlí, proč nelze poptávat',
     async (_, overrides, text) => {
@@ -136,7 +131,7 @@ describe('Detail nabídky (US-06)', () => {
     },
   );
 
-  it('nedostupná nabídka (404) nerozliší neexistující a neaktivní', async () => {
+  it('nedostupná nabídka (404) nerozliší neexistující a cizí', async () => {
     respond({ error: 'Offer not found' }, 404);
     open();
 
@@ -144,8 +139,27 @@ describe('Detail nabídky (US-06)', () => {
       await screen.findByRole('heading', { name: 'Nabídka není dostupná' }),
     ).toBeVisible();
     expect(
-      screen.getByText('Nabídka není dostupná nebo již není aktivní.'),
+      screen.getByText('Nabídka neexistuje nebo k ní nemáte přístup.'),
     ).toBeVisible();
+  });
+
+  it('ukončená cizí nabídka (410) oznámí, že již není aktivní, a poptávku nenabídne', async () => {
+    respond(
+      { error: 'Offer is no longer active', code: 'OFFER_NOT_ACTIVE' },
+      410,
+    );
+    renderApp(`/nabidky/${offerId}?regionId=praha`, withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Nabídka již není aktivní' }),
+    ).toBeVisible();
+    expect(screen.getByText(/Poptávku k ní již nelze odeslat\./)).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Zpět na nabídky' }),
+    ).toHaveAttribute('href', '/nabidky?regionId=praha');
+    expect(
+      screen.queryByRole('link', { name: 'Odeslat poptávku' }),
+    ).not.toBeInTheDocument();
   });
 
   it('výpadek služby nabídne opakování', async () => {

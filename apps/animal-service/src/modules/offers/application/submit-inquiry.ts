@@ -2,7 +2,8 @@ import type { Identity } from '@anico/auth';
 import type { CreateInquiryInput } from '@anico/shared-schemas';
 import { OfferError, offerNotFound } from '../domain/errors.js';
 import { offerStatus, type InquiryRecord } from '../domain/offer.js';
-import type { SubmittedInquiryView } from './views.js';
+import { ownerVerified } from './owner-verification.js';
+import type { SentInquiryView } from './views.js';
 import type { OfferContext } from './offers.js';
 
 /** Odeslání poptávky ověřeným chovatelem k aktivní cizí nabídce (UC-07). */
@@ -11,8 +12,8 @@ export async function submitInquiry(
   actor: Identity | undefined,
   offerId: string,
   readInput: () => Promise<CreateInquiryInput>,
-): Promise<SubmittedInquiryView> {
-  const { repository, breeder, clock, newId, verification } = context;
+): Promise<SentInquiryView> {
+  const { repository, breeder, clock, newId } = context;
   const identity = await breeder(actor);
   const input = await readInput();
   const now = clock();
@@ -26,16 +27,7 @@ export async function submitInquiry(
       current: { id: target.offer.id, status },
     });
 
-  let ownerVerified: boolean;
-  try {
-    ownerVerified = await verification.isVerified(target.ownerUserId);
-  } catch {
-    throw new OfferError(
-      'VERIFICATION_UNAVAILABLE',
-      'Breeder verification unavailable',
-    );
-  }
-  if (!ownerVerified)
+  if (!(await ownerVerified(context, target.ownerUserId)))
     throw new OfferError('NOT_VERIFIED', 'Offer owner is not verified');
 
   const inquiry: InquiryRecord = {
@@ -49,6 +41,7 @@ export async function submitInquiry(
   if (await repository.appendInquiry(target, inquiry, identity.userId, now)) {
     return {
       inquiry,
+      status: inquiry.status,
       animalName: target.animalName,
       regionId: target.offer.regionId,
     };

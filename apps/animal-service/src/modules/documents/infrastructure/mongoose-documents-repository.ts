@@ -2,10 +2,26 @@ import { isValidObjectId, Types, type Connection } from 'mongoose';
 import type { Animal, DocumentAnimal } from '@anico/shared-schemas';
 import {
   animalModel,
+  WRITABLE_ANIMAL,
   type StoredDocumentVersion,
 } from '../../../database/animal-model.js';
 import type { DocumentVersion } from '../domain/animal-documents.js';
-import type { AnimalDocumentsRepository } from '../domain/ports.js';
+import type {
+  AnimalDocumentsRepository,
+  DocumentOwner,
+} from '../domain/ports.js';
+import { VERIFIED_BREEDERS_COLLECTION } from '../../animal/infrastructure/verified-breeders.js';
+
+type StoredOwner = { firstName?: string | null; lastName?: string | null };
+
+/** Záznam projekce z události verze 1 jméno nemá. */
+function toOwner(stored: StoredOwner | null | undefined): DocumentOwner | null {
+  return stored?.firstName && stored.lastName
+    ? { firstName: stored.firstName, lastName: stored.lastName }
+    : null;
+}
+
+const OWNER_FIELDS = { _id: 0, firstName: 1, lastName: 1 } as const;
 
 function toDomain(stored: StoredDocumentVersion): DocumentVersion {
   return {
@@ -46,6 +62,11 @@ const ANIMAL_FIELDS = {
   species: 1,
   breedId: 1,
   sex: 1,
+  birthDate: 1,
+  coatColor: 1,
+  weightKg: 1,
+  city: 1,
+  pedigreeNumber: 1,
   microchipNumber: 1,
 } as const;
 
@@ -56,6 +77,11 @@ type StoredAnimalFields = {
   species: Animal['species'];
   breedId: string;
   sex: Animal['sex'];
+  birthDate?: string | null;
+  coatColor?: string | null;
+  weightKg?: number | null;
+  city?: string | null;
+  pedigreeNumber?: string | null;
   microchipNumber?: string | null;
 };
 
@@ -67,6 +93,11 @@ function toDocumentAnimal(row: StoredAnimalFields): DocumentAnimal {
     species: row.species,
     breedId: row.breedId,
     sex: row.sex,
+    birthDate: row.birthDate ?? null,
+    coatColor: row.coatColor ?? null,
+    weightKg: row.weightKg ?? null,
+    city: row.city ?? null,
+    pedigreeNumber: row.pedigreeNumber ?? null,
     microchipNumber: row.microchipNumber ?? null,
   };
 }
@@ -84,6 +115,7 @@ export function mongooseDocumentsRepository(
           ...ANIMAL_FIELDS,
           documents: 1,
           documentsRevision: 1,
+          active: 1,
         })
         .lean();
       if (!doc) return null;
@@ -91,6 +123,7 @@ export function mongooseDocumentsRepository(
         animal: toDocumentAnimal(doc),
         revision: doc.documentsRevision ?? 0,
         versions: (doc.documents ?? []).map(toDomain),
+        active: doc.active !== false,
       };
     },
 
@@ -105,6 +138,8 @@ export function mongooseDocumentsRepository(
         {
           _id: animalId,
           ownerUserId,
+          // archivace a podání se nepřekrývají: podmínka je v témže zápisu
+          ...WRITABLE_ANIMAL,
           ...(replacementId
             ? {
                 documents: {
@@ -170,7 +205,10 @@ export function mongooseDocumentsRepository(
 
     async reviewQueue(limit) {
       const rows = await model.aggregate<
-        StoredAnimalFields & { document: StoredDocumentVersion }
+        StoredAnimalFields & {
+          document: StoredDocumentVersion;
+          owner: StoredOwner[];
+        }
       >([
         {
           $match: {
@@ -188,12 +226,34 @@ export function mongooseDocumentsRepository(
         },
         { $sort: { 'documents.submittedAt': 1, 'documents._id': 1 } },
         { $limit: limit },
-        { $project: { ...ANIMAL_FIELDS, document: '$documents' } },
+        // jméno vlastníka z projekce ověřených chovatelů (unikátní `breederId`) v témže
+        // dotazu, až po `$limit`; bez dotazu na každou položku fronty
+        {
+          $lookup: {
+            from: VERIFIED_BREEDERS_COLLECTION,
+            localField: 'ownerUserId',
+            foreignField: 'breederId',
+            pipeline: [{ $project: OWNER_FIELDS }, { $limit: 1 }],
+            as: 'owner',
+          },
+        },
+        { $project: { ...ANIMAL_FIELDS, document: '$documents', owner: 1 } },
       ]);
       return rows.map((row) => ({
         version: toDomain(row.document),
-        animal: toDocumentAnimal(row),
+        animal: { ...toDocumentAnimal(row), owner: toOwner(row.owner[0]) },
       }));
+    },
+
+    async ownerName(ownerUserId) {
+      return toOwner(
+        await connection
+          .collection(VERIFIED_BREEDERS_COLLECTION)
+          .findOne<StoredOwner>(
+            { breederId: ownerUserId },
+            { projection: OWNER_FIELDS },
+          ),
+      );
     },
   };
 }

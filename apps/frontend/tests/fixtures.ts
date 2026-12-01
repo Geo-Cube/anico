@@ -29,6 +29,7 @@ export function animalFixture(overrides: Partial<Animal> = {}): Animal {
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     documentsState: 'PENDING',
+    active: true,
     ...overrides,
   };
 }

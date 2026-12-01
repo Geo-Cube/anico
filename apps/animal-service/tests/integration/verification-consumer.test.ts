@@ -220,6 +220,7 @@ describe('verified breeder projection with real Mongo and NATS', () => {
       JSON.stringify(approved),
     );
     await jetstream(admin).publish(BREEDER_VERIFIED_SUBJECT, '{not json');
+    // verze 2 bez jména je neplatná zpráva
     await jetstream(admin).publish(
       BREEDER_VERIFIED_SUBJECT,
       JSON.stringify({ ...event(randomUUID()), schemaVersion: 2 }),
@@ -242,6 +243,59 @@ describe('verified breeder projection with real Mongo and NATS', () => {
     expect(
       await connection.db!.collection('verifiedBreeders').countDocuments(),
     ).toBe(2);
+  });
+  it('v2 fills the name of an existing v1 projection idempotently and projects new breeders with it', async () => {
+    const projection = mongoVerifiedBreeders(connection);
+    const stored = (breederId: string) =>
+      connection.db!.collection('verifiedBreeders').findOne({ breederId });
+    const named = (breederId: string) => ({
+      ...event(breederId),
+      schemaVersion: 2,
+      data: {
+        breederId,
+        verifiedAt: new Date(Date.now() + 60_000).toISOString(),
+        firstName: 'Jana',
+        lastName: 'Nováková',
+      },
+    });
+    worker = natsVerificationConsumer({
+      credentials: credentials(),
+      project: projection.project,
+      logger,
+    });
+    const legacy = randomUUID();
+    await publish(event(legacy));
+    await expect
+      .poll(() => projection.isVerified(legacy), { timeout: 10_000 })
+      .toBe(true);
+    const before = (await stored(legacy))!;
+    expect(before).not.toHaveProperty('firstName');
+
+    // backfill: nové eventId, pozdější verifiedAt; opakování (i jiným eventId) nic nemění
+    const backfill = named(legacy);
+    await publish(backfill);
+    await publish(backfill);
+    await publish(named(legacy));
+    await expect.poll(undelivered, { timeout: 10_000 }).toBe(0);
+    expect(await stored(legacy)).toEqual({
+      ...before,
+      firstName: 'Jana',
+      lastName: 'Nováková',
+    });
+
+    const fresh = named(randomUUID());
+    await publish(fresh);
+    await expect
+      .poll(() => projection.isVerified(fresh.data.breederId), {
+        timeout: 10_000,
+      })
+      .toBe(true);
+    expect(await stored(fresh.data.breederId)).toMatchObject({
+      eventId: fresh.eventId,
+      verifiedAt: new Date(fresh.data.verifiedAt),
+      firstName: 'Jana',
+      lastName: 'Nováková',
+    });
   });
   it('redelivers an event whose projection failed instead of losing it', async () => {
     const projection = mongoVerifiedBreeders(connection);
@@ -305,9 +359,14 @@ describe('verified breeder projection with real Mongo and NATS', () => {
       logger: log,
     });
 
+    expect(worker.isReady()).toBe(false);
     await expect.poll(() => log.warnings.length).toBeGreaterThanOrEqual(2);
     expect(new Set(log.warnings)).toEqual(new Set([unavailable]));
     await start();
+    const restarted = worker;
+    await expect
+      .poll(() => restarted.isReady(), { timeout: 10_000 })
+      .toBe(true);
     const breederId = randomUUID();
     await publish(event(breederId));
     await expect

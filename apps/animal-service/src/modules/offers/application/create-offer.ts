@@ -1,4 +1,5 @@
 import type { Identity } from '@anico/auth';
+import { ANIMAL_ARCHIVED } from '../../animal/domain/entity.js';
 import type { CreateOfferInput } from '@anico/shared-schemas';
 import {
   canWithdraw,
@@ -28,6 +29,8 @@ export async function createOffer(
   const animal = await repository.load(animalId);
   if (!animal || animal.ownerUserId !== identity.userId)
     throw new OfferError('NOT_FOUND', 'Animal not found');
+  // archivované zvíře je jen pro čtení: novou nabídku nelze zveřejnit
+  if (!animal.active) throw new OfferError('CONFLICT', ANIMAL_ARCHIVED);
 
   const validity = planValidity(
     {
@@ -45,8 +48,7 @@ export async function createOffer(
     message: input.message ?? null,
     createdAt: now,
     createdBy: identity.userId,
-    withdrawnAt: null,
-    withdrawnBy: null,
+    withdrawn: false,
   };
 
   // Po neúspěšném zápisu se stav posuzuje k čerstvému času: konkurent mohl hodiny přečíst
@@ -60,6 +62,8 @@ export async function createOffer(
     const current = await repository.load(animalId);
     if (!current || current.ownerUserId !== identity.userId)
       throw new OfferError('NOT_FOUND', 'Animal not found');
+    // zápis mohl selhat kvůli souběžné archivaci (podmínka `active` v zápisu)
+    if (!current.active) throw new OfferError('CONFLICT', ANIMAL_ARCHIVED);
     const blocking = current.offers.find((existing) =>
       canWithdraw(offerStatus(existing, checkedAt)),
     );

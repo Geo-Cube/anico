@@ -4,7 +4,10 @@ import { OfferError, offerNotFound } from '../domain/errors.js';
 import { viewOf, type OfferView } from './views.js';
 import type { OfferContext } from './offers.js';
 
-/** Stažení vlastní blokující nabídky; nevratné, znovu aktivovat nelze. */
+/**
+ * Stažení vlastní blokující nabídky; nevratné, znovu aktivovat nelze. Ukládá se jen příznak
+ * stažení (čas se neeviduje); nevyřízené poptávky nabídky tím vyprší (`inquiryStatus`).
+ */
 export async function withdrawOffer(
   context: OfferContext,
   actor: Identity | undefined,
@@ -13,10 +16,7 @@ export async function withdrawOffer(
   const { repository, breeder, clock } = context;
   const identity = await breeder(actor);
   const now = clock();
-  const withdrawn = await repository.withdraw(offerId, identity.userId, {
-    at: now,
-    by: identity.userId,
-  });
+  const withdrawn = await repository.withdraw(offerId, identity.userId, now);
   if (withdrawn) return viewOf(withdrawn, now);
   const existing = await repository.findOwned(offerId, identity.userId);
   if (!existing) throw offerNotFound();

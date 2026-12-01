@@ -391,6 +391,50 @@ describe('US-05 HTTP s MongoDB', () => {
       expect(unknown.body).toEqual({ items: [], nextCursor: null });
     });
 
+    it('never lists offers of an unverified owner, and pages around them correctly', async () => {
+      const older = await storeOffer(await createAnimal(owner, { name: 'A' }), {
+        createdAt: at(-3 * HOUR),
+      });
+      const hiddenAnimal = await createAnimal(owner, { name: 'Skrytá' });
+      const hidden = await storeOffer(hiddenAnimal, {
+        createdAt: at(-2 * HOUR),
+      });
+      // HTTP vytvoření neověřenému chovateli neprojde; vlastník se mění přímo v DB
+      await fixture
+        .animals()
+        .updateOne(
+          { _id: new Types.ObjectId(hiddenAnimal) },
+          { $set: { ownerUserId: unverified.userId } },
+        );
+      const newer = await storeOffer(await createAnimal(owner, { name: 'B' }), {
+        createdAt: at(-HOUR),
+      });
+
+      const page1 = await search(stranger, { limit: 1 }).expect(200);
+      expect(idsOf(page1)).toEqual([newer]);
+      expect(page1.body.nextCursor).toBe(newer);
+      const page2 = await search(stranger, {
+        limit: 1,
+        before: page1.body.nextCursor,
+      }).expect(200);
+      expect(idsOf(page2)).toEqual([older]);
+      expect(page2.body.nextCursor).toBe(older);
+      const page3 = await search(stranger, {
+        limit: 1,
+        before: page2.body.nextCursor,
+      }).expect(200);
+      expect(page3.body).toEqual({ items: [], nextCursor: null });
+
+      const all = await walk({ limit: 5 });
+      expect(all).toEqual([newer, older]);
+      expect(all).not.toContain(hidden);
+      // kurzor na skrytou nabídku nic neprozradí, ale stránkování za ní pokračuje
+      const afterHidden = await search(stranger, { before: hidden }).expect(
+        200,
+      );
+      expect(idsOf(afterHidden)).toEqual([older]);
+    });
+
     it('UC05-PAG-6 follows a cursor even when its offer expired between requests', async () => {
       const earlier = await storeOffer(await createAnimal(), {
         createdAt: at(-HOUR),
@@ -545,10 +589,7 @@ describe('US-05 HTTP s MongoDB', () => {
         documentVersion('HEALTH_RESULTS', 'REJECTED'),
       ];
       await putDocuments(animalId, documents);
-      await storeOffer(animalId, {
-        ...OFFER_STATE.WITHDRAWN,
-        withdrawnBy: SENTINEL.withdrawnBy,
-      });
+      await storeOffer(animalId, OFFER_STATE.WITHDRAWN);
       await storeOffer(animalId, {
         createdBy: SENTINEL.createdBy,
         inquiries: [
@@ -566,7 +607,6 @@ describe('US-05 HTTP s MongoDB', () => {
         owner.userId,
         bystander.userId,
         SENTINEL.createdBy,
-        SENTINEL.withdrawnBy,
         SENTINEL.inquiryMessage,
         SENTINEL.reason,
         SENTINEL.reviewer,
@@ -674,10 +714,23 @@ describe('US-05 HTTP s MongoDB', () => {
           'offers.message',
           'offers.createdAt',
           'offers.createdBy',
-          'offers.withdrawnAt',
-          'offers.withdrawnBy',
+          'offers.withdrawn',
         ].sort(),
       );
+      // ověření vlastníka (projekce `verifiedBreeders`) se filtruje před rozbalením a `$limit`
+      const stageIndex = (name: string) =>
+        pipeline.findIndex((stage) => name in stage);
+      const lookup = pipeline[stageIndex('$lookup')]!.$lookup as Record<
+        string,
+        unknown
+      >;
+      expect(lookup).toMatchObject({
+        from: 'verifiedBreeders',
+        localField: 'ownerUserId',
+        foreignField: 'breederId',
+      });
+      expect(stageIndex('$lookup')).toBeLessThan(stageIndex('$unwind'));
+      expect(stageIndex('$unwind')).toBeLessThan(stageIndex('$limit'));
     });
   });
 });

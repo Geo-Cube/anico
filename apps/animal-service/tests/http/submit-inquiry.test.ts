@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { SubmitInquiryResponseSchema } from '@anico/shared-schemas';
+import { SentInquirySchema } from '@anico/shared-schemas';
 import {
   setupOfferHttp,
   owner,
@@ -12,6 +12,8 @@ import {
   NOW,
   at,
   SENTINEL,
+  FORBIDDEN_KEYS,
+  HOUR,
   type StoredOfferDocument,
 } from '../support/offer-http.js';
 
@@ -119,7 +121,7 @@ describe('UC-07 HTTP s MongoDB', () => {
     it.each([
       ['SCHEDULED', { validFrom: at(1) }],
       ['EXPIRED', { validTo: NOW }],
-      ['WITHDRAWN', { withdrawnAt: NOW, withdrawnBy: owner.userId }],
+      ['WITHDRAWN', { withdrawn: true }],
     ] as const)(
       'UC07-VIS-2 rejects %s with the actual state',
       async (status, state) => {
@@ -198,7 +200,7 @@ describe('UC-07 HTTP s MongoDB', () => {
           });
           expect(await storedInquiries(animalId)).toEqual([]);
         }
-        expect((await storedOffers(animalId))[0]?.withdrawnAt).toEqual(NOW);
+        expect((await storedOffers(animalId))[0]?.withdrawn).toBe(true);
       }
     });
 
@@ -214,7 +216,7 @@ describe('UC-07 HTTP s MongoDB', () => {
         .set(auth(stranger))
         .send({ message: '  Zajímá mě krytí  ' })
         .expect(201);
-      const inquiry = SubmitInquiryResponseSchema.parse(first.body);
+      const inquiry = SentInquirySchema.parse(first.body);
       expect(inquiry).toMatchObject({
         offerId: created.body.id,
         animalName: 'Luna',
@@ -290,6 +292,131 @@ describe('UC-07 HTTP s MongoDB', () => {
         })[];
         expect(stored!.inquiries).toHaveLength(1);
       }
+    });
+  });
+
+  describe('UC-07 GET /offers/:offerId/inquiries/:inquiryId (potvrzení odesílateli)', () => {
+    const sentOf = (
+      offerId: string,
+      inquiryId: string,
+      identity = stranger,
+      target = fixture.fixed,
+    ) =>
+      request(target)
+        .get(`/offers/${offerId}/inquiries/${inquiryId}`)
+        .set(auth(identity));
+
+    /** Aktivní nabídka vlastníka do NOW + 2 h a poptávka cizího chovatele k ní. */
+    async function sentInquiry() {
+      const animalId = await createAnimal(owner);
+      const offerId = await storeOffer(animalId, { validTo: at(2 * HOUR) });
+      const created = await request(fixture.fixed)
+        .post(`/offers/${offerId}/inquiries`)
+        .set(auth(stranger))
+        .send({ message: 'Mám zájem' })
+        .expect(201);
+      return { animalId, offerId, inquiryId: created.body.id as string };
+    }
+
+    it('returns the PENDING inquiry to its sender without sender id or contacts', async () => {
+      const { offerId, inquiryId } = await sentInquiry();
+
+      const res = await sentOf(offerId, inquiryId).expect(200);
+
+      expect(SentInquirySchema.parse(res.body)).toEqual({
+        id: inquiryId,
+        offerId,
+        animalName: 'Luna',
+        regionId: 'praha',
+        message: 'Mám zájem',
+        status: 'PENDING',
+        submittedAt: NOW.toISOString(),
+      });
+      const json = JSON.stringify(res.body);
+      for (const key of FORBIDDEN_KEYS.filter((k) => k !== 'submittedAt'))
+        expect(json, `key ${key}`).not.toContain(`"${key}":`);
+      expect(json).not.toContain(stranger.userId);
+      expect(json).not.toContain(owner.userId);
+    });
+
+    it('accepts upper-case ids', async () => {
+      const { offerId, inquiryId } = await sentInquiry();
+      const res = await sentOf(
+        offerId.toUpperCase(),
+        inquiryId.toUpperCase(),
+      ).expect(200);
+      expect(res.body.id).toBe(inquiryId);
+    });
+
+    it('reads the inquiry as EXPIRED after the offer is withdrawn', async () => {
+      const { offerId, inquiryId } = await sentInquiry();
+      await withdraw(fixture.fixed, offerId).expect(200);
+
+      const res = await sentOf(offerId, inquiryId).expect(200);
+
+      expect(SentInquirySchema.parse(res.body)).toMatchObject({
+        id: inquiryId,
+        status: 'EXPIRED',
+      });
+    });
+
+    it('reads the inquiry as EXPIRED after the offer expires, without a write', async () => {
+      const { animalId, offerId, inquiryId } = await sentInquiry();
+      const before = await storedOffers(animalId);
+
+      const res = await sentOf(
+        offerId,
+        inquiryId,
+        stranger,
+        appAt(at(2 * HOUR)),
+      ).expect(200);
+
+      expect(res.body.status).toBe('EXPIRED');
+      expect(await storedOffers(animalId)).toEqual(before);
+    });
+
+    it('answers 404 Inquiry not found to another breeder and to the offer owner', async () => {
+      const { offerId, inquiryId } = await sentInquiry();
+      for (const reader of [bystander, owner])
+        expect(
+          (await sentOf(offerId, inquiryId, reader).expect(404)).body,
+        ).toEqual({ error: 'Inquiry not found' });
+    });
+
+    it('answers 404 for an existing inquiry addressed through another offer and for unknown ids', async () => {
+      const { inquiryId } = await sentInquiry();
+      const otherOffer = await storeOffer(await createAnimal(owner));
+      for (const [offerId, id] of [
+        [otherOffer, inquiryId],
+        [newId(), inquiryId],
+        [otherOffer, newId()],
+      ] as const)
+        expect((await sentOf(offerId, id).expect(404)).body).toEqual({
+          error: 'Inquiry not found',
+        });
+    });
+
+    it.each([
+      ['offer', 'xyz', 'a'.repeat(24)],
+      ['offer', 'g'.repeat(24), 'a'.repeat(24)],
+      ['inquiry', 'a'.repeat(24), 'xyz'],
+      ['inquiry', 'a'.repeat(24), 'a'.repeat(25)],
+    ] as const)(
+      'answers 400 for an invalid %s id',
+      async (_label, offerId, inquiryId) => {
+        await sentOf(offerId, inquiryId).expect(400);
+      },
+    );
+
+    it('answers 401 without identity, 403 for an unverified reader and 503 when verification fails', async () => {
+      const { offerId, inquiryId } = await sentInquiry();
+      await request(fixture.fixed)
+        .get(`/offers/${offerId}/inquiries/${inquiryId}`)
+        .set({ 'x-user-id': stranger.userId, 'x-user-roles': 'breeder' })
+        .expect(401);
+      await sentOf(offerId, inquiryId, unverified).expect(403);
+      fixture.verificationDown = true;
+      await sentOf(offerId, inquiryId).expect(503);
     });
   });
 });

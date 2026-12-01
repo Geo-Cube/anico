@@ -6,6 +6,7 @@ import { Card } from '@/shared/ui/card';
 import { DateTime } from '@/shared/ui/date-time';
 import { InlineQueryError, LoadingText } from '@/shared/ui/state-panel';
 import {
+  ACCOUNT_STATE_LABEL,
   requestActionLabel,
   useBreederAccount,
   VERIFICATION_REQUEST_PATH,
@@ -15,7 +16,8 @@ const unverifiedMessages = {
   NOT_SUBMITTED: 'Žádost o ověření chovatele jste zatím neodeslali.',
   PENDING: 'Žádost o ověření čeká na posouzení administrátorem.',
   RETURNED: 'Žádost byla vrácena k doplnění.',
-  REJECTED: 'Žádost o ověření byla zamítnuta.',
+  REJECTED:
+    'Žádost o ověření byla zamítnuta. Zamítnutí je konečné a další žádost už podat nelze.',
 };
 
 export function VerificationStatusCard() {
@@ -41,7 +43,12 @@ export function VerificationStatusCard() {
       />
     );
 
-  const { accountState, verificationRequest } = account.data;
+  const {
+    accountState,
+    verificationRequest,
+    breedingStationName,
+    breedingStationNumber,
+  } = account.data;
   const approved = accountState === 'APPROVED';
   const reason =
     accountState === 'RETURNED'
@@ -64,7 +71,7 @@ export function VerificationStatusCard() {
           approved ? 'text-accent-foreground' : 'text-destructive',
         )}
       >
-        {approved ? 'Účet ověřen' : 'Účet neověřen'}
+        {ACCOUNT_STATE_LABEL[accountState]}
       </h2>
       <p className="text-sm text-muted-foreground">
         {accountState === 'APPROVED'
@@ -72,11 +79,38 @@ export function VerificationStatusCard() {
           : unverifiedMessages[accountState]}
       </p>
       {reason && <p className="text-sm">Důvod: {reason}</p>}
-      {verificationRequest?.reviewedAt && (
-        <p className="text-sm text-muted-foreground">
-          Datum rozhodnutí:{' '}
-          <DateTime value={verificationRequest.reviewedAt} dateOnly />
-        </p>
+      {verificationRequest && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">Chovatelská stanice</dt>
+          <dd>
+            {breedingStationName ?? 'Neuvedeno'}
+            {breedingStationNumber && ` (${breedingStationNumber})`}
+          </dd>
+          <dt className="text-muted-foreground">Žádost podána</dt>
+          <dd>
+            <DateTime value={verificationRequest.submittedAt} dateOnly />
+          </dd>
+          {verificationRequest.lastSubmittedAt !==
+            verificationRequest.submittedAt && (
+            <>
+              <dt className="text-muted-foreground">Naposledy odesláno</dt>
+              <dd>
+                <DateTime
+                  value={verificationRequest.lastSubmittedAt}
+                  dateOnly
+                />
+              </dd>
+            </>
+          )}
+          {verificationRequest.reviewedAt && (
+            <>
+              <dt className="text-muted-foreground">Datum rozhodnutí</dt>
+              <dd>
+                <DateTime value={verificationRequest.reviewedAt} dateOnly />
+              </dd>
+            </>
+          )}
+        </dl>
       )}
       {approved && (
         <Link to="/zvirata" className={buttonVariants()}>

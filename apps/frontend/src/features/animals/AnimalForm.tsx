@@ -17,7 +17,7 @@ import {
 } from '@anico/shared-schemas';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ImagePlus, Star, X } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
@@ -238,6 +238,8 @@ export function AnimalFormPage() {
         retrying={query.isFetching}
       />
     );
+  if (!query.data.active)
+    return <Navigate to={`/zvirata/${animalId}`} replace />;
   return <AnimalForm key={query.data.id} animal={query.data} />;
 }
 
@@ -254,7 +256,8 @@ function AnimalForm({ animal }: { animal?: Animal }) {
   const [initialAnimal] = useState(animal);
   const [step, setStep] = useState<Step>('profile');
   const [species, setSpecies] = useState<AnimalSpecies>(
-    animal?.species ?? 'dog',
+    // nové zvíře začíná prvním druhem z katalogů
+    animal?.species ?? SPECIES_OPTIONS[0]![0],
   );
   const [breedId, setBreedId] = useState(animal?.breedId ?? '');
   const [sex, setSex] = useState<AnimalSex>(animal?.sex ?? 'male');

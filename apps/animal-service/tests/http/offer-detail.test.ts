@@ -173,20 +173,62 @@ describe('US-06 HTTP s MongoDB', () => {
       });
     });
 
-    it.each(['SCHEDULED', 'WITHDRAWN', 'EXPIRED'] as const)(
-      'UC06-VIS-3 hides a %s offer from a foreign reader with the same 404 as a nonexistent offer',
+    it('UC06-VIS-3 hides a SCHEDULED offer from a foreign reader with the same 404 as a nonexistent offer', async () => {
+      const animalId = await createAnimal();
+      const offerId = await storeOffer(animalId, OFFER_STATE.SCHEDULED);
+
+      const hidden = await detailOf(offerId).expect(404);
+      const missing = await detailOf(missingOfferId).expect(404);
+
+      expect(hidden.body).toEqual(missing.body);
+      expect(hidden.body).toMatchObject({ error: 'Offer not found' });
+      expect(hidden.text).toBe(missing.text);
+    });
+
+    it.each(['WITHDRAWN', 'EXPIRED'] as const)(
+      'UC06-VIS-3 answers a foreign reader of a %s offer 410 OFFER_NOT_ACTIVE without offer data',
       async (status) => {
         const animalId = await createAnimal();
         const offerId = await storeOffer(animalId, OFFER_STATE[status]);
 
-        const hidden = await detailOf(offerId).expect(404);
-        const missing = await detailOf(missingOfferId).expect(404);
+        const res = await detailOf(offerId).expect(410);
 
-        expect(hidden.body).toEqual(missing.body);
-        expect(hidden.body).toMatchObject({ error: 'Offer not found' });
-        expect(hidden.text).toBe(missing.text);
+        expect(res.body).toStrictEqual({
+          error: 'Offer is no longer active',
+          code: 'OFFER_NOT_ACTIVE',
+        });
       },
     );
+
+    it.each(['SCHEDULED', 'ACTIVE', 'WITHDRAWN', 'EXPIRED'] as const)(
+      'hides a %s offer of an unverified owner from a foreign reader with 404',
+      async (status) => {
+        const animalId = await createAnimal();
+        const offerId = await storeOffer(animalId, OFFER_STATE[status]);
+        // HTTP vytvoření neověřenému chovateli neprojde; vlastník se mění přímo v DB
+        await animals().updateOne(
+          { _id: new Types.ObjectId(animalId) },
+          { $set: { ownerUserId: unverified.userId } },
+        );
+
+        const hidden = await detailOf(offerId).expect(404);
+        const missing = await detailOf(missingOfferId).expect(404);
+        expect(hidden.body).toEqual(missing.body);
+      },
+    );
+
+    it('answers 503 for a foreign offer when the owner verification cannot be read', async () => {
+      const animalId = await createAnimal();
+      const offerId = await storeOffer(animalId);
+      fixture.unavailableBreeder = owner.userId;
+      const res = await detailOf(offerId).expect(503);
+      expect(res.body).toMatchObject({
+        error: 'Breeder verification unavailable',
+      });
+      fixture.unavailableBreeder = undefined;
+      fixture.verificationDown = true;
+      await detailOf(offerId).expect(503);
+    });
 
     it('UC06-NF-1 answers 404 Offer not found for an unused valid id', async () => {
       const res = await detailOf(missingOfferId).expect(404);
@@ -229,7 +271,7 @@ describe('US-06 HTTP s MongoDB', () => {
       );
       expect(
         (await detailOf(offerId, stranger, appAt(at(2 * HOUR)))).status,
-      ).toBe(404);
+      ).toBe(410);
     });
 
     it('UC06-VAL-1 accepts an upper-case id and returns it normalised', async () => {
@@ -439,9 +481,6 @@ describe('US-06 HTTP s MongoDB', () => {
         const offerId = await storeOffer(animalId, {
           ...OFFER_STATE[status],
           createdBy: SENTINEL.createdBy,
-          ...(status === 'WITHDRAWN' && {
-            withdrawnBy: SENTINEL.withdrawnBy,
-          }),
           inquiries: [
             {
               ...storedInquiry(bystander.userId, 'PENDING'),
@@ -461,7 +500,6 @@ describe('US-06 HTTP s MongoDB', () => {
           SENTINEL.reason,
           SENTINEL.reviewer,
           SENTINEL.createdBy,
-          SENTINEL.withdrawnBy,
           SENTINEL.inquiryMessage,
           SENTINEL.email,
           SENTINEL.givenName,
@@ -741,15 +779,25 @@ describe('US-06 HTTP s MongoDB', () => {
       await fileOf(offerId, pngId).expect(200);
       await animals().updateOne(
         { 'offers._id': new Types.ObjectId(offerId) },
-        {
-          $set: {
-            'offers.$.withdrawnAt': at(-HOUR),
-            'offers.$.withdrawnBy': owner.userId,
-          },
-        },
+        { $set: { 'offers.$.withdrawn': true } },
       );
       await fileOf(offerId, pngId).expect(404);
       await fileOf(offerId, pngId, owner).expect(200);
+    });
+
+    it('answers 404 for a photo of an offer of an unverified owner', async () => {
+      const { animalId, offerId, pngId } = await offerWithPhotos();
+      // vlastnictví se převede na neověřeného chovatele přímo v DB
+      await animals().updateOne(
+        { _id: new Types.ObjectId(animalId) },
+        { $set: { ownerUserId: unverified.userId } },
+      );
+      const res = await fileOf(offerId, pngId).expect(404);
+      expect(JSON.parse(res.body.toString())).toMatchObject({
+        error: 'Offer not found',
+      });
+      fixture.unavailableBreeder = unverified.userId;
+      await fileOf(offerId, pngId).expect(503);
     });
 
     it('UC06-FIL-4 answers 404 Offer not found for a nonexistent offer and 404 Photo not found for a missing photo', async () => {

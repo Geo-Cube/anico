@@ -85,7 +85,8 @@ try {
       logger,
       verification,
     }),
-    isReady: () => !stopping && connection.readyState === 1,
+    isReady: () =>
+      !stopping && connection.readyState === 1 && consumer.isReady(),
   });
   const server = app.listen(env.PORT, env.HOST, () =>
     logger.info({ port: env.PORT }, 'Server listening'),

@@ -6,10 +6,10 @@ import {
   type RegionId,
 } from '@anico/shared-schemas';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Megaphone } from 'lucide-react';
+import { CalendarClock, Megaphone, PawPrint } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { animalQuery, breedLabel, speciesLabel } from '@/features/animals/api';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { breedLabel, speciesLabel } from '@/features/animals/api';
 import { AnimalError } from '@/features/animals/AnimalError';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
@@ -30,6 +30,7 @@ import {
   OFFER_STATUS_LABEL,
   offerKey,
   offerPath,
+  ownAnimalsQuery,
   type CreatedOffer,
   type CreatedOfferState,
   type CreateOfferOutcome,
@@ -42,6 +43,8 @@ const START_TOLERANCE_MS = 60_000;
 const LATEST_LOCAL = '9999-12-31T23:59';
 
 type Draft = {
+  /** Vybrané vlastní zvíře bez naplánované či aktivní nabídky. */
+  animalId: string;
   regionId: RegionId | '';
   /** Volba „Ihned“: začátek určí server časem vytvoření (`validFrom` se neposílá). */
   startNow: boolean;
@@ -52,13 +55,14 @@ type Draft = {
   message: string;
 };
 
-const EMPTY: Draft = {
+const emptyDraft = (animalId: string): Draft => ({
+  animalId,
   regionId: '',
   startNow: true,
   validFrom: '',
   validTo: '',
   message: '',
-};
+});
 
 type Problems = Partial<Record<OfferFormField, string>>;
 
@@ -106,6 +110,7 @@ const timeProblem = (parsed: ReturnType<typeof localInstant>) =>
 /** Klientská obdoba `planValidity` a `CreateOfferSchema`; rozhoduje server. */
 function draftProblems(draft: Draft, now: number): Problems {
   const problems: Problems = {};
+  if (!draft.animalId) problems.animalId = OFFER_FIELD_TEXT.animalId;
   if (!draft.regionId) problems.regionId = OFFER_FIELD_TEXT.regionId;
   let from = now;
   if (!draft.startNow) {
@@ -132,8 +137,8 @@ function draftProblems(draft: Draft, now: number): Problems {
 const isoOf = (local: string) =>
   new Date(localInstant(local) as number).toISOString();
 
-const toInput = (animalId: string, draft: Draft): CreateOfferInput => ({
-  animalId,
+const toInput = (draft: Draft): CreateOfferInput => ({
+  animalId: draft.animalId,
   regionId: draft.regionId as RegionId,
   ...(draft.startNow ? {} : { validFrom: isoOf(draft.validFrom) }),
   validTo: draft.validTo ? isoOf(draft.validTo) : null,
@@ -180,66 +185,116 @@ function ExistingOffer({
   );
 }
 
+/** Chovatel nemá žádné zvíře: nabídku není k čemu vytvořit. */
+function NoAnimals() {
+  return (
+    <StatePanel
+      icon={<PawPrint />}
+      title="Nemáte žádné zvíře"
+      action={
+        <Link to="/zvirata" className={buttonVariants()}>
+          Moje zvířata
+        </Link>
+      }
+    >
+      Nabídku krytí lze zveřejnit jen k vlastnímu zvířeti. Nejdřív si v Mých
+      zvířatech přidejte zvíře.
+    </StatePanel>
+  );
+}
+
+/** Každé zvíře už má naplánovanou nebo aktivní nabídku; další by server odmítl. */
+function AllAnimalsOffered() {
+  return (
+    <StatePanel
+      icon={<CalendarClock />}
+      title="Žádné zvíře nelze vybrat"
+      action={<MyOffersLink />}
+    >
+      Všechna vaše zvířata už mají naplánovanou nebo aktivní nabídku. Zvíře může
+      mít jen jednu takovou nabídku; novou zveřejníte po stažení nebo skončení
+      současné.
+    </StatePanel>
+  );
+}
+
 /**
- * US-04: ověřený chovatel zveřejní nabídku krytí svého zvířete. Nabídka nese jen
- * vlastní podmínky; jméno, fotografie a ověření se čtou z aktuálního profilu zvířete.
+ * US-04: ověřený chovatel vybere své zvíře bez naplánované či aktivní nabídky a zveřejní
+ * k němu nabídku krytí. Vstup z detailu zvířete zvíře předvybere (`?animalId=`). Nabídka
+ * nese jen vlastní podmínky; jméno, fotografie a ověření se čtou z aktuálního profilu zvířete.
  */
 export function CreateOfferPage() {
-  const { animalId = '' } = useParams();
-  const animal = useQuery(animalQuery(animalId));
-  // Jen předběžná kontrola; při výpadku rozhodne odpověď na vytvoření.
+  const [params] = useSearchParams();
+  const requestedId = params.get('animalId')?.toLowerCase() ?? null;
+  const animals = useQuery(ownAnimalsQuery);
+  // Jen předběžná kontrola; při výpadku rozhodne odpověď na vytvoření (409).
   const mine = useQuery(myOffersQuery);
-  const existing = mine.data?.items.find(
-    (offer) => offer.animalId === animalId && isBlockingOffer(offer.status),
+  const blocking = new Map(
+    (mine.data?.items ?? [])
+      .filter((offer) => isBlockingOffer(offer.status))
+      .map((offer) => [offer.animalId, offer]),
   );
+  const requested = animals.data?.find((animal) => animal.id === requestedId);
+  const requestedOffer = requested && blocking.get(requested.id);
+  const selectable =
+    animals.data?.filter((animal) => !blocking.has(animal.id)) ?? [];
 
   return (
     <section className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-4">
         <Breadcrumb
           items={[
-            { label: 'Moje zvířata', to: '/zvirata' },
-            ...(animal.data
-              ? [{ label: animal.data.name, to: `/zvirata/${animalId}` }]
-              : []),
+            { label: 'Moje nabídky', to: MY_OFFERS_PATH },
             { label: 'Nová nabídka' },
           ]}
         />
         <PageHeader
           eyebrow="Nabídka krytí"
           title="Zveřejnit nabídku"
-          {...(animal.data
-            ? {
-                description: `${animal.data.name} · ${speciesLabel(animal.data.species)} · ${breedLabel(animal.data)}`,
-              }
-            : {})}
+          description="Vyberte své zvíře a podmínky nabídky."
         />
       </div>
-      {animal.isPending || mine.isPending ? (
-        <LoadingText>Načítám zvíře…</LoadingText>
-      ) : animal.isError ? (
+      {animals.isPending || mine.isPending ? (
+        <LoadingText>Načítám zvířata…</LoadingText>
+      ) : animals.isError ? (
         <AnimalError
-          error={animal.error}
-          onRetry={() => void animal.refetch()}
-          retrying={animal.isFetching}
+          error={animals.error}
+          onRetry={() => void animals.refetch()}
+          retrying={animals.isFetching}
         />
-      ) : existing ? (
+      ) : animals.data.length === 0 ? (
+        <NoAnimals />
+      ) : requestedOffer ? (
         <ExistingOffer
-          offerId={existing.id}
-          status={OFFER_STATUS_LABEL[existing.status]}
+          offerId={requestedOffer.id}
+          status={OFFER_STATUS_LABEL[requestedOffer.status]}
         />
+      ) : selectable.length === 0 ? (
+        <AllAnimalsOffered />
       ) : (
-        <OfferForm animal={animal.data} />
+        <OfferForm
+          animals={selectable}
+          preselectedId={requested?.id ?? ''}
+          cancelTo={requested ? `/zvirata/${requested.id}` : MY_OFFERS_PATH}
+        />
       )}
     </section>
   );
 }
 
-function OfferForm({ animal }: { animal: Animal }) {
+function OfferForm({
+  animals,
+  preselectedId,
+  cancelTo,
+}: {
+  animals: Animal[];
+  preselectedId: string;
+  cancelTo: string;
+}) {
   const session = useCurrentSession();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(preselectedId));
   const [submitted, setSubmitted] = useState(false);
 
   const mutation = useMutation({
@@ -255,7 +310,9 @@ function OfferForm({ animal }: { animal: Animal }) {
       if (!guard.isCurrent()) return;
       // Údaje potvrzení jen do cache svázané s účtem (mazané při změně relace);
       // historie prohlížeče nese jen ID nabídky, nikdy jméno zvířete ani termín.
-      const confirmation: CreatedOffer = { animalName: animal.name, offer };
+      const animalName =
+        animals.find((animal) => animal.id === offer.animalId)?.name ?? '';
+      const confirmation: CreatedOffer = { animalName, offer };
       client.setQueryData(
         createdOfferQuery(session.identity.userId, offer.id).queryKey,
         confirmation,
@@ -298,13 +355,37 @@ function OfferForm({ animal }: { animal: Animal }) {
     event.preventDefault();
     setSubmitted(true);
     if (Object.keys(draftProblems(draft, Date.now())).length) return;
-    mutation.mutate(toInput(animal.id, draft));
+    mutation.mutate(toInput(draft));
   }
 
   return (
     <form onSubmit={submit} noValidate className="space-y-6">
       <fieldset disabled={mutation.isPending} className="space-y-6">
         <legend className="sr-only">Podmínky nabídky</legend>
+        <Field
+          id="offer-animal"
+          label="Zvíře"
+          required
+          hint="Jen vaše zvířata bez naplánované nebo aktivní nabídky."
+          error={problems.animalId}
+        >
+          {(props) => (
+            <select
+              {...props}
+              className={controlClassName}
+              value={draft.animalId}
+              onChange={(event) => set('animalId', event.target.value)}
+            >
+              <option value="">Vyberte zvíře</option>
+              {animals.map((animal) => (
+                <option key={animal.id} value={animal.id}>
+                  {animal.name} · {speciesLabel(animal.species)} ·{' '}
+                  {breedLabel(animal)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         <Field
           id="offer-region"
           label="Kraj"
@@ -431,10 +512,7 @@ function OfferForm({ animal }: { animal: Animal }) {
           </Alert>
         )}
         <div className="flex justify-end gap-3">
-          <Button
-            variant="outline"
-            onClick={() => void navigate(`/zvirata/${animal.id}`)}
-          >
+          <Button variant="outline" onClick={() => void navigate(cancelTo)}>
             Zrušit
           </Button>
           <Button type="submit">

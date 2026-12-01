@@ -1,4 +1,4 @@
-import type { SubmitInquiryResponse } from '@anico/shared-schemas';
+import type { SentInquiry } from '@anico/shared-schemas';
 import type { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,10 +18,9 @@ import {
 
 const detailPath = `/nabidky/${offerId}`;
 const formPath = `${detailPath}/poptavka`;
-const sentPath = `${formPath}/odeslano`;
 const endpoint = `/api/animal/offers/${offerId}/inquiries`;
 
-const inquiry: SubmitInquiryResponse = {
+const inquiry: SentInquiry = {
   id: '64f000000000000000000001',
   offerId,
   animalName: 'Luna',
@@ -31,6 +30,12 @@ const inquiry: SubmitInquiryResponse = {
   status: 'PENDING',
   submittedAt: '2026-11-20T18:30:00.000Z',
 };
+const sentPath = `${formPath}/${inquiry.id}`;
+const sentEndpoint = `${endpoint}/${inquiry.id}`;
+
+/** Odeslaná poptávka, jak ji API vrátí jejímu odesílateli (WF 02). */
+const respondWithSent = (body: object, status = 200) =>
+  server.use(http.get(sentEndpoint, () => HttpResponse.json(body, { status })));
 
 /** Detail nabídky (US-06), ze kterého formulář bere hlavičku a dostupnost. */
 const respondWithOffer = (body: object, status = 200) =>
@@ -72,6 +77,7 @@ async function writeAndSubmit(text: string) {
 beforeEach(() => {
   useApprovedBreeder();
   respondWithOffer(offerFixture());
+  respondWithSent(inquiry);
 });
 
 describe('UC-07 formulář poptávky (WF 01)', () => {
@@ -136,7 +142,7 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
       { csrf: 'csrf-token', body: { message: 'Zajímá mě krytí.' } },
     ]);
     expect(
-      screen.getByRole('heading', { name: 'Potvrzení odeslání' }),
+      screen.getByRole('heading', { name: 'Odeslaná poptávka' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Luna')).toBeInTheDocument();
     expect(screen.getByText('Plzeňský kraj')).toBeInTheDocument();
@@ -452,7 +458,6 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
 
   it.each([
     ['vlastní', 'OWN_OFFER', 'Na tuto nabídku nelze odeslat poptávku'],
-    ['neaktivní', 'NOT_ACTIVE', 'Nabídka již není aktivní'],
     ['už poptaná', 'INQUIRY_PENDING', 'Poptávka už čeká na vyřízení'],
   ] as const)(
     'u nabídky „%s“ podle detailu formulář nezobrazí',
@@ -471,6 +476,22 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     },
   );
+
+  it('ukončená nabídka (410 detailu) oznámí, že již není aktivní, bez formuláře', async () => {
+    respondWithOffer(
+      { error: 'Offer is no longer active', code: 'OFFER_NOT_ACTIVE' },
+      410,
+    );
+    renderApp(`${formPath}?regionId=praha`, withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Nabídka již není aktivní' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Poptávku k této nabídce již nelze odeslat.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
 
   it('nedostupná nabídka (404 detailu) ukáže „Nabídka nebyla nalezena“ bez formuláře', async () => {
     respondWithOffer({ error: 'Offer not found' }, 404);
@@ -565,23 +586,78 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
   });
 });
 
-describe('UC-07 potvrzení odeslání (WF 02)', () => {
-  it('bez state (reload, přímý odkaz) potvrzení nezobrazí a nic neodešle', async () => {
+describe('UC-07 odeslaná poptávka (WF 02)', () => {
+  it('přímé otevření (reload) načte poptávku z API bez hlášky o odeslání a bez kontaktů', async () => {
     const requests = answerWith(() =>
       HttpResponse.json(inquiry, { status: 201 }),
     );
-    renderApp(sentPath);
+    let reads = 0;
+    server.use(
+      http.get(sentEndpoint, () => {
+        reads += 1;
+        return HttpResponse.json(inquiry);
+      }),
+    );
+    renderApp(sentPath, withoutRetry());
 
     expect(
-      await screen.findByRole('heading', {
-        name: 'Potvrzení už není k dispozici',
-      }),
+      await screen.findByRole('heading', { name: 'Odeslaná poptávka' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Luna')).toBeInTheDocument();
+    expect(screen.getByText('Plzeňský kraj')).toBeInTheDocument();
+    expect(screen.getByText('Čeká na vyřízení')).toBeInTheDocument();
+    expect(screen.getByText(/Zajímá mě krytí\.\s+Ozvěte se/)).toBeVisible();
     expect(
-      screen.getByRole('link', { name: 'Zpět na detail nabídky' }),
-    ).toHaveAttribute('href', detailPath);
+      screen.queryByText('Poptávka byla odeslána.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Kontaktní údaje zatím nejsou dostupné/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/@/)).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(document.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(reads).toBeGreaterThan(0);
     await settle();
     expect(requests).toHaveLength(0);
+  });
+
+  it('poptávku k ukončené nabídce ukáže jako vypršelou', async () => {
+    respondWithSent({ ...inquiry, status: 'EXPIRED' });
+    renderApp(sentPath, withoutRetry());
+
+    expect(await screen.findByText('Vypršela')).toBeInTheDocument();
+    expect(screen.queryByText('Čeká na vyřízení')).not.toBeInTheDocument();
+  });
+
+  it('cizí nebo neexistující poptávka (404) není dostupná', async () => {
+    respondWithSent({ error: 'Inquiry not found' }, 404);
+    renderApp(`${sentPath}?regionId=praha`, withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Poptávka není dostupná' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Poptávka neexistuje nebo k ní nemáte přístup.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Zpět na nabídky' }),
+    ).toHaveAttribute('href', '/nabidky?regionId=praha');
+    expect(screen.queryByText('Luna')).not.toBeInTheDocument();
+  });
+
+  it('poptávku v cache jiného účtu nepoužije a načte ji z API pod přihlášeným účtem', async () => {
+    respondWithSent({ error: 'Inquiry not found' }, 404);
+    const client = withoutRetry();
+    client.setQueryData(
+      sentInquiryQuery(crypto.randomUUID(), offerId, inquiry.id).queryKey,
+      inquiry,
+    );
+    renderApp(sentPath, client);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Poptávka není dostupná' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ozvěte se/)).not.toBeInTheDocument();
   });
 
   /** Prohlížeč (sdílená cookie) teď patří jinému účtu; vrací jeho relaci. */
@@ -592,6 +668,8 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
       identity: { ...base.identity, userId: crypto.randomUUID() },
     };
     server.use(http.get('/api/auth/session', () => HttpResponse.json(other)));
+    // Jiný účet není odesílatelem: API mu poptávku nevrátí.
+    respondWithSent({ error: 'Inquiry not found' }, 404);
     return other;
   }
 
@@ -599,38 +677,6 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
   function switchToAnotherAccount(client: QueryClient) {
     client.setQueryData(['session'], anotherAccountSignedIn());
   }
-
-  it.each([
-    ['ID poptávky bez obsahu v cache (reload)', null],
-    [
-      'potvrzení jiné nabídky',
-      {
-        userId: sessionFor().identity.userId,
-        offerId: '64f000000000000000000099',
-      },
-    ],
-    ['potvrzení jiného účtu', { userId: crypto.randomUUID(), offerId }],
-  ])('%s potvrzení nezobrazí', async (_, cachedFor) => {
-    const client = createQueryClient();
-    if (cachedFor) {
-      const cached: SubmitInquiryResponse = {
-        ...inquiry,
-        offerId: cachedFor.offerId,
-      };
-      client.setQueryData(
-        sentInquiryQuery(cachedFor.userId, inquiry.id).queryKey,
-        cached,
-      );
-    }
-    renderApp({ pathname: sentPath, state: { inquiryId: inquiry.id } }, client);
-
-    expect(
-      await screen.findByRole('heading', {
-        name: 'Potvrzení už není k dispozici',
-      }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Ozvěte se/)).not.toBeInTheDocument();
-  });
 
   it.each([
     ['v téže záložce', (own: QueryClient) => switchToAnotherAccount(own)],
@@ -643,10 +689,10 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
       },
     ],
   ])(
-    'změna účtu %s hned skryje otevřené potvrzení',
+    'změna účtu %s poptávku předchozího účtu skryje a načte ji pod novým účtem',
     async (_, switchAccount) => {
       answerWith(() => HttpResponse.json(inquiry, { status: 201 }));
-      const client = createQueryClient();
+      const client = withoutRetry();
       const { router } = renderApp(formPath, client);
       await writeAndSubmit('Zajímá mě krytí.');
       expect(await screen.findByText(/Ozvěte se/)).toBeVisible();
@@ -655,7 +701,7 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
 
       expect(
         await screen.findByRole('heading', {
-          name: 'Potvrzení už není k dispozici',
+          name: 'Poptávka není dostupná',
         }),
       ).toBeInTheDocument();
       expect(router.state.location.pathname).toBe(sentPath);
@@ -666,12 +712,12 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
 
   it('po přepnutí na jiný účet tlačítko Zpět neukáže text poptávky předchozího účtu', async () => {
     answerWith(() => HttpResponse.json(inquiry, { status: 201 }));
-    const client = createQueryClient();
+    const client = withoutRetry();
     const { router } = renderApp(formPath, client);
 
     await writeAndSubmit('Zajímá mě krytí.');
     expect(await screen.findByText(/Ozvěte se/)).toBeVisible();
-    // Historie prohlížeče nese jen ID, ne obsah poptávky.
+    // Historie prohlížeče nese jen příznak odeslání, ne obsah poptávky.
     expect(JSON.stringify(router.state.location.state)).not.toMatch(
       /Zajímá|Ozvěte/,
     );
@@ -682,7 +728,7 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Potvrzení už není k dispozici',
+        name: 'Poptávka není dostupná',
       }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(sentPath);
@@ -690,7 +736,7 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
     expect(screen.queryByText('Luna')).not.toBeInTheDocument();
   });
 
-  it('zavření potvrzení skryje zprávu, zbytek obrazovky zůstane', async () => {
+  it('zavření hlášky o odeslání skryje jen ji, zbytek obrazovky zůstane', async () => {
     answerWith(() => HttpResponse.json(inquiry, { status: 201 }));
     renderApp(formPath);
     await writeAndSubmit('Zajímá mě krytí.');
@@ -704,7 +750,7 @@ describe('UC-07 potvrzení odeslání (WF 02)', () => {
       screen.queryByText('Poptávka byla odeslána.'),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Potvrzení odeslání' }),
+      screen.getByRole('heading', { name: 'Odeslaná poptávka' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Luna')).toBeInTheDocument();
     expect(screen.getByText('Čeká na vyřízení')).toBeInTheDocument();

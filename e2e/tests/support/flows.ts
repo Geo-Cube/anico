@@ -53,7 +53,7 @@ export async function submitVerificationRequest(breeder: Breeder) {
     .getByRole('link', { name: 'Přehled' })
     .click();
   await expect(
-    page.getByRole('heading', { name: 'Účet neověřen' }),
+    page.getByRole('heading', { name: 'Zatím neověřený' }),
   ).toBeVisible();
   await page.getByRole('link', { name: 'Podat žádost o ověření' }).click();
   await expect(

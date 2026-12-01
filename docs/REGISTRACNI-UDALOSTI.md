@@ -71,6 +71,15 @@ Breeder-service uloží schválení a `breeder.verified` transakčně do outboxu
 do vlastní projekce ověřených chovatelů. Ověření už nezávisí na synchronním
 `GET /breeders/me`. Registrační stream ani jeho zprávy nejsou tímto consumerem čtené.
 
+Od 1. 12. 2026 publisher posílá `schemaVersion: 2` s povinnými `firstName`/`lastName`
+schváleného chovatele; schéma přijímá verze 1 i 2 (discriminated union) a subject
+ani stream se nemění. Animal-service u verze 2 doplní jméno i do existující projekce
+(fronta a detail dokladu v administraci). Breeder migrace
+`20261201120000-breeder-verified-event-v2` znovu zařadí verzi 2 s novým `eventId`
+pro dříve schválené chovatele. Pořadí nasazení: nejdřív animal-service s podporou
+verze 2, potom breeder-service; starší consumer by verzi 2 ukončil (`term`) a zpráva
+by se mu už znovu nedoručila ([ADR-0007, Změny](adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
+
 Nový stream má stejné bezpečnostní vlastnosti jako registrační: file storage,
 žádnou časovou expiraci, discard-new, zákaz delete/purge, limit zprávy 16 KiB
 a dvouminutovou deduplikaci. Oba streamy mají po 128 MiB; jejich součet přesně

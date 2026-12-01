@@ -7,6 +7,7 @@ import { inquiryOutcome, submitInquiry } from '@/features/inquiries/api';
 import {
   createOffer,
   createOfferOutcome,
+  isOfferNotActive,
   listOffers,
   myOffersQuery,
   offerQuery,
@@ -134,9 +135,11 @@ it('UC04/06/07: klient přečte publikovanou nabídku, fotografii, poptávku a k
     'Nabídku už nelze stáhnout. Stav: Stažená.',
   );
   stack.use(buyer);
-  await expect(run(offerQuery(offer.id))).rejects.toMatchObject({
-    status: 404,
-  });
+  const ended = await run(offerQuery(offer.id)).catch(
+    (error: unknown) => error,
+  );
+  expect(ended).toMatchObject({ status: 410 });
+  expect(isOfferNotActive(ended)).toBe(true);
   const inactive = await submitInquiry(offer.id, message, buyerCsrf).catch(
     (error: unknown) => error,
   );

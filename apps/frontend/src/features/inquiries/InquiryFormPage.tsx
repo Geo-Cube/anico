@@ -10,6 +10,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { breedLabel, speciesLabel } from '@/features/animals/api';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import {
+  isOfferNotActive,
   offerKey,
   offerPath,
   offerQuery,
@@ -31,7 +32,7 @@ import {
 import {
   inquiryOutcome,
   inquiryProblem,
-  inquirySentPath,
+  sentInquiryPath,
   sentInquiryQuery,
   submitInquiry,
   type InquiryBlockedState,
@@ -44,7 +45,6 @@ const MESSAGE_ID = 'inquiry-message';
 const BLOCKED_BY_REASON: Record<InquiryUnavailableReason, InquiryBlockedState> =
   {
     OWN_OFFER: 'own',
-    NOT_ACTIVE: 'inactive',
     INQUIRY_PENDING: 'pending',
   };
 
@@ -84,6 +84,9 @@ export function InquiryFormPage() {
       </div>
       {offer.isPending ? (
         <LoadingText>Načítám nabídku…</LoadingText>
+      ) : offer.isError && isOfferNotActive(offer.error) ? (
+        // cizí nabídka mezitím skončila (410): žádná data, odeslání nenabízet
+        <BlockedState state="inactive" detail={detail} />
       ) : offer.isError ? (
         <QueryErrorState
           error={offer.error}
@@ -149,7 +152,9 @@ function BlockedState({
           icon={<CircleSlash />}
           title="Nabídka již není aktivní"
           action={<OffersLink />}
-        />
+        >
+          Poptávku k této nabídce již nelze odeslat.
+        </StatePanel>
       );
     case 'own':
       return (
@@ -208,18 +213,19 @@ function InquiryForm({
     onSuccess: ({ inquiry, guard }) => {
       // Mezitím přihlášený jiný účet nesmí vidět potvrzení předchozího uživatele.
       if (!guard.isCurrent()) return;
-      // Text poptávky jen do cache mazané při změně relace, do historie jen ID.
+      // Potvrzení se načítá z API podle ID v adrese; odpověď odeslání ho jen předvyplní.
       client.setQueryData(
-        sentInquiryQuery(session.identity.userId, inquiry.id).queryKey,
+        sentInquiryQuery(session.identity.userId, offer.id, inquiry.id)
+          .queryKey,
         inquiry,
       );
       // `replace`: Zpět v prohlížeči nevrátí vyplněný formulář.
       void navigate(
-        { pathname: inquirySentPath(offer.id), search: detail.search },
         {
-          replace: true,
-          state: { inquiryId: inquiry.id } satisfies InquirySentState,
+          pathname: sentInquiryPath(offer.id, inquiry.id),
+          search: detail.search,
         },
+        { replace: true, state: { sent: true } satisfies InquirySentState },
       );
     },
     onError: (error) => {

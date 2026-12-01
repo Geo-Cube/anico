@@ -12,7 +12,8 @@ import {
   OfferListSchema,
   OfferSchema,
   OfferStatusSchema,
-  SubmitInquiryResponseSchema,
+  SentInquirySchema,
+  InquiryIdSchema,
   RegionIdSchema,
   animalBreeds,
   regions,
@@ -30,7 +31,6 @@ const offer = {
   status: 'ACTIVE',
   canWithdraw: true,
   createdAt: '2026-11-19T10:00:00.000Z',
-  withdrawnAt: null,
 };
 
 describe('UC04-VAL-2 katalog krajů a RegionIdSchema', () => {
@@ -240,6 +240,19 @@ describe('response schemas', () => {
     expect(OfferSchema.safeParse({ ...offer, withdrawnBy: 'u1' }).success).toBe(
       false,
     );
+    expect(OfferSchema.safeParse({ ...offer, withdrawnAt: null }).success).toBe(
+      false,
+    );
+    expect(OfferSchema.safeParse({ ...offer, withdrawn: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('InquiryIdSchema accepts exactly 24 hex characters in any case', () => {
+    expect(InquiryIdSchema.safeParse('c'.repeat(24)).success).toBe(true);
+    expect(InquiryIdSchema.safeParse('C'.repeat(24)).success).toBe(true);
+    for (const id of ['', 'xyz', 'g'.repeat(24), 'c'.repeat(25)])
+      expect(InquiryIdSchema.safeParse(id).success).toBe(false);
   });
 
   it('OfferStatusSchema is exactly the four statuses', () => {
@@ -272,10 +285,9 @@ describe('response schemas', () => {
 });
 
 describe('UC06-SEC-2 InquiryUnavailableReasonSchema', () => {
-  it('is exactly the three reasons in priority order', () => {
+  it('is exactly the two reasons in priority order', () => {
     expect(InquiryUnavailableReasonSchema.options).toEqual([
       'OWN_OFFER',
-      'NOT_ACTIVE',
       'INQUIRY_PENDING',
     ]);
   });
@@ -680,7 +692,7 @@ describe('UC07-SCH kontrakt poptávky', () => {
   it.each(['PENDING', 'EXPIRED'])('UC07-SCH-3 přijme stav %s', (status) => {
     const internal = { ...inquiry, status, senderBreederId: 'sender' };
     expect(InquirySchema.parse(internal)).toEqual(internal);
-    expect(SubmitInquiryResponseSchema.parse({ ...response, status })).toEqual({
+    expect(SentInquirySchema.parse({ ...response, status })).toEqual({
       ...response,
       status,
     });
@@ -697,8 +709,7 @@ describe('UC07-SCH kontrakt poptávky', () => {
       { submittedAt: '2026-11-19' },
     ]) {
       expect(
-        SubmitInquiryResponseSchema.safeParse({ ...valid, ...overrides })
-          .success,
+        SentInquirySchema.safeParse({ ...valid, ...overrides }).success,
       ).toBe(false);
     }
     expect(

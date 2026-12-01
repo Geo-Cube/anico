@@ -58,8 +58,9 @@ export const AnimalDocumentListSchema = z.strictObject({
 export type AnimalDocumentList = z.infer<typeof AnimalDocumentListSchema>;
 
 /**
- * Zvíře, ke kterému doklad patří, pro posouzení (fronta, historie). Bez čísla čipu
- * (`microchipNumber: null`) admin doklad ověřit nemůže (UC-02/2, jen informace).
+ * Zvíře, ke kterému doklad patří, pro posouzení (fronta, historie). Obsahuje všechna
+ * data zvířete pro kontrolu shody s dokladem. Číslo čipu je jen informační; jeho absence
+ * (`microchipNumber: null`) posouzení dokladu nebrání (ADR-0005 bod 7).
  */
 export const DocumentAnimalSchema = z.strictObject({
   id: AnimalIdSchema,
@@ -68,7 +69,21 @@ export const DocumentAnimalSchema = z.strictObject({
   species: AnimalSpeciesSchema,
   breedId: z.string(),
   sex: AnimalSexSchema,
+  birthDate: z.iso.date().nullable(),
+  coatColor: z.string().nullable(),
+  weightKg: z.number().nullable(),
+  city: z.string().nullable(),
+  pedigreeNumber: z.string().nullable(),
   microchipNumber: z.string().nullable(),
+  /**
+   * Chovatel (vlastník) pro posuzovatele: jméno z projekce ověřených chovatelů v animal-service;
+   * `null`, když projekce jméno nezná (záznam z události verze 1 před doplněním). Vlastníkovi
+   * zvířete se pole nevrací.
+   */
+  owner: z
+    .strictObject({ firstName: z.string(), lastName: z.string() })
+    .nullable()
+    .optional(),
 });
 export type DocumentAnimal = z.infer<typeof DocumentAnimalSchema>;
 

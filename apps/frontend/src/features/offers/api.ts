@@ -1,4 +1,5 @@
 import {
+  AnimalListSchema,
   MAX_OFFER_MESSAGE_LENGTH,
   MyOfferListSchema,
   OfferDetailSchema,
@@ -7,6 +8,8 @@ import {
   OfferStatusSchema,
   RegionIdSchema,
   regions,
+  type Animal,
+  type AnimalList,
   type CreateOfferInput,
   type Offer,
   type OfferStatus,
@@ -16,6 +19,9 @@ import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
 import {
   ANIMAL_API_BASE,
+  ANIMAL_ARCHIVED_CODE,
+  ANIMAL_ARCHIVED_TEXT,
+  animalKey,
   isUnverifiedBreeder,
   parseAnimalFilter,
   type AnimalFilter,
@@ -27,9 +33,38 @@ import { apiRequest, conflictCurrent, isApiError } from '@/shared/lib/http';
 export const OFFERS_PATH = '/nabidky';
 export const offerPath = (offerId: string) => `${OFFERS_PATH}/${offerId}`;
 export const MY_OFFERS_PATH = '/moje-nabidky';
-/** Formulář nové nabídky je v kontextu zvířete, ze kterého nabídka vzniká (US-04). */
+/** Formulář nové nabídky s výběrem vlastního zvířete (US-04). */
+export const NEW_OFFER_PATH = `${MY_OFFERS_PATH}/nova`;
+/** Formulář nové nabídky s předvybraným zvířetem (vstup z detailu zvířete). */
 export const newOfferPath = (animalId: string) =>
-  `/zvirata/${encodeURIComponent(animalId)}/nabidka`;
+  `${NEW_OFFER_PATH}?${new URLSearchParams({ animalId })}`;
+
+/** Cizí nabídka skončila (410 `OFFER_NOT_ACTIVE`): server nevrátil žádná její data. */
+export const isOfferNotActive = (error: unknown) =>
+  isApiError(error) && error.status === 410;
+
+const OWN_ANIMALS_PAGE = '100';
+
+/**
+ * Všechna vlastní zvířata pro výběr v nové nabídce: stránky seznamu zvířat po sobě, dokud
+ * server vrací kurzor. Pod `animalKey`, takže změna zvířete výběr zneplatní.
+ */
+export const ownAnimalsQuery = {
+  queryKey: [...animalKey, 'all'] as const,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const items: Animal[] = [];
+    let before: string | null = null;
+    do {
+      const page: AnimalList = await apiRequest(
+        `${ANIMAL_API_BASE}/animals?${new URLSearchParams({ limit: OWN_ANIMALS_PAGE, ...(before ? { before } : {}) })}`,
+        { signal, schema: AnimalListSchema },
+      );
+      items.push(...page.items);
+      before = page.nextCursor;
+    } while (before);
+    return items;
+  },
+};
 
 /**
  * Nabídky mají vlastní klíč, ne pod `animalKey`: změna zvířete nemá bez důvodu
@@ -150,9 +185,11 @@ const CurrentOfferSchema = z.object({
   status: OfferStatusSchema,
 });
 
-export type OfferFormField = 'regionId' | 'validFrom' | 'validTo' | 'message';
+export type OfferFormField =
+  'animalId' | 'regionId' | 'validFrom' | 'validTo' | 'message';
 
 export const OFFER_FIELD_TEXT: Record<OfferFormField, string> = {
+  animalId: 'Vyberte zvíře.',
   regionId: 'Vyberte kraj.',
   validFrom: 'Začátek platnosti nesmí být v minulosti.',
   validTo: 'Konec platnosti musí být po začátku platnosti i po současném čase.',
@@ -181,6 +218,8 @@ const issueFields = (issues: unknown): OfferFormField[] => {
 };
 
 export function createOfferOutcome(error: unknown): CreateOfferOutcome {
+  if (isApiError(error) && error.code === ANIMAL_ARCHIVED_CODE)
+    return { kind: 'form', text: ANIMAL_ARCHIVED_TEXT };
   const conflict = conflictCurrent(error, CurrentOfferSchema);
   if (conflict)
     return {

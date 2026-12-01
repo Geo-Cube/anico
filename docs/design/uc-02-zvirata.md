@@ -8,16 +8,16 @@ Stav: implementováno v modulu `apps/animal-service/src/modules/animal`. Závazn
 
 ## 1. Mapování analýzy na API
 
-| Analýza                                           | Endpoint (ve službě; gateway prefix `/api/animal`) |
-| ------------------------------------------------- | -------------------------------------------------- |
-| Seznam vlastních zvířat                           | `GET /animals`                                     |
-| Detail                                            | `GET /animals/:animalId`                           |
-| Přidání (profil + fotografie, UC-02/1, 3, 4)      | `POST /animals` (JSON, nebo multipart)             |
-| Úprava (profil + fotografie, UC-02/4, 5)          | `PATCH /animals/:animalId` (JSON, nebo multipart)  |
-| Odstranění (UC-02/6)                              | `DELETE /animals/:animalId`                        |
-| Otevření fotografie po kontrole oprávnění         | `GET /animals/:animalId/photos/:photoId/file`      |
-| Fotografie zvířete (i pro posuzovatele, ADR-0009) | `GET /animals/:animalId/photos`                    |
-| Číselník druhů a plemen                           | `GET /breeds/:species`                             |
+| Analýza                                                              | Endpoint (ve službě; gateway prefix `/api/animal`) |
+| -------------------------------------------------------------------- | -------------------------------------------------- |
+| Seznam vlastních zvířat (filtr druh, plemeno, pohlaví, stav dokladů) | `GET /animals`                                     |
+| Detail                                                               | `GET /animals/:animalId`                           |
+| Přidání (profil + fotografie, UC-02/1, 3, 4)                         | `POST /animals` (JSON, nebo multipart)             |
+| Úprava (profil + fotografie, UC-02/4, 5)                             | `PATCH /animals/:animalId` (JSON, nebo multipart)  |
+| Odstranění (UC-02/6), zvíře bez nabídek                              | `DELETE /animals/:animalId`                        |
+| Otevření fotografie po kontrole oprávnění                            | `GET /animals/:animalId/photos/:photoId/file`      |
+| Fotografie zvířete (i pro posuzovatele, ADR-0009)                    | `GET /animals/:animalId/photos`                    |
+| Číselník druhů a plemen                                              | `GET /breeds/:species`                             |
 
 ## 2. Datový model
 
@@ -25,22 +25,30 @@ Dokument kolekce `animals`: `ownerUserId` (= `breeder_id`, neměnný), `species`
 (`male` | `female`), povinné `name`, volitelné `birthDate`, `coatColor`, `weightKg`, `city`, `pedigreeNumber`,
 `microchipNumber`, `description` (nevyplněné `null`), `photos[]` (`_id` = `photo_id`, `file { fileName,
 fileReference, contentType, size }`, `variants { thumbnail, preview } | null`, `isPrimary`), `profileRevision`,
-`documents[]` a `documentsRevision` (UC-03). Originály fotografií jsou v GridFS bucketu `animalPhotos`,
-zmenšeniny v `animalPhotoVariants`; `fileReference` API nevrací.
+`documents[]` a `documentsRevision` (UC-03), `offers[]` (US-04, [ADR-0008](../adr/0008-nabidky-vnorene-ve-zvireti.md)).
+Originály fotografií jsou v GridFS bucketu `animalPhotos`, zmenšeniny v `animalPhotoVariants`; `fileReference`
+API nevrací.
 Odpověď zvířete (seznam, detail, přidání, úprava) nese odvozený `documentsState` (UC-03/7, stejná funkce
 jako `GET /animals/:id/documents`) pro kartu WF 01; čtení projektuje z dokladů jen `isCurrent` a
-`assessmentStatus`, doklady samotné API zvířete nevrací.
+`assessmentStatus`, doklady samotné API zvířete nevrací. Filtr `GET /animals?documentsState=` stejný údaj
+vyhodnocuje v databázi (stav S = aktuální verze ve stavu S a žádná aktuální s vyšší prioritou
+PENDING > APPROVED > REJECTED; `NOT_SUBMITTED` = žádná aktuální verze), takže kurzor `before` stránkuje úplně.
 
-| Invariant                                           | Vynucení                                                                                     |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Povinné jméno, druh, plemeno dle číselníku, pohlaví | `AnimalProfileSchema` nad výsledným stavem (i po PATCH), Mongoose `enum`/`required`          |
-| Prázdné volitelné údaje → `NULL`                    | sdílené schéma převádí vynechané, `null`, prázdný a mezerový text na `null`; čtení `?? null` |
-| `weight_kg > 0`, `birth_date ≤ dnes`                | sdílené schéma, Mongoose validátor hmotnosti                                                 |
-| Neprázdný seznam má právě jednu hlavní fotografii   | doménová funkce `planPhotos`, kontrola v `AnimalSchema` odpovědi                             |
-| Profil + fotografie + soubory jedna transakce       | validace před uložením souborů, jeden `findOneAndUpdate` s `profileRevision`, úklid souborů  |
-| Úprava zachovává ID, vlastníka, ID fotek, doklady   | zápis jen `$set` profilu/`photos`, filtr `ownerUserId`, zachované fotky nesou svůj `_id`     |
-| Odebrané fotografie mažou soubory                   | po úspěšném zápisu originál i zmenšeniny; selhání se zaloguje                                |
-| Odstranění smaže profil, fotky, všechny doklady     | jeden `findOneAndDelete`, potom soubory všech tří bucketů                                    |
+Povolené druhy (`species`), jejich české názvy (`speciesName`) i plemena jsou jen v JSON katalozích
+`packages/shared-schemas/catalogs/*-breeds.json`; `AnimalSpeciesSchema`, `animalSpecies()` a
+`animalSpeciesName()` ze sdílených schémat se z nich odvozují. Ukládá se hodnota `species` (`dog`, `horse`).
+
+| Invariant                                                        | Vynucení                                                                                                                                                                                                         |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Povinné jméno, druh, plemeno dle číselníku, pohlaví              | `AnimalProfileSchema` nad výsledným stavem (i po PATCH), Mongoose `enum`/`required`                                                                                                                              |
+| Prázdné volitelné údaje → `NULL`                                 | sdílené schéma převádí vynechané, `null`, prázdný a mezerový text na `null`; čtení `?? null`                                                                                                                     |
+| `weight_kg > 0`, `birth_date ≤ dnes`                             | sdílené schéma, Mongoose validátor hmotnosti                                                                                                                                                                     |
+| Neprázdný seznam má právě jednu hlavní fotografii                | doménová funkce `planPhotos`, kontrola v `AnimalSchema` odpovědi                                                                                                                                                 |
+| Profil + fotografie + soubory jedna transakce                    | validace před uložením souborů, jeden `findOneAndUpdate` s `profileRevision`, úklid souborů                                                                                                                      |
+| Úprava zachovává ID, vlastníka, ID fotek, doklady                | zápis jen `$set` profilu/`photos`, filtr `ownerUserId`, zachované fotky nesou svůj `_id`                                                                                                                         |
+| Odebrané fotografie mažou soubory                                | po úspěšném zápisu originál i zmenšeniny; selhání se zaloguje                                                                                                                                                    |
+| Odstranění smaže profil, fotky, všechny doklady                  | jeden `findOneAndDelete`, potom soubory všech tří bucketů                                                                                                                                                        |
+| Zvíře s jakoukoli nabídkou (i staženou, prošlou) nelze odstranit | podmínka `offers.0` neexistuje přímo ve filtru `findOneAndDelete` (souběžně přidaná nabídka smazání zablokuje); existující vlastní zvíře s nabídkou → 409 `{"error":"Animal has offers"}`, cizí/neexistující 404 |
 
 ## 3. Oprávnění a pořadí kontrol
 
@@ -90,8 +98,11 @@ pod `VerifiedBreederGate` (neověřený účet podle `GET /api/breeder/breeders/
 breeder-service správu neblokuje a rozhodne 403 animal-service).
 
 - WF 01: karty (zmenšenina `thumbnail`, štítek stavu dokladů přes fotografii, plemeno a věk, obec) a boční filtr
-  druh/plemeno/pohlaví v adrese (`?species=&breedId=&sex=`), plemeno jen z číselníku zvoleného druhu, změna druhu
-  plemeno zruší. Vzhled podle návrhu z v0 (nadpis s malým popiskem, karty `rounded-2xl`, sdílený `PageHeader`).
+  druh/plemeno/pohlaví/doklady v adrese (`?species=&breedId=&sex=&documentsState=`), plemeno jen z číselníku
+  zvoleného druhu, změna druhu plemeno zruší. Štítek i filtr dokladů mají stejné popisky: Ověřená (`APPROVED`),
+  K posouzení (`PENDING`), Zamítnutá (`REJECTED`), Nedoložená (`NOT_SUBMITTED`); filtr navíc Všechna. Názvy
+  druhů (výběr i popisky) jsou z katalogů. Vzhled podle návrhu z v0 (nadpis s malým popiskem, karty
+  `rounded-2xl`, sdílený `PageHeader`).
 - WF 02/03 a 05/06: kroky Údaje a Fotografie; přidání jde krokem údajů, úprava přepíná kroky volně. Vše se ukládá
   jedním požadavkem (ADR-0006); Zrušit ani přechod mezi kroky nic neukládá.
 - Validace u polí česky (povinné jméno a plemeno, datum narození ≤ dnes, hmotnost > 0 a ≤ 2000 s desetinnou
@@ -99,8 +110,22 @@ breeder-service správu neblokuje a rozhodne 403 animal-service).
 - „Dnes“ je kalendářní den v Česku (`todayInCzechia` ze sdílených schémat, pásmo `Europe/Prague`) pro formulář
   i API, takže po půlnoci se dnešní datum neodmítne kvůli UTC.
 - WF 04 detail s galerií (hlavní fotografie `preview`, náhledy `thumbnail`, originál „Otevřít v plné velikosti“),
-  WF 07 potvrzení smazání, WF 08 zavíratelná zpráva o výsledku na seznamu (výsledky se předávají stavem navigace).
+  WF 07 potvrzení smazání („odstraní profil zvířete, všechny fotografie i všechny verze dokladů“, nevratné),
+  WF 08 zavíratelná zpráva o výsledku na seznamu (výsledky se předávají stavem navigace). Má-li zvíře podle
+  `GET /offers/mine` jakoukoli nabídku, dialog místo potvrzení oznámí „Zvíře s existující nabídkou nelze
+  odstranit.“; stejnou zprávou se přeloží 409 `Animal has offers` (nabídka vzniklá souběžně).
 - Texty vykají.
+
+## Archivace a obnovení
+
+- `active` je součástí profilu i odpovědí API. Migrace `20261201190000-animal-archive.mjs` doplní chybějící hodnoty na `true`.
+- `GET /animals` vrací aktivní zvířata; `archived=true` vrací jen archivovaná. Filtr se kombinuje s ostatními před stránkováním.
+- `POST /animals/:animalId/archive` a `/restore` vracejí stav profilu. Smí je provést jen ověřený vlastník.
+  Archivace atomicky nastaví `active: false` a stáhne aktivní či naplánovanou nabídku. Její nevyřízené poptávky vyprší.
+  Opakování akce ve stejném stavu nic nemění; obnovení neopravuje stav nabídky ani poptávek.
+- Archivovaný profil, fotografie, doklady a historie jsou chovateli dostupné ke čtení. Úprava profilu a fotek,
+  nová nabídka, podání nebo doplnění dokladu vrací 409 `Animal is archived`. Posuzování již podaných dokladů pokračuje.
+- Detail nabízí potvrzenou archivaci nebo obnovení. Archivace nenahrazuje pravidlo smazání zvířete s nabídkou.
 
 ## 7. Co chybí
 
@@ -108,4 +133,3 @@ breeder-service správu neblokuje a rozhodne 403 animal-service).
   k 9. 11. 2026); průchod proti API podle [testování na devu](../qa/dev-testovani.md) ještě neproběhl.
 - **Odložený úklid osiřelých souborů** v `animalPhotos` a `animalPhotoVariants` (stejně jako u dokladů).
 - **Zmenšeniny starších fotografií:** dávkové doplnění pro fotografie nahrané před zavedením zmenšenin.
-- **Filtr podle stavu dokladů** (UC-03 §5).

@@ -2,7 +2,28 @@ import { z } from 'zod';
 import dogs from '@anico/shared-schemas/catalogs/dog-breeds.json' with { type: 'json' };
 import horses from '@anico/shared-schemas/catalogs/horse-breeds.json' with { type: 'json' };
 
-export const AnimalSpeciesSchema = z.enum(['dog', 'horse']);
+/**
+ * Katalogy plemen v pořadí výběru druhu v UI. Jsou jediným zdrojem povolených druhů
+ * (`species`, ukládá se), jejich českých názvů (`speciesName`) i plemen. Nový druh =
+ * nový JSON katalog a jeho import zde.
+ */
+const speciesCatalogs = [dogs, horses];
+const speciesIds = speciesCatalogs.map((catalog) => catalog.species) as [
+  string,
+  ...string[],
+];
+const catalogOf = new Map(
+  speciesCatalogs.map((catalog) => [catalog.species, catalog]),
+);
+const breedIdsOf = new Map(
+  speciesCatalogs.map((catalog) => [
+    catalog.species,
+    new Set(catalog.breeds.map((breed) => breed.id)),
+  ]),
+);
+
+/** Druh zvířete z katalogů `catalogs/*-breeds.json` (pole `species`). */
+export const AnimalSpeciesSchema = z.enum(speciesIds);
 /** Pohlaví je podle Products povinné: samec, nebo samice (UC-02/1). */
 export const AnimalSexSchema = z.enum(['male', 'female']);
 export const AnimalIdSchema = z.string().regex(/^[a-f0-9]{24}$/i);
@@ -20,6 +41,22 @@ export const ANIMAL_PHOTO_MAX_EDGE: Record<AnimalPhotoSize, number> = {
   preview: 1920,
 };
 export type AnimalSpecies = z.infer<typeof AnimalSpeciesSchema>;
+
+/** Druhy v pořadí katalogů s českým názvem (`speciesName`) pro výběr a popisky v UI. */
+export function animalSpecies(): readonly {
+  id: AnimalSpecies;
+  name: string;
+}[] {
+  return speciesCatalogs.map(({ species, speciesName }) => ({
+    id: species,
+    name: speciesName,
+  }));
+}
+
+/** Český název druhu z katalogu; neznámá hodnota se zobrazí beze změny. */
+export function animalSpeciesName(species: AnimalSpecies): string {
+  return catalogOf.get(species)?.speciesName ?? species;
+}
 export type AnimalSex = z.infer<typeof AnimalSexSchema>;
 
 /** Odvozený „stav dokladů“ zvířete (UC-03/7); neukládá se. Je i na kartě zvířete (WF 01). */
@@ -30,18 +67,13 @@ export const AnimalDocumentsStateSchema = z.enum([
   'REJECTED',
 ]);
 export type AnimalDocumentsState = z.infer<typeof AnimalDocumentsStateSchema>;
-const catalogs = { dog: dogs.breeds, horse: horses.breeds };
-const ids = {
-  dog: new Set(dogs.breeds.map((breed) => breed.id)),
-  horse: new Set(horses.breeds.map((breed) => breed.id)),
-};
 export function animalBreeds(
   species: AnimalSpecies,
 ): readonly { id: string; name: string }[] {
-  return catalogs[species];
+  return catalogOf.get(species)?.breeds ?? [];
 }
 function matchingBreed(value: { species: AnimalSpecies; breedId: string }) {
-  return ids[value.species].has(value.breedId);
+  return breedIdsOf.get(value.species)?.has(value.breedId) ?? false;
 }
 const breedOfSpecies = {
   path: ['breedId'],
@@ -199,6 +231,8 @@ export const AnimalSchema = z
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     documentsState: AnimalDocumentsStateSchema,
+    /** `false` = archivované zvíře, jen pro čtení (žádné úpravy, nabídky ani doklady). */
+    active: z.boolean(),
   })
   .refine(matchingBreed, breedOfSpecies);
 export const ListAnimalsQuerySchema = z
@@ -206,6 +240,10 @@ export const ListAnimalsQuerySchema = z
     species: AnimalSpeciesSchema.optional(),
     breedId: BreedIdSchema.optional(),
     sex: AnimalSexSchema.optional(),
+    /** Stejný odvozený údaj jako štítek `documentsState` (UC-03/7). */
+    documentsState: AnimalDocumentsStateSchema.optional(),
+    /** `true` vrátí jen archivovaná zvířata; bez parametru (nebo `false`) jen aktivní. */
+    archived: z.enum(['true', 'false']).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(20),
     before: AnimalIdSchema.optional(),
   })

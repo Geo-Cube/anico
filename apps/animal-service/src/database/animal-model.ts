@@ -78,7 +78,10 @@ export interface StoredPhotoVariant {
   size: number;
 }
 
-/** Nabídka vnořená ve zvířeti (US-04); stav se z uložených údajů odvozuje, neukládá se. */
+/**
+ * Nabídka vnořená ve zvířeti (US-04); stav se z uložených údajů odvozuje, neukládá se.
+ * `withdrawnAt` zůstává po dobu přechodu pro předchozí image.
+ */
 export interface StoredOffer {
   _id: Types.ObjectId;
   regionId: RegionId;
@@ -87,8 +90,8 @@ export interface StoredOffer {
   message: string | null;
   createdAt: Date;
   createdBy: string;
-  withdrawnAt: Date | null;
-  withdrawnBy: string | null;
+  withdrawn: boolean;
+  withdrawnAt?: Date | null;
   inquiries?: StoredInquiry[];
 }
 
@@ -119,11 +122,25 @@ export interface StoredAnimal {
   documents: StoredDocumentVersion[];
   /** Optimistická kontrola zápisů do `documents`; mění ji každé podání i rozhodnutí. */
   documentsRevision: number;
-  /** Nabídky zvířete (US-04); CRUD zvířat a doklady je nikdy nečtou. */
+  /**
+   * Nabídky zvířete (US-04); CRUD zvířat a doklady je nečtou, smazání zvířete jen ve filtru
+   * ověřuje, že žádná není (UC-02/6).
+   */
   offers: StoredOffer[];
+  /**
+   * `false` = archivované zvíře (jen pro čtení). Zápisy profilu, nabídek a dokladů mají ve
+   * filtru `active: { $ne: false }`, takže se s archivací nepřekrývají.
+   */
+  active: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
+
+/**
+ * Filtr zápisů nad zvířetem: jen nearchivované. Záznamy před zavedením archivace pole
+ * nemají, chybějící `active` proto znamená aktivní zvíře.
+ */
+export const WRITABLE_ANIMAL = { active: { $ne: false } } as const;
 
 /**
  * Projekce pro CRUD zvířat: z dokladů jen `isCurrent` a `assessmentStatus` pro odvozený
@@ -229,8 +246,8 @@ const offerSchema = new Schema<StoredOffer>(
     },
     createdAt: { type: Date, required: true },
     createdBy: { type: String, required: true, maxlength: 36 },
-    withdrawnAt: { type: Date, default: null },
-    withdrawnBy: { type: String, default: null, maxlength: 36 },
+    withdrawn: { type: Boolean, required: true, default: false },
+    withdrawnAt: { type: Date },
     inquiries: {
       type: [
         new Schema<StoredInquiry>(
@@ -297,6 +314,7 @@ export function animalModel(connection: Connection): Model<StoredAnimal> {
       documents: { type: [documentVersionSchema], default: [] },
       documentsRevision: { type: Number, default: 0 },
       offers: { type: [offerSchema], default: [] },
+      active: { type: Boolean, required: true, default: true },
     },
     {
       timestamps: true,

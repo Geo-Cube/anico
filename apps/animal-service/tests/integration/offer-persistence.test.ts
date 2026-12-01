@@ -58,21 +58,14 @@ describe('Perzistence nabídek v MongoDB', () => {
         'EXPIRED with start in the future',
         stored({ validFrom: at(HOUR), validTo: at(-1) }),
       ],
-      [
-        'WITHDRAWN active',
-        stored({ validFrom: at(-DAY), withdrawnAt: at(-1), withdrawnBy: 'u' }),
-      ],
-      [
-        'WITHDRAWN scheduled',
-        stored({ validFrom: at(HOUR), withdrawnAt: at(-1), withdrawnBy: 'u' }),
-      ],
+      ['WITHDRAWN active', stored({ validFrom: at(-DAY), withdrawn: true })],
+      ['WITHDRAWN scheduled', stored({ validFrom: at(HOUR), withdrawn: true })],
       [
         'WITHDRAWN and elapsed',
         stored({
           validFrom: at(-DAY),
           validTo: at(-HOUR),
-          withdrawnAt: at(-2 * HOUR),
-          withdrawnBy: 'u',
+          withdrawn: true,
         }),
       ],
     ];
@@ -92,7 +85,7 @@ describe('Perzistence nabídek v MongoDB', () => {
               {
                 validFrom: doc.validFrom,
                 validTo: doc.validTo,
-                withdrawnAt: doc.withdrawnAt,
+                withdrawn: doc.withdrawn,
               },
               NOW,
             ),
@@ -117,7 +110,7 @@ describe('Perzistence nabídek v MongoDB', () => {
       }
     });
 
-    it('agrees for offers lacking the nullable fields completely (missing validTo/withdrawnAt)', async () => {
+    it('agrees for offers lacking the nullable fields and the withdrawn flag completely', async () => {
       const animalId = await createAnimal();
       const id = new Types.ObjectId();
       await pushOffer(animalId, {
@@ -139,9 +132,10 @@ describe('Perzistence nabídek v MongoDB', () => {
         id: id.toString(),
         status: 'ACTIVE',
         validTo: null,
-        withdrawnAt: null,
       });
+      expect(list.items[0]).not.toHaveProperty('withdrawnAt');
       await withdraw(fixture.fixed, id.toString()).expect(200);
+      expect((await storedOffers(animalId))[0]!.withdrawn).toBe(true);
     });
 
     it('agrees for the same offers evaluated at the stored boundary instants', async () => {
@@ -156,7 +150,7 @@ describe('Perzistence nabídek v MongoDB', () => {
       const record = {
         validFrom: at(HOUR),
         validTo: at(2 * HOUR),
-        withdrawnAt: null,
+        withdrawn: false,
       };
       for (const time of [
         at(0),
@@ -181,7 +175,7 @@ describe('Perzistence nabídek v MongoDB', () => {
     it.each([
       ['scheduled', { validFrom: at(1) }],
       ['expired', { validTo: NOW }],
-      ['withdrawn', { withdrawnAt: NOW, withdrawnBy: owner.userId }],
+      ['withdrawn', { withdrawn: true }],
       ['transferred', {}],
     ] as const)(
       'UC07-DB-1 nezapíše do změněné nabídky: %s',
@@ -278,6 +272,81 @@ describe('Perzistence nabídek v MongoDB', () => {
     await migration.up(fixture.connection);
     expect(await indexes()).toEqual(expected);
     expect(await storedOffers(animalId)).toEqual(before);
+  });
+
+  describe('UC04-MIG-2 migration offer-withdrawn-flag', () => {
+    it('backfills the rollback-compatible flag without removing legacy fields', async () => {
+      const migration = (await loadMigrations()).find((m) =>
+        m.id.endsWith('-offer-withdrawn-flag'),
+      );
+      expect(migration).toBeDefined();
+      const animalId = await createAnimal();
+      const legacy = (fields: object) => ({
+        _id: new Types.ObjectId(),
+        regionId: 'praha',
+        validFrom: at(-DAY),
+        validTo: null,
+        message: null,
+        createdAt: at(-DAY),
+        createdBy: owner.userId,
+        ...fields,
+      });
+      const withdrawnOffer = legacy({
+        withdrawnAt: at(-HOUR),
+        withdrawnBy: owner.userId,
+      });
+      const nullOffer = legacy({ withdrawnAt: null, withdrawnBy: null });
+      const bareOffer = legacy({});
+      for (const offer of [withdrawnOffer, nullOffer, bareOffer])
+        await pushOffer(animalId, offer);
+      // druhé zvíře už po migraci: data se nesmí změnit
+      const migratedAnimal = await createAnimal();
+      await storeOffer(migratedAnimal, { withdrawn: true });
+      const untouched = await storedOffers(migratedAnimal);
+
+      await migration!.up(fixture.connection);
+
+      const after = await storedOffers(animalId);
+      const flagOf = (id: Types.ObjectId) =>
+        after.find((o) => o._id.equals(id))!;
+      expect(flagOf(withdrawnOffer._id).withdrawn).toBe(true);
+      expect(flagOf(nullOffer._id).withdrawn).toBe(false);
+      expect(flagOf(bareOffer._id).withdrawn).toBe(false);
+      expect(flagOf(withdrawnOffer._id)).toMatchObject({
+        withdrawnAt: at(-HOUR),
+        withdrawnBy: owner.userId,
+      });
+      expect(await storedOffers(migratedAnimal)).toEqual(untouched);
+
+      await migration!.up(fixture.connection);
+      expect(await storedOffers(animalId)).toEqual(after);
+      expect(await storedOffers(migratedAnimal)).toEqual(untouched);
+
+      // stav odvozený z příznaku sedí i pro HTTP
+      const list = MyOfferListSchema.parse(
+        (await mine(fixture.fixed).expect(200)).body,
+      );
+      expect(
+        Object.fromEntries(list.items.map((item) => [item.id, item.status])),
+      ).toMatchObject({
+        [withdrawnOffer._id.toString()]: 'WITHDRAWN',
+        [nullOffer._id.toString()]: 'ACTIVE',
+        [bareOffer._id.toString()]: 'ACTIVE',
+      });
+      // Simulace stažení nabídek předchozím image po rollbacku, bez změny příznaku.
+      await animals().updateOne(
+        { 'offers._id': nullOffer._id },
+        { $set: { 'offers.$.withdrawnAt': NOW } },
+      );
+      await withdraw(fixture.fixed, nullOffer._id.toString()).expect(409);
+      const afterRollback = MyOfferListSchema.parse(
+        (await mine(fixture.fixed).expect(200)).body,
+      );
+      expect(
+        afterRollback.items.find(({ id }) => id === nullOffer._id.toString())
+          ?.status,
+      ).toBe('WITHDRAWN');
+    });
   });
   describe('UC04-MIG-1 migration', () => {
     const offersMigration = async () => {

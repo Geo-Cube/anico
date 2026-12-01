@@ -5,11 +5,14 @@ import {
   AnimalPhotoListSchema,
   AnimalProfileSchema,
   AnimalSchema,
+  AnimalSpeciesSchema,
   CreateAnimalSchema,
   ListAnimalsQuerySchema,
   MAX_PHOTOS_PER_ANIMAL,
   UpdateAnimalSchema,
   animalBreeds,
+  animalSpecies,
+  animalSpeciesName,
   todayInCzechia,
 } from '../src/index.js';
 
@@ -44,6 +47,18 @@ describe('katalogy plemen', () => {
   it('id plemen psů a koní se nepřekrývají', () => {
     const horseIds = new Set(horses.breeds.map((breed) => breed.id));
     expect(dogs.breeds.filter((breed) => horseIds.has(breed.id))).toEqual([]);
+  });
+
+  it('druhy a jejich české názvy pocházejí jen z katalogů', () => {
+    expect(animalSpecies()).toEqual([
+      { id: dogs.species, name: dogs.speciesName },
+      { id: horses.species, name: horses.speciesName },
+    ]);
+    expect(AnimalSpeciesSchema.options).toEqual(['dog', 'horse']);
+    expect(animalSpeciesName('dog')).toBe('Pes');
+    expect(animalSpeciesName('horse')).toBe('Kůň');
+    expect(AnimalSpeciesSchema.safeParse('cat').success).toBe(false);
+    expect(animalBreeds('cat')).toEqual([]);
   });
 });
 
@@ -241,6 +256,7 @@ describe('AnimalSchema', () => {
     ...base,
     id: photoId(99),
     ownerUserId: '3f1c5b8e-2f6a-4d3b-9c1e-7a8b9c0d1e2f',
+    active: true,
     birthDate: null,
     coatColor: null,
     weightKg: null,

@@ -54,7 +54,7 @@ describe('UC-07 submit inquiry', () => {
                     : before.ownerUserId,
               offer:
                 outcome === 'withdrawn'
-                  ? { ...before.offer, withdrawnAt: NOW }
+                  ? { ...before.offer, withdrawn: true }
                   : before.offer,
             };
       vi.mocked(repository.findForInquiry)
@@ -214,8 +214,7 @@ describe('UC-07 submit inquiry', () => {
     const withdrawn = record({
       id: '3'.repeat(24),
       ownerUserId: stranger.userId,
-      withdrawnAt: at(-1),
-      withdrawnBy: stranger.userId,
+      withdrawn: true,
     });
     const { repository } = memoryRepository([
       {
@@ -239,5 +238,68 @@ describe('UC-07 submit inquiry', () => {
     });
     expect(isVerified).not.toHaveBeenCalledWith(stranger.userId);
     expect(repository.appendInquiry).not.toHaveBeenCalled();
+  });
+});
+
+describe('UC-07 sent inquiry confirmation', () => {
+  const foreignOffer = (overrides: Partial<OfferRecord> = {}) =>
+    record({ id: 'e'.repeat(24), ownerUserId: stranger.userId, ...overrides });
+
+  async function submitted(clock: { now: Date }) {
+    const offer = foreignOffer({ validTo: at(HOUR) });
+    const { repository } = memoryRepository([
+      { animalId: ANIMAL_ID, ownerUserId: stranger.userId, offers: [offer] },
+    ]);
+    const { offers } = useCases(repository, { now: () => clock.now });
+    const sent = await offers.submitInquiry(owner, offer.id, async () => ({
+      message: 'Mám zájem',
+    }));
+    return { repository, offers, offer, inquiryId: sent.inquiry.id };
+  }
+
+  it('returns the PENDING inquiry to its sender, filtered by sender in the repository', async () => {
+    const { repository, offers, offer, inquiryId } = await submitted({
+      now: NOW,
+    });
+    expect(await offers.sentInquiry(owner, offer.id, inquiryId)).toMatchObject({
+      inquiry: {
+        id: inquiryId,
+        offerId: offer.id,
+        senderBreederId: owner.userId,
+        message: 'Mám zájem',
+      },
+      status: 'PENDING',
+      animalName: animal.name,
+      regionId: offer.regionId,
+    });
+    expect(repository.findSentInquiry).toHaveBeenCalledWith(
+      offer.id,
+      inquiryId,
+      owner.userId,
+    );
+  });
+
+  it('reads a PENDING inquiry of an ended offer as EXPIRED', async () => {
+    const clock = { now: NOW };
+    const { offers, offer, inquiryId } = await submitted(clock);
+    clock.now = at(2 * HOUR);
+    expect(await offers.sentInquiry(owner, offer.id, inquiryId)).toMatchObject({
+      status: 'EXPIRED',
+    });
+  });
+
+  it('answers 404 Inquiry not found to anyone but the sender and for a wrong offer', async () => {
+    const { offers, offer, inquiryId } = await submitted({ now: NOW });
+    for (const [actor, offerId, id] of [
+      [stranger, offer.id, inquiryId],
+      [owner, 'f'.repeat(24), inquiryId],
+      [owner, offer.id, 'a'.repeat(24)],
+    ] as const)
+      await expect(
+        offers.sentInquiry(actor, offerId, id),
+      ).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+        message: 'Inquiry not found',
+      });
   });
 });

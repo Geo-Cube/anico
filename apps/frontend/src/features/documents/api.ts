@@ -9,7 +9,12 @@ import {
   type AssessmentStatus,
   type DecideAnimalDocumentInput,
 } from '@anico/shared-schemas';
-import { ANIMAL_API_BASE, animalKey } from '@/features/animals/api';
+import {
+  ANIMAL_API_BASE,
+  ANIMAL_ARCHIVED_CODE,
+  ANIMAL_ARCHIVED_TEXT,
+  animalKey,
+} from '@/features/animals/api';
 import { apiErrorText } from '@/shared/lib/error-text';
 import { contentTypeLabel } from '@/shared/lib/format';
 import { apiBlob, apiRequest, conflictCurrent } from '@/shared/lib/http';
@@ -169,6 +174,7 @@ export function fileProblem(file: File): string | null {
 export const documentErrorText = (error: unknown) =>
   apiErrorText(error, {
     codes: {
+      [ANIMAL_ARCHIVED_CODE]: ANIMAL_ARCHIVED_TEXT,
       'Breeder is not verified':
         'Nejdřív musí být ověřen váš chovatelský účet. Pokud vás administrátor právě schválil, zkuste to za chvíli znovu.',
     },

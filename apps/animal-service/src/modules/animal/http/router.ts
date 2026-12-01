@@ -78,6 +78,7 @@ export function AnimalRouter(dependencies: {
   verification: BreederVerification;
   newId: () => string;
   logger: WarnLogger;
+  now?: () => Date;
 }) {
   const router = Router();
   const animals = animalUseCases(dependencies);
@@ -158,6 +159,16 @@ export function AnimalRouter(dependencies: {
       requestReader(req, res, UpdateAnimalSchema),
     );
     res.json(contract(AnimalSchema, toDto(changed)));
+  });
+
+  router.post('/animals/:animalId/archive', async (req, res) => {
+    const archived = await animals.archive(req.auth, animalIdOf(req));
+    res.json(contract(AnimalSchema, toDto(archived)));
+  });
+
+  router.post('/animals/:animalId/restore', async (req, res) => {
+    const restored = await animals.restore(req.auth, animalIdOf(req));
+    res.json(contract(AnimalSchema, toDto(restored)));
   });
 
   router.delete('/animals/:animalId', async (req, res) => {
