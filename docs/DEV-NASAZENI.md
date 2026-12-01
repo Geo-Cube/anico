@@ -221,11 +221,32 @@ k aktuálním datům. Ověř správný bod, revizi, digest reference, checksumy 
 se smažou pouze jmenované sdílené DB; spusť ji až po výslovném souhlasu s návratem dat a v shellu s funkcemi
 `require_quiescent`, `mongo_tool`, `mongo_admin` a proměnnými `dbs` a `events_data` z předchozího bloku.
 `point` musí ukazovat na bod **před** releasem. Po obnově auth dat se odstraní všechny vrácené relace a rozpracovaná
-přihlášení (i místní vývojová). Uživatelé se znovu přihlásí; účty, role a indexy se nemažou.
+přihlášení (i místní vývojová). Uživatelé se znovu přihlásí. Samotné odhlášení ale neodebere vrácenou roli.
+Proto ještě **před prvním smazáním DB** ulož seznam účtů, jejich rolí a stavu z odstaveného systému.
+`before_restore` nastav na chráněný adresář právě ověřené zálohy **po** releasu. Při opakování obnovy
+použij původní kontrolní soubor; nikdy ho nevytvářej z už obnovené DB.
 
 ```bash
 require_quiescent
 (cd "$point" && sha256sum -c SHA256SUMS)
+: "${before_restore:?Nastav adresář zálohy těsně před obnovou}"
+test -d "$before_restore" && test ! "$point" -ef "$before_restore" || exit 1
+account_access() {
+  mongo_admin '
+    const auth = db.getSiblingDB("anico_auth");
+    if (!auth.getCollectionNames().includes("users")) quit(1);
+    const fields = { _id: 0, userId: 1, roles: 1, status: 1 };
+    for (const u of auth.users.find({}, fields).sort({ userId: 1 })) {
+      if (typeof u.userId !== "string" || !Array.isArray(u.roles) ||
+          !u.roles.every(r => typeof r === "string") || !["active", "disabled"].includes(u.status)) quit(1);
+      print(JSON.stringify([u.userId, u.roles.sort(), u.status]));
+    }
+    print("END");
+  '
+}
+# Pouze při prvním průchodu, dokud jsou v DB aktuální data. Existující soubor nepřepisuj.
+(set -C; account_access > "$before_restore/account-access.jsonl")
+test "$(tail -n 1 "$before_restore/account-access.jsonl")" = END
 for db in "${dbs[@]}"; do
   mongo_tool mongorestore --dryRun --archive --gzip --nsInclude "$db.*" \
     < "$point/$db.archive.gz"
@@ -245,11 +266,21 @@ mongo_admin '
     if (!collection.deleteMany({}).acknowledged || collection.findOne({}) !== null) quit(1);
   }
 '
+account_access > "$before_restore/account-access.restored"
+if ! cmp -s "$before_restore/account-access.jsonl" "$before_restore/account-access.restored"; then
+  echo 'Účty, role nebo stav nesouhlasí. Broker ani aplikace nespouštěj.' >&2
+  exit 1
+fi
 # Stávající JetStream zachovej vedle něj, nikdy neslučuj dva stavy do jednoho.
 rescue=$(mktemp -d "$events_data/.before-restore.XXXXXX")
 mv -- "$events_data/jetstream" "$rescue/"
 tar --numeric-owner -xpf "$point/jetstream.tar" -C "$events_data"
 ```
+
+Při neshodě porovnej oba soubory pouze na chráněném úložišti. Odebranou roli (`admin` i `owner`) nevracej
+a deaktivovaný účet neaktivuj. Po schválené opravě zopakuj export obnoveného stavu a `cmp` proti původnímu
+souboru. Kontrola zachytí i přidaný či chybějící účet. Pokud rozdíl nelze bezpečně vyřešit, návrat přeruš
+a zvol opravu dopředu; nepovoluj provoz nad staršími oprávněními.
 
 Při chybě aplikace nespouštěj. Po úspěchu spusť broker (`docker start anico-dev-events`), ověř dostupnost obou
 streamů a durable consumeru a nasaď všech pět uložených digestů jediného předchozího commitu příkazem
