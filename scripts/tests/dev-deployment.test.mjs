@@ -300,6 +300,7 @@ test('domain release routes animal and breeder behind the session gateway with o
     assert.equal(service.environment.NATS_PASSWORD, undefined);
     assert.deepEqual(service.depends_on, {
       auth: { condition: 'service_healthy' },
+      ...(name === 'breeder' && { animal: { condition: 'service_healthy' } }),
     });
     // Chráněné API jen přes ověřenou relaci; health/ready bez ní, ale nad přísnějším prefixem.
     assert.equal(

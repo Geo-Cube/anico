@@ -1,9 +1,6 @@
 /**
- * Přesný čas ručního stažení nabídky se neeviduje (analýza UC-04): `animals.offers[]`
- * nese jen příznak `withdrawn`. Stažené nabídky (`withdrawnAt` ≠ null) dostanou
- * `withdrawn: true`, ostatní `withdrawn: false`; potom se `withdrawnAt` i `withdrawnBy`
- * odstraní. Kroky jdou v tomto pořadí a každý mění jen dosud nepřevedené nabídky, takže
- * opakované i přerušené spuštění je bezpečné (idempotentní).
+ * Doplní `withdrawn` z dosavadního stavu. Stará pole ponechá kvůli rollbacku;
+ * odstraní je až další release, ve kterém už návrat na předchozí formát nebude potřeba.
  * @param {import('mongoose').Connection} connection
  */
 export async function up(connection) {
@@ -28,14 +25,5 @@ export async function up(connection) {
     { offers: { $elemMatch: { withdrawn: { $exists: false } } } },
     { $set: { 'offers.$[bezPriznaku].withdrawn': false } },
     { arrayFilters: [{ 'bezPriznaku.withdrawn': { $exists: false } }] },
-  );
-  await animals.updateMany(
-    {
-      $or: [
-        { 'offers.withdrawnAt': { $exists: true } },
-        { 'offers.withdrawnBy': { $exists: true } },
-      ],
-    },
-    { $unset: { 'offers.$[].withdrawnAt': '', 'offers.$[].withdrawnBy': '' } },
   );
 }

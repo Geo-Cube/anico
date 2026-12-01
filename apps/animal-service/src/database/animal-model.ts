@@ -80,7 +80,7 @@ export interface StoredPhotoVariant {
 
 /**
  * Nabídka vnořená ve zvířeti (US-04); stav se z uložených údajů odvozuje, neukládá se.
- * Stažení je jen příznak `withdrawn` – přesný čas ručního stažení se neeviduje.
+ * `withdrawnAt` zůstává po dobu přechodu pro předchozí image.
  */
 export interface StoredOffer {
   _id: Types.ObjectId;
@@ -91,6 +91,7 @@ export interface StoredOffer {
   createdAt: Date;
   createdBy: string;
   withdrawn: boolean;
+  withdrawnAt?: Date | null;
   inquiries?: StoredInquiry[];
 }
 
@@ -246,6 +247,7 @@ const offerSchema = new Schema<StoredOffer>(
     createdAt: { type: Date, required: true },
     createdBy: { type: String, required: true, maxlength: 36 },
     withdrawn: { type: Boolean, required: true, default: false },
+    withdrawnAt: { type: Date },
     inquiries: {
       type: [
         new Schema<StoredInquiry>(

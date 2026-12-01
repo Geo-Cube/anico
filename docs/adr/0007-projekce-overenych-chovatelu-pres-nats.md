@@ -101,9 +101,9 @@ Repozitář nepoužívá vícedokumentové MongoDB transakce ani replica set.
   `updateOne` (upsert) nastaví `firstName`/`lastName` i existujícímu záznamu; `verifiedAt`, `eventId`
   a `projectedAt` zůstávají z první události. Opakované doručení je idempotentní. Neplatná zpráva
   (včetně verze 2 bez jména) se dál ukončuje `term`.
-- **Bod 4 – čtení:** fronta dokladů (`$lookup` do `verifiedBreeders` po `$limit`, jeden dotaz) a historie
-  dokladu (jeden `findOne`) vracejí posuzovateli `animal.owner: { firstName, lastName } | null`;
-  `null` znamená záznam z verze 1 bez jména. Vlastníkovi zvířete se `owner` nevrací.
+- **Bod 4 – čtení:** fronta dokladů (`$lookup` do `verifiedBreeders` po `$limit`) a historie dokladu
+  (samostatný dotaz do lokální projekce pro posuzovatele) vracejí `animal.owner: { firstName, lastName } | null`.
+  `null` znamená, že jméno v projekci ještě není. Vlastníkovi zvířete se `owner` nevrací.
 - **Bod 6 – backfill jmen:** breeder migrace `20261201120000-breeder-verified-event-v2.mjs` každému schválenému
   ne-fixture chovateli se jménem, jehož outbox nenese verzi 2, podmíněným zápisem nahradí slot
   `verificationEvent` novou pending událostí verze 2 s novým `eventId` (jinak by ji JetStream v okně
@@ -111,7 +111,8 @@ Repozitář nepoužívá vícedokumentové MongoDB transakce ani replica set.
   událost ji po publikaci už neoznačí (filtr na `eventId`), takže verze 2 se odešle vždy.
 - **Pořadí nasazení:** consumer před touto změnou verzi 2 nezná a ukončí ji `term` (žádné opakované
   doručení – zpráva je pro animal-service ztracená). U backfillu to znamená jen chybějící jméno, u nového
-  schválení ale chybějící ověření (403). Proto se nejdřív nasazuje animal-service (a sdílené schéma)
-  a breeder-service s verzí 2 až po jejím zdravém startu; animal-service se pak nesmí vracet na verzi
-  bez podpory verze 2, dokud breeder-service publikuje verzi 2. Ztracenou zprávu napraví znovu zařazení
+  schválení ale chybějící ověření (403). Compose na devu vynucuje pořadí závislostí `service_healthy`:
+  `animal-service` ohlásí `/ready` až po spuštění odběru, potom startuje migrace a publisher `breeder-service`.
+  Při rollbacku ponech animal image s podporou verze 2, pokud ještě existují nedoručené nebo nové události v2.
+  Ztracenou zprávu napraví znovu zařazení
   outboxu daného chovatele s novým `eventId` (stejná podoba jako backfill), nikoli reset consumeru.

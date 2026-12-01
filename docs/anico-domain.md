@@ -107,7 +107,7 @@ Přesná adresa se neeviduje.
 > **Rozhodnutí uživatele (19. 11. 2026, [ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md)):** US-04 je v rozsahu;
 > nabídky jsou vnořené ve zvířeti (`animal-service`, modul `offers`). Podrobnosti: [návrh UC-04](design/uc-04-nabidky.md).
 
-**Nabídka (`offer`):** `offer_id`, `animal_id`, `region` (číselník 14 krajů), `valid_from`, `valid_to` (NULL = bez omezení), `message` (volitelná, ≤ 1000 znaků), `created_at/by`, příznak `withdrawn`. **Čas ani autor ručního stažení se neevidují** (analýza; migrace `20261201170000-offer-withdrawn-flag.mjs`). Vlastník = vlastník zvířete.
+**Nabídka (`offer`):** `offer_id`, `animal_id`, `region` (číselník 14 krajů), `valid_from`, `valid_to` (NULL = bez omezení), `message` (volitelná, ≤ 1000 znaků), `created_at/by`, příznak `withdrawn`. Čas ani autor stažení se v API nezobrazují; `withdrawnAt` se dočasně uchovává jen kvůli kompatibilitě při rollbacku ([ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md)). Vlastník = vlastník zvířete.
 
 1. Nabídku smí vytvořit a stáhnout **jen ověřený chovatel (UC-01)** pro **své** zvíře; ověřuje se na serveru při každé operaci. Ověření dokladů zvířete **není** podmínkou.
 2. Zvíře má **nejvýše jednu** naplánovanou (`SCHEDULED`) nebo aktivní (`ACTIVE`) nabídku. Druhá → 409 s odkazem na stávající. Kontrola a zápis jsou **atomické** (dvě souběžná vytvoření: jedno projde).

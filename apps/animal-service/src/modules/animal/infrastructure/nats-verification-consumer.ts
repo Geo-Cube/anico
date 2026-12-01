@@ -41,6 +41,7 @@ interface Logger {
   error(message: string): void;
 }
 export interface VerificationConsumer {
+  isReady(): boolean;
   close(): Promise<void>;
 }
 
@@ -136,6 +137,7 @@ export function natsVerificationConsumer(options: {
     }
   })();
   return {
+    isReady: () => !stopping && messages !== undefined,
     async close() {
       stopping = true;
       wake?.();
@@ -154,7 +156,7 @@ export async function configuredVerificationConsumer(options: {
     options.logger.warn(
       'ANIMAL_VERIFICATION_BROKER_FILE is not set; serving stored breeder projection without consumer',
     );
-    return { close: async () => undefined };
+    return { isReady: () => true, close: async () => undefined };
   }
   let credentials: VerificationBrokerCredentials;
   try {

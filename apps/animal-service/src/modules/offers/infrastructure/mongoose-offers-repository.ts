@@ -32,8 +32,7 @@ function toDomain(stored: StoredOffer, owner: OfferOwner): OfferRecord {
     message: stored.message ?? null,
     createdAt: stored.createdAt,
     createdBy: stored.createdBy,
-    // chybějící příznak (nabídka bez pole) = nestažená, stejně jako `blockingOfferMatch`
-    withdrawn: stored.withdrawn === true,
+    withdrawn: stored.withdrawn === true || stored.withdrawnAt != null,
   };
 }
 
@@ -145,8 +144,7 @@ export function mongooseOffersRepository(
               $elemMatch: { _id: id, ...blockingOfferMatch(now) },
             },
           },
-          // jen příznak: čas ručního stažení se neeviduje
-          { $set: { 'offers.$.withdrawn': true } },
+          { $set: { 'offers.$.withdrawn': true, 'offers.$.withdrawnAt': now } },
           {
             new: true,
             timestamps: false,
@@ -391,6 +389,7 @@ export function mongooseOffersRepository(
 
       const unwoundOfferMatch: Record<string, unknown> = {
         'offers.withdrawn': { $ne: true },
+        'offers.withdrawnAt': null,
         'offers.validFrom': { $lte: now },
         $or: [{ 'offers.validTo': null }, { 'offers.validTo': { $gt: now } }],
         ...(filter.regionId && { 'offers.regionId': filter.regionId }),

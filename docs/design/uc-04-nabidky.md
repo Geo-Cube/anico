@@ -22,11 +22,10 @@ R1–R6 uživatele z 19. 11. 2026 v [ADR-0008](../adr/0008-nabidky-vnorene-ve-zv
 Pole `offers[]` v dokumentu kolekce `animals` (ADR-0008). Záznam: `_id` (= `offerId`, ObjectId, API 24 hex),
 `regionId` (katalog `packages/shared-schemas/catalogs/regions.json`, 14 krajů), `validFrom`, `validTo`
 (`null` = bez omezení), `message` (`null` nebo ≤ 1000 znaků po trimu), `createdAt`, `createdBy`, `withdrawn`
-(boolean, výchozí `false`). Čas ručního stažení se podle analýzy neeviduje; stažení zaznamenává log události
-`offer.withdrawn` (§6). Vlastník je `animals.ownerUserId`. API nevrací `createdBy` ani `withdrawn` (jen odvozený `status`).
-Migrace `offer-withdrawn-flag` (`20261201170000-offer-withdrawn-flag.mjs`) převede starší záznamy: `withdrawnAt != null`
-→ `withdrawn: true`, nabídky bez příznaku → `withdrawn: false`, a odstraní `withdrawnAt`/`withdrawnBy` (`arrayFilters`,
-`offers.$[]`); je idempotentní. Chybějící příznak se při čtení bere jako nestaženo.
+(boolean, výchozí `false`). API nevrací čas stažení, `createdBy` ani `withdrawn`, jen odvozený `status`.
+Vlastník je `animals.ownerUserId`. Přechodová migrace `20261201170000-offer-withdrawn-flag.mjs` doplní příznak,
+ale nemaže `withdrawnAt` ani `withdrawnBy`. Do ukončení podpory rollbacku čte nový kód oba příznaky a
+ruční stažení i archivace zvířete zapisují `withdrawn` a `withdrawnAt` atomicky. Autor stažení se nově nezapisuje.
 Migrace `animal-offers` přidává jen index `animals_offer_id` `{ 'offers._id': 1 }` (ne partial, dotaz podle
 `offers._id` by partial index s `offers.0` nepoužil); bez backfillu, chybějící pole = žádné nabídky.
 Odpovědi zvířat (seznam, detail, úprava) a doklady `offers` nenačítají (projekce).

@@ -359,9 +359,14 @@ describe('verified breeder projection with real Mongo and NATS', () => {
       logger: log,
     });
 
+    expect(worker.isReady()).toBe(false);
     await expect.poll(() => log.warnings.length).toBeGreaterThanOrEqual(2);
     expect(new Set(log.warnings)).toEqual(new Set([unavailable]));
     await start();
+    const restarted = worker;
+    await expect
+      .poll(() => restarted.isReady(), { timeout: 10_000 })
+      .toBe(true);
     const breederId = randomUUID();
     await publish(event(breederId));
     await expect

@@ -128,8 +128,9 @@ Stav k 6. 11. 2026 po zrušení R7. Nic z toho neblokuje DoD UC-03; pořadí nen
   ústřední evidence koní).
 - **Chovatel ve frontě a detailu (WF 04/05):** posuzovatel dostává `animal.owner: { firstName, lastName } | null`
   z projekce `verifiedBreeders` (jméno z události `breeder.verified` verze 2). Fronta ho načte v téže agregaci
-  (`$lookup` podle `ownerUserId` až po `$limit`, bez N+1), historie jedním `findOne`. Vlastníkovi zvířete se pole
-  nevrací. Frontend zobrazí ve frontě sloupec Chovatel a v detailu řádek Chovatel; bez jména (projekce z verze 1
-  před doplněním) „Neznámý chovatel“, ID účtu jen jako doplňkový údaj.
+  (`$lookup` podle `ownerUserId` až po `$limit`, bez N+1). Historie dokladu pro posuzovatele dohledá jméno
+  dalším dotazem do lokální projekce. Vlastníkovi zvířete se pole nevrací. Bez jména zobrazí administrace
+  „Neznámý chovatel“ a ID účtu jen jako doplňkový údaj.
+  Archivace brání podání a doplnění dokladu, ale čekající doklady ve frontě zůstávají.
 - Soubory se otevírají i stahují přes `fetch` jako blob (`useFileDownload`), aby chyba oprávnění skončila
   zprávou ve stránce. Názvy typů: Průkaz původu, Výsledky zdravotních vyšetření, Doklad o chovnosti.

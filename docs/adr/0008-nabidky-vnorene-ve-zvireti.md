@@ -82,9 +82,9 @@ ověřených chovatelů jsou v `animal-service`.
 - **Bod 6 (R3) nahrazen:** zvíře s jakoukoli nabídkou (i staženou nebo skončenou) nelze smazat. Podmínka
   `'offers.0': { $exists: false }` je přímo ve filtru `findOneAndDelete`, takže souběh s vytvořením nabídky
   nesmaže nabídku ani její poptávky. Odpověď 409 `Animal has offers`. Vnoření nabídek zůstává.
-- **Body 3 a 5:** čas a autor ručního stažení se neevidují. Stažení nastaví jen `withdrawn: true` stejným
-  podmíněným zápisem; audit zůstává ve strukturovaném logu `offer.withdrawn`. Data převádí migrace
-  `20261201170000-offer-withdrawn-flag.mjs`, která musí proběhnout současně s nasazením kódu (starý kód čte
-  `withdrawnAt`).
+- **Body 3 a 5:** API čas ani autora stažení nevrací. Přechodová migrace
+  `20261201170000-offer-withdrawn-flag.mjs` doplní `withdrawn`, ale stará pole zachová.
+  Ruční stažení i archivace dočasně zapisují příznak i `withdrawnAt` atomicky; nový kód čte oba formáty.
+  Pole se mohou odstranit až v releasu, po kterém už návrat na image čtoucí pouze `withdrawnAt` nebude podporovaný.
 - **Viditelnost:** cizí ukončená nabídka vrací 410 `OFFER_NOT_ACTIVE` bez dat. Cizí nabídky neověřeného vlastníka
   jsou skryté ve vyhledávání (`$lookup` na `verifiedBreeders` v DB) i v detailu a fotografiích (404).

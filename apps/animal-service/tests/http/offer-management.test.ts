@@ -219,7 +219,7 @@ describe('US-04 správa nabídek', () => {
       );
     });
 
-    it('UC04-AUD-1 stores createdAt/createdBy and withdrawn: false; withdrawal then stores only withdrawn: true', async () => {
+    it('keeps new withdrawals visible to the previous image without exposing audit fields in the API', async () => {
       const animalId = await createAnimal();
       const created = await post(fixture.fixed, owner, {
         animalId,
@@ -250,8 +250,8 @@ describe('US-04 správa nabídek', () => {
         createdAt: NOW,
         createdBy: owner.userId,
         withdrawn: true,
+        withdrawnAt: at(HOUR),
       });
-      expect(afterWithdrawal).not.toHaveProperty('withdrawnAt');
       expect(afterWithdrawal).not.toHaveProperty('withdrawnBy');
     });
 

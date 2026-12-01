@@ -53,10 +53,10 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 
 ## 3. Hotové ve větvi, čeká na merge
 
-- **Sjednocení s aktuální byznys analýzou (1. 12. 2026)** – větev `feature/us04-07-testy-a-refaktoring`, zatím bez commitu:
+- **Sjednocení s aktuální byznys analýzou** – [PR #68](https://github.com/Geo-Cube/anico/pull/68):
   - zvíře s jakoukoli nabídkou nelze smazat (409 `Animal has offers`, [ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md) Změny);
-  - stažení nabídky ukládá jen `withdrawn`, čas stažení se neeviduje; **migrace `20261201170000-offer-withdrawn-flag.mjs`
-    musí proběhnout současně s nasazením** (starý kód čte `withdrawnAt`);
+  - stažení nabídky používá příznak `withdrawn`; přechodová verze dočasně zachovává a zapisuje `withdrawnAt`
+    pro návrat na předchozí image, bez změny veřejného API;
   - formulář nabídky s výběrem zvířete (`/moje-nabidky/nova`), dialog stažení zmiňuje vypršení poptávek;
   - cizí ukončená nabídka → 410 „Nabídka již není aktivní“; nabídky neověřených vlastníků skryté ve vyhledávání i detailu;
   - odesílatel si přečte svou poptávku `GET /offers/:offerId/inquiries/:inquiryId`, potvrzení `/nabidky/:offerId/poptavka/:inquiryId`;
@@ -66,8 +66,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   - Můj účet: uložené jméno a e-mail, stanice, datum podání a rozhodnutí, konečnost zamítnutí; popisky stavů dle analýzy;
     administrace „Odesláno“ = první podání; UI netvrdí odeslání e-mailu.
   - archivace a obnovení zvířete v Moje zvířata; archivace zároveň stáhne neukončenou nabídku a její nevyřízené poptávky vyprší;
-  - jméno chovatele ve frontě a detailu dokladů přes událost `breeder.verified` v2. **Nasazení po krocích: nejdřív animal-service,
-    potom migrace a publisher breeder-service**, jinak starý consumer může novou událost definitivně odmítnout ([ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
+  - jméno chovatele ve frontě a detailu dokladů přes událost `breeder.verified` v2. Compose spouští breeder-service
+    až po připravenosti animal-service včetně odběratele ([ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
 - **Dokumentace a testy US-05** – větev `feature/us05-dokumentace-a-testy`, PR do `dev`: [návrh](design/uc-05-vyhledavani-nabidek.md),
   [testovací plán](qa/uc-05-test-plan.md), scénáře DEV-UC05-1 až 6 v [protokolu devu](qa/dev-testovani.md), rozšířené
   integrační, jednotkové, schémové, frontendové a E2E testy `GET /offers` a `/nabidky`.

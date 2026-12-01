@@ -34,7 +34,7 @@ test.describe('UC-01 Ověření chovatele', () => {
       admin
         .getByRole('row')
         .filter({ hasText: breeder.fullName })
-        .getByText('Schváleno'),
+        .getByText('Účet ověřený', { exact: true }),
     ).toBeVisible();
 
     await breeder.page.goto('/');

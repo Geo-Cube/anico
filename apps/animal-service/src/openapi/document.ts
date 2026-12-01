@@ -361,7 +361,7 @@ export function openApiDocument(): JsonObject {
         '',
         'Operace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.',
         '',
-        'Nabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů a příznaku stažení (čas stažení se neeviduje), neukládá se. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat.',
+        'Nabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat.',
       ].join('\n'),
     },
     servers: [

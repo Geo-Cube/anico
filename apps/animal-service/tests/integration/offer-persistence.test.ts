@@ -275,7 +275,7 @@ describe('Perzistence nabídek v MongoDB', () => {
   });
 
   describe('UC04-MIG-2 migration offer-withdrawn-flag', () => {
-    it('turns withdrawnAt/withdrawnBy into the withdrawn flag, idempotently', async () => {
+    it('backfills the rollback-compatible flag without removing legacy fields', async () => {
       const migration = (await loadMigrations()).find((m) =>
         m.id.endsWith('-offer-withdrawn-flag'),
       );
@@ -312,10 +312,10 @@ describe('Perzistence nabídek v MongoDB', () => {
       expect(flagOf(withdrawnOffer._id).withdrawn).toBe(true);
       expect(flagOf(nullOffer._id).withdrawn).toBe(false);
       expect(flagOf(bareOffer._id).withdrawn).toBe(false);
-      for (const offer of after) {
-        expect(offer).not.toHaveProperty('withdrawnAt');
-        expect(offer).not.toHaveProperty('withdrawnBy');
-      }
+      expect(flagOf(withdrawnOffer._id)).toMatchObject({
+        withdrawnAt: at(-HOUR),
+        withdrawnBy: owner.userId,
+      });
       expect(await storedOffers(migratedAnimal)).toEqual(untouched);
 
       await migration!.up(fixture.connection);
@@ -333,6 +333,19 @@ describe('Perzistence nabídek v MongoDB', () => {
         [nullOffer._id.toString()]: 'ACTIVE',
         [bareOffer._id.toString()]: 'ACTIVE',
       });
+      // Simulace stažení nabídek předchozím image po rollbacku, bez změny příznaku.
+      await animals().updateOne(
+        { 'offers._id': nullOffer._id },
+        { $set: { 'offers.$.withdrawnAt': NOW } },
+      );
+      await withdraw(fixture.fixed, nullOffer._id.toString()).expect(409);
+      const afterRollback = MyOfferListSchema.parse(
+        (await mine(fixture.fixed).expect(200)).body,
+      );
+      expect(
+        afterRollback.items.find(({ id }) => id === nullOffer._id.toString())
+          ?.status,
+      ).toBe('WITHDRAWN');
     });
   });
   describe('UC04-MIG-1 migration', () => {

@@ -213,6 +213,7 @@ export function mongooseAnimalRepository(
           $set: {
             active: false,
             'offers.$[blocking].withdrawn': true,
+            'offers.$[blocking].withdrawnAt': now,
             updatedAt: new Date(),
           },
         },

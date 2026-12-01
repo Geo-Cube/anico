@@ -16,6 +16,10 @@ konfigurace a API routování doplnit výslovně.
 VPS stahuje hotové images. PR ani `main` dev nenasazují.
 Při výměně může nastat krátký výpadek; automatický rollback dat/migrací není zavedený.
 
+V rámci releasu Compose nejdřív připraví `animal-service`. Jeho `/ready` vedle databáze ověřuje i spuštěný
+JetStream consumer, je-li nakonfigurovaný. `breeder-service` má na této kontrole závislost `service_healthy`,
+takže jeho start včetně migrace outboxu a publikace `breeder.verified` v2 čeká na nový odběr.
+
 Dev konfigurace používá `MIGRATE_ON_START=true`: image provede
 své migrace před spuštěním HTTP. Neúspěch zabrání startu nové verze; seed ani
 reset se při deploymentu neprovádějí. Migrační krok není transakční.

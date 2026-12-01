@@ -1247,6 +1247,8 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
         [offer.id, true],
         [expiredId.toString(), false],
       ]);
+      expect(stored?.offers[0].withdrawnAt).toBeInstanceOf(Date);
+      expect(stored?.offers[1].withdrawnAt).toBeUndefined();
       const sent = await request(app)
         .get(`/offers/${offer.id}/inquiries/${inquiry.id}`)
         .set(auth(stranger))
