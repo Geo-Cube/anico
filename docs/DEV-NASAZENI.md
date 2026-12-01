@@ -130,6 +130,98 @@ Migrační runner odmítne historii, kterou daný checkout nezná. Před návrat
 na starší image ověř kompatibilitu jeho migrací a dat; nepřepisuj ani nemaž
 evidenci společné DB. Často je bezpečnější oprava dopředu než návrat kódu.
 
+### Obnova předchozího celého releasu po migracích PR #68
+
+Po první aplikaci migrací z PR #68 **nepouštěj předchozí image nad aktuální DB**: selžou
+na `UNKNOWN_MIGRATION`. Nemíchej image různých commitů a nevypínej kontrolu migrací.
+Předchozí frontend navíc neodpovídá novému kontraktu API a starý consumer neumí události `breeder.verified` v2.
+Obnova proto vrací **celý předchozí release, čtyři aplikační DB včetně GridFS a migrační historie a úložiště JetStreamu**.
+Osobní DB vývojářů ani MongoDB účty se neobnovují. Změny po bodu obnovy v obnoveném releasu neuvidíš.
+Pokud už po releasu vznikla data, která je nutné zachovat v provozu, zvol opravu dopředu, ne tento návrat.
+
+**Před mergem:** Správce uloží všech pět digest referencí posledního skutečně zdravého releasu (`/health`/`/ready`
+a release manifest), pozastaví souběžné nasazování do `dev` a zastaví aplikační stack v Coolify. Staré workery
+musí doběhnout; žádná jiná relace nesmí zapisovat do níže uvedených sdílených DB. MongoDB zůstane spuštěná.
+Zastav `anico-dev-events` (`docker stop -t 60 anico-dev-events`) a ověř, že skončil bez vynuceného ukončení.
+Poslední úspěšný `deploy-dev` před PR #68 je [run 46287335994](https://github.com/Geo-Cube/anico/actions/runs/46287335994)
+(`6a319d1`); nepoužij jej automaticky, pokud živý release mezitím převzal jiný commit.
+Potom na VPS pod správcem ulož bod obnovy do nového chráněného adresáře na odděleném zabezpečeném úložišti:
+
+```bash
+set -euo pipefail
+umask 077
+point=/ABSOLUTNI/CESTA/K/BODU-OBNOVY
+mkdir -m 700 "$point" # překlep ani existující adresář nesmí přepsat starou zálohu
+dbs=(anico_auth anico_breeder anico_animal anico_breeding)
+require_quiescent() {
+  local apps broker
+  apps=$(docker ps -q --filter label=com.anico.environment=dev --filter label=com.anico.managed-by=coolify)
+  broker=$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' anico-dev-events)
+  if [[ -n "$apps" || "$broker" != exited:0 ]]; then
+    printf '%s\n' 'Aplikační stack i JetStream musí být zastavené; broker musí skončit bez chyby.' >&2
+    return 1
+  fi
+}
+require_quiescent
+docker exec anico-dev-mongodb sh -eu -c 'command -v mongodump; command -v mongorestore; command -v mongosh'
+mongo_tool() {
+  docker exec -i anico-dev-mongodb sh -eu -c '
+    tool=$1; shift
+    exec "$tool" --host 127.0.0.1 --authenticationDatabase admin \
+      --username "$(cat /run/secrets/root-username)" \
+      --password "$(cat /run/secrets/root-password)" "$@"
+  ' sh "$@"
+}
+events_data=$(docker volume inspect --format '{{.Mountpoint}}' anico-dev-events-data)
+test -d "$events_data/jetstream"
+for db in "${dbs[@]}"; do
+  mongo_tool mongodump --db "$db" --archive --gzip > "$point/$db.archive.gz"
+  test -s "$point/$db.archive.gz"
+done
+tar --numeric-owner -cpf "$point/jetstream.tar" -C "$events_data" jetstream
+(cd "$point" && sha256sum -- *.archive.gz jetstream.tar > SHA256SUMS && sha256sum -c SHA256SUMS)
+for db in "${dbs[@]}"; do
+  mongo_tool mongorestore --dryRun --archive --gzip --nsInclude "$db.*" \
+    < "$point/$db.archive.gz"
+done
+tar -tf "$point/jetstream.tar" > /dev/null
+```
+
+Ulož zaznamenanou revizi a digest reference spolu s bodem obnovy, šifrovaně mimo VPS.
+Teprve potom spusť broker a uvolni nasazení PR #68. Pokud bod nevznikl, starý release po migracích
+bezpečně nenasazuj; použij opravu dopředu.
+
+**Při obnově:** Pozastav další deploye, opět zastav všechny aplikace a broker a ověř jejich ukončení.
+Než začneš obnovovat, stejným postupem ulož i stav **po** releasu do jiného adresáře pro případ pozdějšího návratu
+k aktuálním datům. Ověř správný bod, revizi, digest reference, checksumy a dostupný prostor. V následující smyčce
+se smažou pouze jmenované sdílené DB; spusť ji až po výslovném souhlasu s návratem dat a v shellu s funkcí
+`mongo_tool`, seznamem `dbs` a `events_data` z předchozího bloku. `point` musí ukazovat na bod **před** releasem.
+
+```bash
+require_quiescent
+(cd "$point" && sha256sum -c SHA256SUMS)
+for db in "${dbs[@]}"; do
+  mongo_tool mongorestore --dryRun --archive --gzip --nsInclude "$db.*" \
+    < "$point/$db.archive.gz"
+done
+for db in "${dbs[@]}"; do
+  mongo_tool mongosh --quiet --norc --eval \
+    "if (!db.getSiblingDB('$db').dropDatabase().ok) quit(1)"
+  mongo_tool mongorestore --stopOnError --archive --gzip --nsInclude "$db.*" \
+    < "$point/$db.archive.gz"
+done
+# Stávající JetStream zachovej vedle něj, nikdy neslučuj dva stavy do jednoho.
+rescue=$(mktemp -d "$events_data/.before-restore.XXXXXX")
+mv -- "$events_data/jetstream" "$rescue/"
+tar --numeric-owner -xpf "$point/jetstream.tar" -C "$events_data"
+```
+
+Při chybě aplikace nespouštěj. Po úspěchu spusť broker (`docker start anico-dev-events`), ověř dostupnost obou
+streamů a durable consumeru a nasaď všech pět uložených digestů jediného předchozího commitu příkazem
+`deploy:dev-release` výše. Migrace ponech zapnuté. Ověř zdraví služeb a release manifest, čtení zvířat ověřeným
+účtem, že stažená nabídka není ve vyhledávání, a nové schválení až do projekce animal-service.
+Automatické nasazení z `dev` povol až po rozhodnutí, zda znovu nasadit nový release.
+
 Sdílený seed své služby spusť výslovně v jejím backendovém kontejneru v Coolify,
 z jeho výchozího pracovního adresáře `/app`:
 

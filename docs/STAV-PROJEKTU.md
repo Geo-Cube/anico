@@ -68,6 +68,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   - archivace a obnovení zvířete v Moje zvířata; archivace zároveň stáhne neukončenou nabídku a její nevyřízené poptávky vyprší;
   - jméno chovatele ve frontě a detailu dokladů přes událost `breeder.verified` v2. Compose spouští breeder-service
     až po připravenosti animal-service včetně odběratele ([ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
+  - před mergem je potřeba uložit [společný bod obnovy MongoDB a JetStreamu](DEV-NASAZENI.md#obnova-předchozího-celého-releasu-po-migracích-pr-68);
+    po migracích se samotné staré image nespustí. Návrat obnovuje i data, ne jen kontejnery.
 - **Dokumentace a testy US-05** – větev `feature/us05-dokumentace-a-testy`, PR do `dev`: [návrh](design/uc-05-vyhledavani-nabidek.md),
   [testovací plán](qa/uc-05-test-plan.md), scénáře DEV-UC05-1 až 6 v [protokolu devu](qa/dev-testovani.md), rozšířené
   integrační, jednotkové, schémové, frontendové a E2E testy `GET /offers` a `/nabidky`.

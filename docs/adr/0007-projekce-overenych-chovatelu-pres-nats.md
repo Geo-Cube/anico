@@ -113,6 +113,7 @@ Repozitář nepoužívá vícedokumentové MongoDB transakce ani replica set.
   doručení – zpráva je pro animal-service ztracená). U backfillu to znamená jen chybějící jméno, u nového
   schválení ale chybějící ověření (403). Compose na devu vynucuje pořadí závislostí `service_healthy`:
   `animal-service` ohlásí `/ready` až po spuštění odběru, potom startuje migrace a publisher `breeder-service`.
-  Při rollbacku ponech animal image s podporou verze 2, pokud ještě existují nedoručené nebo nové události v2.
-  Ztracenou zprávu napraví znovu zařazení
-  outboxu daného chovatele s novým `eventId` (stejná podoba jako backfill), nikoli reset consumeru.
+  Staré obrazy nejsou kompatibilní s migrovanými DB ani s nedoručenými událostmi v2. Pro návrat celého
+  releasu použij [společný bod obnovy DB a JetStreamu](../DEV-NASAZENI.md#obnova-předchozího-celého-releasu-po-migracích-pr-68).
+  Při opravě dopředu ztracenou zprávu napraví nové zařazení do outboxu daného chovatele s novým `eventId`,
+  nikoli reset consumeru.
