@@ -12,6 +12,8 @@ a ověřená na devu. GitHub Access sám business API neodemkne.
 Potřebuješ `cloudflared` a vlastní soubor od správce uložený jako
 `.env.remote.local` v kořeni repozitáře. Soubor
 `apps/tvoje-service/.env.remote.local` funguje také; nemusíš jej kopírovat ke každé službě.
+Soubor ze smazané složky `apps/breeding-service/` přesuň do kořenového `./.env.remote.local`.
+`dev:remote` i `db:remote:*` vyžadují `--service` ve všech režimech včetně `--check` a `--db`.
 **`tvoje-service` nahraď názvem své existující služby**, například `animal-service`. Potom z kořene:
 
 Windows PowerShell: instalaci přes winget a variantu `npm.cmd` najdeš
@@ -54,7 +56,7 @@ Z adresáře nové služby lze použít přímo `npm run dev:remote` díky její
 
 Launcher vybere vlastní DB `anico_auth_LOGIN` a port z `.env.example` dané služby.
 **Původní URI, heslo ani `authSource` v osobním souboru nepřepisuj.**
-Účet se stále ověřuje ve své původní osobní breeding DB, ale má omezená oprávnění
+Účet se stále ověřuje ve své osobní přihlašovací DB `anico_breeding_LOGIN` (historický název), ale má omezená oprávnění
 k vlastním DB jednotlivých služeb. Před prvním připojením nové služby musí správce
 aplikovat IaC provisioning účtů; samotné vygenerování složky nemění server.
 
@@ -70,11 +72,11 @@ přeruší. Reset vyžaduje samostatný tunel a nejprve ukončení backendu př�
 
 ## Co je tvoje a co společné
 
-| Databáze               | Použití                                       |
-| ---------------------- | --------------------------------------------- |
-| `anico_breeding_LOGIN` | Osobní breeding DB a místo ověření tvého účtu |
-| `anico_auth_LOGIN`     | Osobní auth DB, přístup stejným účtem         |
-| `anico_breeding`       | Společná DB nasazené týmové dev aplikace      |
+| Databáze               | Použití                                                 |
+| ---------------------- | ------------------------------------------------------- |
+| `anico_breeding_LOGIN` | Osobní přihlašovací DB (historický název), ne DB služby |
+| `anico_SLUZBA_LOGIN`   | Osobní DB služby, např. `anico_auth_LOGIN`              |
+| `anico_SLUZBA`         | Společné DB nasazeného týmového devu                    |
 
 Login v názvu DB je normalizovaný: malá písmena, pomlčky jako podtržítka.
 Účty mají `readWrite` jen pro vlastní osobní DB registrovaných služeb, ne pro DB kolegů nebo nasazený společný dev. Data se **automaticky nesynchronizují**.

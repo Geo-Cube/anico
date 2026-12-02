@@ -8,29 +8,24 @@ export const deployment = {
   description: 'Managed by AniCo IaC: development applications',
 };
 
-/** Doménové služby nasazované jen společně a jen s auth (identita z gateway). */
-export const DOMAIN_SERVICES = ['animal-service', 'breeder-service'];
+/** Dev release = vždy všechny čtyři images ze stejné revize. */
 export const RELEASE_SERVICES = [
   'frontend',
-  'breeding-service',
   'auth-service',
-  ...DOMAIN_SERVICES,
+  'animal-service',
+  'breeder-service',
 ];
 
-export function validateRelease(references, revision, { legacy = false } = {}) {
-  // Starší třísložkový release (bootstrap před doménovými službami) zůstává platný.
-  const services = legacy
-    ? ['frontend', 'breeding-service']
-    : Array.isArray(references) &&
-        references.some((item) => DOMAIN_SERVICES.includes(item?.service))
-      ? RELEASE_SERVICES
-      : ['frontend', 'breeding-service', 'auth-service'];
+export function validateRelease(references, revision) {
   if (!/^[a-f0-9]{40}$/.test(revision))
     throw new Error('Invalid release revision');
-  if (!Array.isArray(references) || references.length !== services.length)
+  if (
+    !Array.isArray(references) ||
+    references.length !== RELEASE_SERVICES.length
+  )
     throw new Error('All release image references are required');
   const images = {};
-  for (const service of services) {
+  for (const service of RELEASE_SERVICES) {
     const matches = references.filter((item) => item.service === service);
     const item = matches[0];
     if (
@@ -45,9 +40,8 @@ export function validateRelease(references, revision, { legacy = false } = {}) {
   return images;
 }
 
-export function composeForRelease(references, revision, options = {}) {
-  const images = validateRelease(references, revision, options);
-  const auth = !!images['auth-service'];
+export function composeForRelease(references, revision) {
+  const images = validateRelease(references, revision);
   const common = {
     restart: 'unless-stopped',
     read_only: true,
@@ -64,9 +58,8 @@ export function composeForRelease(references, revision, options = {}) {
     'traefik.enable': 'true',
     'traefik.docker.network': 'anico-dev-app',
     [`traefik.http.routers.anico-dev-${service}.entrypoints`]: 'http',
-    [`traefik.http.routers.anico-dev-${service}.rule`]: `Host(\`${deployment.hostname}\`)${service === 'backend' ? ' && (Path(`/api`) || PathPrefix(`/api/`))' : ''}`,
-    [`traefik.http.routers.anico-dev-${service}.priority`]:
-      service === 'backend' ? '100' : '10',
+    [`traefik.http.routers.anico-dev-${service}.rule`]: `Host(\`${deployment.hostname}\`)`,
+    [`traefik.http.routers.anico-dev-${service}.priority`]: '10',
     [`traefik.http.routers.anico-dev-${service}.service`]: `anico-dev-${service}`,
     [`traefik.http.services.anico-dev-${service}.loadbalancer.server.port`]:
       String(port),
@@ -74,45 +67,16 @@ export function composeForRelease(references, revision, options = {}) {
     'com.anico.managed-by': 'coolify',
     'com.anico.revision': revision,
   });
+  const healthy = { condition: 'service_healthy' };
   const compose = {
     services: {
-      backend: {
-        ...common,
-        image: images['breeding-service'],
-        environment: {
-          NODE_ENV: 'production',
-          APP_ENV: 'dev',
-          MIGRATE_ON_START: 'true',
-          MONGODB_URI_FILE: '/run/secrets/dev-mongodb-uri',
-          HOST: '0.0.0.0',
-          PORT: '3000',
-          LOG_LEVEL: '${LOG_LEVEL:-debug}',
-          SENTRY_RELEASE: revision,
-        },
-        networks: ['app', 'data'],
-        secrets: [
-          { source: 'mongodb-uri', target: 'dev-mongodb-uri' },
-          { source: 'sentry-dsn', target: 'sentry-dsn' },
-        ],
-        command: [
-          'sh',
-          '-c',
-          'export MONGODB_URI="$$(cat /run/secrets/dev-mongodb-uri)"; export SENTRY_DSN="$$(cat /run/secrets/sentry-dsn)"; exec node apps/breeding-service/dist/server.js',
-        ],
-        labels: {
-          ...labels('backend', 3000),
-          'traefik.http.routers.anico-dev-backend.middlewares':
-            'anico-dev-api-prefix',
-          'traefik.http.middlewares.anico-dev-api-prefix.stripprefix.prefixes':
-            '/api',
-        },
-      },
       frontend: {
         ...common,
         image: images.frontend,
         networks: ['app'],
         labels: labels('frontend', 8080),
-        depends_on: { backend: { condition: 'service_healthy' } },
+        // Manifest release je veřejný až ve chvíli, kdy jsou zdravé všechny backendy.
+        depends_on: { auth: healthy, animal: healthy, breeder: healthy },
         volumes: [
           {
             type: 'bind',
@@ -125,9 +89,6 @@ export function composeForRelease(references, revision, options = {}) {
       },
     },
     secrets: {
-      'mongodb-uri': {
-        file: '/srv/anico/dev/applications/secrets/mongodb-uri',
-      },
       // DSN jen pro backendy: Coolify dává proměnné služby všem komponentám včetně frontendu.
       // Prázdný soubor = monitoring vypnutý.
       'sentry-dsn': {
@@ -137,102 +98,77 @@ export function composeForRelease(references, revision, options = {}) {
     networks: {
       app: { external: true, name: 'anico-dev-app' },
       data: { external: true, name: 'anico-dev-data' },
+      events: { external: true, name: 'anico-dev-events' },
     },
   };
-  if (auth) {
-    const root = '/srv/anico/dev/auth/secrets/';
-    for (const name of [
-      'mongodb-uri',
-      'provider.env',
-      'signing-key.pem',
-      'gateway-key',
-      'registration-broker.json',
-    ])
-      compose.secrets['auth-' + name.replaceAll('.', '-')] = {
-        file: root + name,
-      };
-    compose.services.auth = {
-      ...common,
-      image: images['auth-service'],
-      networks: ['app', 'data', 'events'],
-      environment: {
-        NODE_ENV: 'production',
-        APP_ENV: 'dev',
-        HOST: '0.0.0.0',
-        PORT: '3000',
-        AUTH_TRUSTED_PROXY_CIDRS_FILE: '/run/config/trusted-proxy-cidrs',
-        LOG_LEVEL: 'info',
-        SENTRY_RELEASE: revision,
-        MIGRATE_ON_START: 'true',
-        MONGODB_URI_FILE: '/run/secrets/auth-mongodb-uri',
-        AUTH_PUBLIC_ORIGIN: 'https://dev.anico.online',
-        AUTH_ISSUER: 'https://dev.anico.online/api/auth',
-        AUTH_AUDIENCE: 'anico-api-dev',
-        AUTH_SIGNING_KEY_FILE: '/run/secrets/auth-signing-key-pem',
-        AUTH_GATEWAY_KEY_FILE: '/run/secrets/auth-gateway-key',
-        AUTH_PROVIDER_ENV_FILE: '/run/secrets/auth-provider-env',
-        AUTH_DEVELOPMENT_ENABLED: 'true',
-        AUTH_TEST_ACCOUNTS_ENABLED: 'true',
-        AUTH_REGISTRATION_PUBLISHER_ENABLED: 'true',
-        AUTH_REGISTRATION_BROKER_FILE:
-          '/run/secrets/auth-registration-broker-json',
+  const root = '/srv/anico/dev/auth/secrets/';
+  for (const name of [
+    'mongodb-uri',
+    'provider.env',
+    'signing-key.pem',
+    'gateway-key',
+    'registration-broker.json',
+  ])
+    compose.secrets['auth-' + name.replaceAll('.', '-')] = {
+      file: root + name,
+    };
+  compose.services.auth = {
+    ...common,
+    image: images['auth-service'],
+    networks: ['app', 'data', 'events'],
+    environment: {
+      NODE_ENV: 'production',
+      APP_ENV: 'dev',
+      HOST: '0.0.0.0',
+      PORT: '3000',
+      AUTH_TRUSTED_PROXY_CIDRS_FILE: '/run/config/trusted-proxy-cidrs',
+      LOG_LEVEL: 'info',
+      SENTRY_RELEASE: revision,
+      MIGRATE_ON_START: 'true',
+      MONGODB_URI_FILE: '/run/secrets/auth-mongodb-uri',
+      AUTH_PUBLIC_ORIGIN: 'https://dev.anico.online',
+      AUTH_ISSUER: 'https://dev.anico.online/api/auth',
+      AUTH_AUDIENCE: 'anico-api-dev',
+      AUTH_SIGNING_KEY_FILE: '/run/secrets/auth-signing-key-pem',
+      AUTH_GATEWAY_KEY_FILE: '/run/secrets/auth-gateway-key',
+      AUTH_PROVIDER_ENV_FILE: '/run/secrets/auth-provider-env',
+      AUTH_DEVELOPMENT_ENABLED: 'true',
+      AUTH_TEST_ACCOUNTS_ENABLED: 'true',
+      AUTH_REGISTRATION_PUBLISHER_ENABLED: 'true',
+      AUTH_REGISTRATION_BROKER_FILE:
+        '/run/secrets/auth-registration-broker-json',
+    },
+    secrets: [
+      ...Object.keys(compose.secrets)
+        .filter((name) => name.startsWith('auth-'))
+        .map((name) => ({ source: name, target: name })),
+      { source: 'sentry-dsn', target: 'sentry-dsn' },
+    ],
+    volumes: [
+      {
+        type: 'bind',
+        source: '/srv/anico/dev/auth/trusted-proxy-cidrs',
+        target: '/run/config/trusted-proxy-cidrs',
+        read_only: true,
+        bind: { create_host_path: false },
       },
-      secrets: [
-        ...Object.keys(compose.secrets)
-          .filter((name) => name.startsWith('auth-'))
-          .map((name) => ({ source: name, target: name })),
-        { source: 'sentry-dsn', target: 'sentry-dsn' },
-      ],
-      volumes: [
-        {
-          type: 'bind',
-          source: '/srv/anico/dev/auth/trusted-proxy-cidrs',
-          target: '/run/config/trusted-proxy-cidrs',
-          read_only: true,
-          bind: { create_host_path: false },
-        },
-      ],
-      command: [
-        'sh',
-        '-c',
-        'export SENTRY_DSN="$$(cat /run/secrets/sentry-dsn)"; exec node apps/auth-service/dist/server.js',
-      ],
-      labels: {
-        ...labels('auth', 3000),
-        'traefik.http.routers.anico-dev-auth.rule':
-          'Host(`dev.anico.online`) && (Path(`/api/auth/docs`) || Path(`/api/auth/docs/`) || Path(`/api/auth/openapi.json`) || PathRegexp(`^/api/auth/docs/(initializer[.]js|swagger-ui[.]css|swagger-ui-bundle[.]js|favicon-(16x16|32x32)[.]png)$`) || Path(`/api/auth/providers`) || Path(`/api/auth/session`) || Path(`/api/auth/logout`) || Path(`/api/auth/.well-known/jwks.json`) || PathRegexp(`^/api/auth/login/(google|microsoft|apple)(/callback)?$`) || PathRegexp(`^/api/auth/development/(authorize|consent|approve|token|identity|logout)$`) || PathRegexp(`^/api/auth/connections/(google|microsoft)$`) || PathRegexp(`^/api/auth/users/[a-f0-9-]{36}/admin$`) || PathRegexp(`^/api/auth/test-accounts(/return|/[a-f0-9-]{36}/session)?$`))',
-        'traefik.http.routers.anico-dev-auth.priority': '200',
-        'traefik.http.routers.anico-dev-auth.middlewares': 'anico-auth-prefix',
-        'traefik.http.middlewares.anico-auth-prefix.stripprefix.prefixes':
-          '/api/auth',
-      },
-    };
-    compose.services.backend.environment.AUTH_JWKS_URL =
-      'http://auth:3000/.well-known/jwks.json';
-    compose.networks.events = { external: true, name: 'anico-dev-events' };
-    compose.services.backend.environment.AUTH_ISSUER =
-      'https://dev.anico.online/api/auth';
-    compose.services.backend.environment.AUTH_AUDIENCE = 'anico-api-dev';
-    compose.services.backend.labels[
-      'traefik.http.routers.anico-dev-backend.middlewares'
-    ] = 'anico-session@file,anico-dev-api-prefix';
-    Object.assign(compose.services.backend.labels, {
-      'traefik.http.routers.anico-dev-api-health.rule':
-        'Host(`dev.anico.online`) && (Path(`/api/health`) || Path(`/api/ready`))',
-      'traefik.http.routers.anico-dev-api-health.entrypoints': 'http',
-      'traefik.http.routers.anico-dev-api-health.priority': '150',
-      'traefik.http.routers.anico-dev-api-health.service': 'anico-dev-backend',
-      'traefik.http.routers.anico-dev-api-health.middlewares':
-        'anico-dev-api-prefix',
-    });
-    compose.services.backend.depends_on = {
-      auth: { condition: 'service_healthy' },
-    };
-    compose.services.frontend.depends_on.auth = {
-      condition: 'service_healthy',
-    };
-    if (images['animal-service']) addDomainServices(compose, images, common);
-  }
+    ],
+    command: [
+      'sh',
+      '-c',
+      'export SENTRY_DSN="$$(cat /run/secrets/sentry-dsn)"; exec node apps/auth-service/dist/server.js',
+    ],
+    labels: {
+      ...labels('auth', 3000),
+      'traefik.http.routers.anico-dev-auth.rule':
+        'Host(`dev.anico.online`) && (Path(`/api/auth/docs`) || Path(`/api/auth/docs/`) || Path(`/api/auth/openapi.json`) || PathRegexp(`^/api/auth/docs/(initializer[.]js|swagger-ui[.]css|swagger-ui-bundle[.]js|favicon-(16x16|32x32)[.]png)$`) || Path(`/api/auth/providers`) || Path(`/api/auth/session`) || Path(`/api/auth/logout`) || Path(`/api/auth/.well-known/jwks.json`) || PathRegexp(`^/api/auth/login/(google|microsoft|apple)(/callback)?$`) || PathRegexp(`^/api/auth/development/(authorize|consent|approve|token|identity|logout)$`) || PathRegexp(`^/api/auth/connections/(google|microsoft)$`) || PathRegexp(`^/api/auth/users/[a-f0-9-]{36}/admin$`) || PathRegexp(`^/api/auth/test-accounts(/return|/[a-f0-9-]{36}/session)?$`))',
+      'traefik.http.routers.anico-dev-auth.priority': '200',
+      'traefik.http.routers.anico-dev-auth.middlewares': 'anico-auth-prefix',
+      'traefik.http.middlewares.anico-auth-prefix.stripprefix.prefixes':
+        '/api/auth',
+    },
+  };
+  addDomainServices(compose, images, common, revision);
   return compose;
 }
 
@@ -241,8 +177,7 @@ export function composeForRelease(references, revision, options = {}) {
  * (`anico-session`), veřejné jen health/ready. Ověření chovatele přenáší broker
  * do lokální projekce animal-service, bez synchronního volání breeder-service.
  */
-function addDomainServices(compose, images, common) {
-  const revision = compose.services.frontend.labels['com.anico.revision'];
+function addDomainServices(compose, images, common, revision) {
   const domain = (name, workspace) => {
     const router = `anico-dev-${name}`;
     const prefix = `/api/${name}`;
@@ -312,17 +247,9 @@ function addDomainServices(compose, images, common) {
   compose.services.breeder = breeder;
 }
 
-/**
- * CI vyžaduje všech pět artifacts. Ruční rollback (`optionalDomain`) smí použít i starší
- * třísložkový release; animal-service a breeder-service se tím z dev sestavy odeberou (data zůstávají).
- */
-export function readReleaseFiles(directory, { optionalDomain = false } = {}) {
-  return RELEASE_SERVICES.filter(
-    (service) =>
-      !optionalDomain ||
-      !DOMAIN_SERVICES.includes(service) ||
-      existsSync(`${directory}/${service}`),
-  ).map((service) =>
+/** CI i ruční nasazení vyžadují artifacts všech služeb z RELEASE_SERVICES. */
+export function readReleaseFiles(directory) {
+  return RELEASE_SERVICES.map((service) =>
     JSON.parse(
       readFileSync(`${directory}/${service}/image-reference.json`, 'utf8'),
     ),

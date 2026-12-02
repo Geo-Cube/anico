@@ -329,7 +329,7 @@ async function registerDatabaseService(input, root = repositoryRoot) {
   const registry = path.join(directory, 'dev-database-services.json');
   const services = (await exists(registry))
     ? JSON.parse(await readFile(registry, 'utf8'))
-    : ['breeding-service'];
+    : [];
   if (
     !Array.isArray(services) ||
     services.some((value) => normalizeName(value).name !== value) ||

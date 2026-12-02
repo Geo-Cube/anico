@@ -27,7 +27,7 @@ export default defineConfig(async ({ command, isPreview }) => {
         fileURLToPath(new URL('../../', import.meta.url)),
         selected,
       );
-      proxy = createApiProxy(services, selected, { alias: false });
+      proxy = createApiProxy(services, selected);
       localPrefix = `/api/${selected.replace(/-service$/, '')}`;
     }
     const accessSession = createAccessSession();

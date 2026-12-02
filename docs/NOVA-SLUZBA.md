@@ -56,10 +56,9 @@ kořene lokální animal-service, `/api/animal/feeding` na její `/feeding` a
 na `https://dev.anico.online`. Samostatný `dev:frontend` posílá na dev všechna API.
 `/api` bez jména služby patří společnému devu; není aliasem vybraného lokálního backendu.
 
-Pro nové API používej `/api/NAZEV_SLUZBY/...`. Současné cloudové nasazení breeding
-má historické cesty `/api/health`, `/api/ready`, `/api/breeding-plans`.
-Routy `/api/breeding/...` a nových služeb je potřeba před použitím na devu přidat
-v nasazovací konfiguraci; lokální proxy je sama na serveru nevytváří.
+Pro nové API používej `/api/NAZEV_SLUZBY/...`. Routy nových služeb je potřeba
+před použitím na devu přidat v nasazovací konfiguraci; lokální proxy je sama na
+serveru nevytváří. Neznámé `/api/...` vrací na devu 404.
 Po změně veřejného portu služby restartuj Vite.
 Nepřidávej DB URI ani hesla do React kódu nebo `VITE_*` proměnných.
 
