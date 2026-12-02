@@ -101,10 +101,6 @@
       register: anico_dev_service
       changed_when: (anico_dev_service.stdout | from_json).changed
       no_log: true
-    - name: Remove the retired shared database URI credential
-      ansible.builtin.file:
-        path: /srv/anico/dev/applications/secrets/mongodb-uri
-        state: absent
     - name: Retain public service metadata locally
       ansible.builtin.copy:
         content: '{{ {"uuid": (anico_dev_service.stdout | from_json).uuid} | to_nice_json }}'

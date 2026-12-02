@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const deployment = {
@@ -247,8 +247,20 @@ function addDomainServices(compose, images, common, revision) {
   compose.services.breeder = breeder;
 }
 
-/** CI i ruční nasazení vyžadují artifacts všech služeb z RELEASE_SERVICES. */
+/**
+ * CI i ruční nasazení vyžadují artifacts všech služeb z RELEASE_SERVICES. Jiná komponenta
+ * (např. `breeding-service` ze staršího releasu) znamená release, který tento checkout neumí
+ * nasadit; tichým vynecháním by správce nasadil jiný release, než uložil.
+ */
 export function readReleaseFiles(directory) {
+  const unknown = readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => !RELEASE_SERVICES.includes(name));
+  if (unknown.length)
+    throw new Error(
+      `Release contains components this checkout cannot deploy: ${unknown.join(', ')}; see docs/DEV-NASAZENI.md`,
+    );
   return RELEASE_SERVICES.map((service) =>
     JSON.parse(
       readFileSync(`${directory}/${service}/image-reference.json`, 'utf8'),
@@ -264,6 +276,7 @@ export async function deployRelease({
   clientId,
   clientSecret,
   fetchImpl = fetch,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   if (
     !/^[a-zA-Z0-9-]{8,100}$/.test(serviceId ?? '') ||
@@ -318,6 +331,14 @@ export async function deployRelease({
     instant_deploy: true,
   });
   // The accepted start request is not evidence of a healthy release.
+  // Coolify keeps records of services removed from the compose (e.g. the former
+  // `backend`) and only marks them `exited` once their container is gone.
+  const expected = Object.fromEntries(
+    Object.entries(compose.services).map(([name, service]) => [
+      name,
+      service.image,
+    ]),
+  );
   for (let attempt = 0; attempt < 48; attempt++) {
     const status = await request('GET');
     const applications = status.applications ?? [];
@@ -342,21 +363,22 @@ export async function deployRelease({
     } catch {
       /* The new frontend may still be starting. */
     }
-    if (
-      releaseMatches &&
-      applications.length === references.length &&
-      applications.every(
-        (app) =>
-          app.status === 'running:healthy' &&
-          Object.values(validateRelease(references, revision)).includes(
-            app.image,
-          ),
-      )
-    ) {
+    const servicesHealthy = Object.entries(expected).every(([name, image]) => {
+      const matches = applications.filter((app) => app.name === name);
+      return (
+        matches.length === 1 &&
+        matches[0].status === 'running:healthy' &&
+        matches[0].image === image
+      );
+    });
+    const staleStopped = applications
+      .filter((app) => !(app.name in expected))
+      .every((app) => String(app.status ?? '').startsWith('exited'));
+    if (releaseMatches && servicesHealthy && staleStopped) {
       console.log(`Development release ${revision} is healthy.`);
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    await wait(5_000);
   }
   throw new Error(
     'Deployment did not become healthy in time; inspect Coolify logs',

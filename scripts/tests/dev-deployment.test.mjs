@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   composeForRelease,
   deployRelease,
+  readReleaseFiles,
   validateRelease,
 } from '../dev-deployment.mjs';
 
@@ -18,6 +22,39 @@ const references = [
   digest: `sha256:${String(i).repeat(64)}`,
   revision,
 }));
+
+/** Záznamy služeb, jak je vrací Coolify `GET /services/{uuid}` pro zdravý release. */
+function healthyApplications() {
+  const compose = composeForRelease(references, revision);
+  return Object.entries(compose.services).map(([name, service]) => ({
+    name,
+    image: service.image,
+    status: 'running:healthy',
+  }));
+}
+
+function coolifyStub(applicationsPerPoll, requests = []) {
+  const images = validateRelease(references, revision);
+  let polls = 0;
+  return async (url, options) => {
+    requests.push({ url, ...options });
+    if (url.endsWith('/__auth_ready'))
+      return { headers: new Headers({ 'X-Anico-Gateway-Version': '4' }) };
+    if (url.includes('/__release/'))
+      return { ok: true, json: async () => ({ revision, images }) };
+    if (options.method !== 'GET') return { ok: true, json: async () => ({}) };
+    const applications =
+      applicationsPerPoll[Math.min(polls++, applicationsPerPoll.length - 1)];
+    return { ok: true, json: async () => ({ applications }) };
+  };
+}
+
+const credentials = {
+  serviceId: 'example-service-id',
+  token: 'private-token',
+  clientId: 'private-client-id',
+  clientSecret: 'private-client-secret',
+};
 
 test('release requires all approved repositories, matching revision and digests', () => {
   assert.equal(Object.keys(validateRelease(references, revision)).length, 4);
@@ -105,27 +142,8 @@ test('deployment updates only the designated service and verifies healthy matchi
   await deployRelease({
     references,
     revision,
-    serviceId: 'example-service-id',
-    token: 'private-token',
-    clientId: 'private-client-id',
-    clientSecret: 'private-client-secret',
-    fetchImpl: async (url, options) => {
-      requests.push({ url, ...options });
-      if (url.endsWith('/__auth_ready'))
-        return { headers: new Headers({ 'X-Anico-Gateway-Version': '4' }) };
-      return {
-        ok: true,
-        json: async () =>
-          url.includes('/__release/')
-            ? { revision, images }
-            : {
-                applications: Object.values(images).map((image) => ({
-                  image,
-                  status: 'running:healthy',
-                })),
-              },
-      };
-    },
+    ...credentials,
+    fetchImpl: coolifyStub([healthyApplications()], requests),
   });
   assert.deepEqual(
     requests.map((x) => x.method),
@@ -147,6 +165,85 @@ test('deployment updates only the designated service and verifies healthy matchi
   const compose = JSON.parse(Buffer.from(body.docker_compose_raw, 'base64'));
   assert.equal(compose.services.frontend.image, images.frontend);
   assert.doesNotMatch(requests[1].body, /private-token|private-client-secret/);
+});
+
+test('transition from the five-service release tolerates the removed backend record once it has exited', async () => {
+  const requests = [];
+  const waits = [];
+  const stale = (status) => ({
+    name: 'backend',
+    image: `ghcr.io/geo-cube/anico-breeding-service@sha256:${'9'.repeat(64)}`,
+    status,
+  });
+  await deployRelease({
+    references,
+    revision,
+    ...credentials,
+    // Coolify ponechá záznam odebrané služby a na `exited` ho přepne až kontrola kontejnerů.
+    fetchImpl: coolifyStub(
+      [
+        [...healthyApplications(), stale('running:healthy')],
+        [...healthyApplications(), stale('exited')],
+      ],
+      requests,
+    ),
+    wait: async (ms) => waits.push(ms),
+  });
+  assert.equal(requests.filter((x) => x.method === 'GET').length, 2);
+  assert.deepEqual(waits, [5_000]);
+});
+
+test('deployment fails while a service outside the release keeps running', async () => {
+  let waits = 0;
+  await assert.rejects(
+    deployRelease({
+      references,
+      revision,
+      ...credentials,
+      fetchImpl: coolifyStub([
+        [
+          ...healthyApplications(),
+          { name: 'backend', image: 'x', status: 'running:healthy' },
+        ],
+      ]),
+      wait: async () => waits++,
+    }),
+    /did not become healthy/,
+  );
+  assert.equal(waits, 48);
+});
+
+test('deployment requires each release service by name with its own image', async () => {
+  const swapped = healthyApplications();
+  [swapped[0].image, swapped[1].image] = [swapped[1].image, swapped[0].image];
+  await assert.rejects(
+    deployRelease({
+      references,
+      revision,
+      ...credentials,
+      fetchImpl: coolifyStub([swapped]),
+      wait: async () => {},
+    }),
+    /did not become healthy/,
+  );
+});
+
+test('release directory with a component unknown to this checkout is refused, not silently skipped', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'anico-release-'));
+  try {
+    for (const reference of references) {
+      mkdirSync(join(directory, reference.service));
+      writeFileSync(
+        join(directory, reference.service, 'image-reference.json'),
+        JSON.stringify(reference),
+      );
+    }
+    assert.deepEqual(readReleaseFiles(directory), references);
+    mkdirSync(join(directory, 'breeding-service'));
+    assert.throws(() => readReleaseFiles(directory), /breeding-service/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('failed API responses do not expose response bodies or credentials', async () => {

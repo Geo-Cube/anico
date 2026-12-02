@@ -55,6 +55,13 @@ try {
         if ($rawChanged) $service->docker_compose_raw = json_encode($compose, JSON_THROW_ON_ERROR);
         if ($service->isDirty()) { $service->save(); $changed = true; }
         $service->parse(isNew: $isNew);
+        // Coolify ponechá záznam služby odebrané z compose (dřívější `backend`). Smaže se až po
+        // zastavení jejího kontejneru (`exited`); běžící záznam nechá na další spuštění.
+        foreach ($service->applications()->whereNotIn('name', array_keys($compose['services']))->get() as $stale) {
+            if (!str_starts_with((string) $stale->status, 'exited')) continue;
+            $stale->delete();
+            $changed = true;
+        }
         $oldDatabaseVariable = $service->environment_variables()->where('key', 'MONGODB_URI')->first();
         if ($oldDatabaseVariable) {
             if ($oldDatabaseVariable->value !== '{{environment.MONGODB_URI}}') throw new RuntimeException('Unexpected database variable');

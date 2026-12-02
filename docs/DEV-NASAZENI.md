@@ -62,9 +62,12 @@ Jednorázově po merge změny, která odebrala `breeding-service`:
    `breeding-service`). Do té doby `prepare-dev-deployment` (součást `configure:dev-deployment`) selže.
 2. Běžně spusť `npm run init:dev-database -w @anico/infrastructure` (odstraní vyřazený klíč účtu
    `anico_dev_app`), `deploy:dev-database`, `configure:applications` (odebere z Coolify `MONGODB_URI`)
-   a `configure:dev-deployment` (smaže `/srv/anico/dev/applications/secrets/mongodb-uri`).
-3. Volitelně ručně odstraň živého uživatele `anico_dev_app` a DB `anico_breeding`; IaC je nemaže.
-   Osobní DB `anico_breeding_LOGIN` ponech, slouží k přihlášení vývojářských účtů.
+   a `configure:dev-deployment` (smaže z Coolify už zastavený záznam služby `backend`).
+3. Soubor `/srv/anico/dev/applications/secrets/mongodb-uri`, uživatel `anico_dev_app` a DB `anico_breeding`
+   zůstávají; potřebuje je [návrat na pětisložkový release](#návrat-na-pětisložkový-release-před-odebráním-breeding-service).
+   Po `init:dev-database` je soubor na VPS jedinou kopií hesla účtu. Až návrat nebude potřeba, odstraň je ručně:
+   `rm /srv/anico/dev/applications/secrets/mongodb-uri`, v `anico_breeding` `db.dropUser('anico_dev_app')`
+   a `db.dropDatabase()`. Osobní DB `anico_breeding_LOGIN` ponech, slouží k přihlášení vývojářských účtů.
 
 ## Kde měnit proměnné a credentials
 
@@ -123,8 +126,8 @@ CI nepotřebuje SSH klíč, cloudové správní tokeny, Pulumi state ani DB hesl
 
 Stáhni artifacts ze známého zeleného CI do společné složky:
 `frontend/`, `auth-service/`, `animal-service/` a `breeder-service/` (každý s
-`image-reference.json`; všechny čtyři jsou povinné). Na starší releasy s ukázkovou
-službou se vrátit nelze.
+`image-reference.json`; všechny čtyři jsou povinné). Složku s jinou komponentou (např. `breeding-service`)
+aktuální checkout odmítne; takový release nasaď postupem níže.
 Nahraď `COMMIT_SHA` a cestu skutečnými hodnotami:
 
 ```bash
@@ -137,6 +140,28 @@ uchovej samostatně. Další CI deployment opět nasadí hlavu `dev`.
 Migrační runner odmítne historii, kterou daný checkout nezná. Před návratem
 na starší image ověř kompatibilitu jeho migrací a dat; nepřepisuj ani nemaž
 evidenci společné DB. Často je bezpečnější oprava dopředu než návrat kódu.
+
+### Návrat na pětisložkový release (před odebráním breeding-service)
+
+Release s `breeding-service` nasadí jen kód z doby před PR #69. Použij jeho základ `2c39607` v dočasném
+worktree, který sdílí soukromou konfiguraci hlavního checkoutu (žádné `npm ci` není potřeba):
+
+```bash
+set -euo pipefail
+repo=/ABSOLUTNI/CESTA/K/anico
+wt=$(mktemp -d /tmp/anico-pred-69.XXXXXX) && rmdir "$wt"
+git -C "$repo" worktree add --detach "$wt" 2c39607
+ln -s "$repo/.pulumi" "$wt/.pulumi"
+ln -s "$repo/infrastructure/Pulumi.shared.yaml" "$wt/infrastructure/Pulumi.shared.yaml"
+ln -s "$repo/infrastructure/.env.local" "$wt/infrastructure/.env.local"
+(cd "$wt" && npm run deploy:dev-release -w @anico/infrastructure -- COMMIT_SHA /ABSOLUTNI/CESTA/K/ARTIFAKTUM)
+git -C "$repo" worktree remove --force "$wt"
+```
+
+Složka artifacts obsahuje všech pět komponent včetně `breeding-service/`. Předpoklady: na VPS existuje
+`/srv/anico/dev/applications/secrets/mongodb-uri` a uživatel `anico_dev_app` (bod 3 výše ještě neproběhl).
+Dokud vrácený release běží, pozastav deploye z `dev` a nespouštěj `configure:dev-deployment` z aktuálního
+checkoutu: službu `backend` by znovu odebral.
 
 ### Obnova předchozího celého releasu po migracích PR #68
 
@@ -315,8 +340,9 @@ souboru. Kontrola zachytí i přidaný či chybějící účet. Pokud rozdíl ne
 a zvol opravu dopředu; nepovoluj provoz nad staršími oprávněními.
 
 Při chybě aplikace nespouštěj. Po úspěchu spusť broker (`docker start anico-dev-events`), ověř dostupnost obou
-streamů a durable consumeru a nasaď všech pět uložených digestů jediného předchozího commitu příkazem
-`deploy:dev-release` výše. Migrace ponech zapnuté. Ověř zdraví služeb a release manifest. Relace z doby před
+streamů a durable consumeru a nasaď všech pět uložených digestů jediného předchozího commitu postupem
+[návratu na pětisložkový release](#návrat-na-pětisložkový-release-před-odebráním-breeding-service). Migrace ponech
+zapnuté. Ověř zdraví služeb a release manifest. Relace z doby před
 obnovou se už nesmí přijmout (běžná ani vývojová). Po novém přihlášení ověř čtení zvířat, že stažená nabídka
 není ve vyhledávání, a nové schválení až do projekce animal-service.
 Automatické nasazení z `dev` povol až po rozhodnutí, zda znovu nasadit nový release.
