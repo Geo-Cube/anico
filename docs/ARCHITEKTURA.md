@@ -11,9 +11,8 @@
 | `packages/shared-schemas` | Zod schémata a odvozené typy pro API                                                  |
 | `infrastructure`          | Cloud, server a nasazování; není aplikační doména                                     |
 
-`tvoje-service` je zástupný název vlastní služby. Ukázková `breeding-service`
-slouží jako příklad; nové mikroservisy vytvářej samostatně v `apps/` generátorem.
-`breeder-service` je samostatná doménová služba, nikoli přejmenování `breeding-service`.
+`tvoje-service` je zástupný název vlastní služby; nové mikroservisy vytvářej
+samostatně v `apps/` generátorem. `breeder-service` je samostatná doménová služba.
 Přihlášení dál zajišťuje sdílená `auth-service`; backend UC-01 ověřuje JWT přes
 `@anico/auth` a používá ověřené `req.auth.userId`. Dokončení onboardingového profilu
 zatím nemá vlastní endpoint. Notifikátor rozhodnutí je pouze vývojový log, e-maily nedoručuje.
@@ -51,8 +50,7 @@ tests/unit/
 tests/integration/
 ```
 
-Stávající breeding-service má technické health routy zatím přímo v `app.ts`;
-šablona je pro nové služby odděluje do `health/`. Propojení generovaných
+Šablona pro nové služby odděluje technické health routy do `health/`. Propojení generovaných
 doménových modulů je v `src/modules/index.ts`.
 
 Doména a use cases nezávisí na Expressu, MongoDB ani Zodu. `server.ts`

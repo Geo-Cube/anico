@@ -1,7 +1,10 @@
 import { parseEnv } from 'node:util';
 
-export function remoteServiceName(input = 'breeding-service') {
-  if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(input))
+export function remoteServiceName(input) {
+  if (
+    typeof input !== 'string' ||
+    !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(input)
+  )
     throw new Error('Use a service name such as auth or auth-service');
   const name = input.endsWith('-service') ? input : `${input}-service`;
   if (name.length > 48) throw new Error('Service name is too long');
@@ -83,7 +86,7 @@ function remoteEnvironmentConfig(env, settings, service) {
     throw new Error(
       'Remote development requires a personal database through the local tunnel',
     );
-  // Authentication stays in the existing personal breeding DB. Only the
+  // Authentication stays in the existing personal login DB. Only the
   // working database changes; the server must grant its readWrite role via IaC.
   if (Buffer.byteLength(targetDatabase) > 63)
     throw new Error('Personal service database name is too long');

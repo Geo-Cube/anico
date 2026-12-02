@@ -1,5 +1,4 @@
 ---
-'@anico/breeding-service': patch
 '@anico/frontend': patch
 '@anico/shared-schemas': patch
 ---

@@ -18,14 +18,12 @@ try {
     () => randomBytes(32).toString('hex'),
   );
   setSecret('devDatabaseCredentials', credentials);
-  const variables = secret('applicationVariables', true) ?? {};
-  variables.dev ??= {};
-  const app = credentials.app;
-  const uri = `mongodb://${app.username}:${app.password}@anico-dev-mongodb:27017/${app.database}?authSource=${app.database}`;
-  if (variables.dev.MONGODB_URI && variables.dev.MONGODB_URI !== uri)
-    throw new Error('Existing dev URI differs; manual review required');
-  variables.dev.MONGODB_URI = uri;
-  setSecret('applicationVariables', variables);
+  // MONGODB_URI patřil vyřazené ukázkové službě; ze šifrované konfigurace se odstraní.
+  const variables = secret('applicationVariables', true);
+  if (variables?.dev && 'MONGODB_URI' in variables.dev) {
+    delete variables.dev.MONGODB_URI;
+    setSecret('applicationVariables', variables);
+  }
   pulumi(
     ['config', 'set', 'devDatabaseEnabled', '--stack', 'shared', '--plaintext'],
     'true\n',

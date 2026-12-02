@@ -8,8 +8,7 @@ export function discoverLocalBackends(
 ): LocalBackend[];
 export function createApiProxy(
   services: LocalBackend[],
-  selected?: string,
-  options?: { alias?: boolean },
+  selected: string,
 ): Record<
   string,
   {

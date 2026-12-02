@@ -7,8 +7,7 @@ Cloudové tokeny, SSH a Pulumi pro běžný vývoj nepotřebuješ.
 **Co už funguje a co chybí:** [aktuální stav projektu](STAV-PROJEKTU.md).
 
 `tvoje-service` v návodech nahraď názvem své služby, například `animal-service`.
-Ukázková `breeding-service` není společný adresář pro nové mikroservisy;
-každá má vlastní `apps/tvoje-service`. Skutečné názvy nasazených images,
+Každá mikroservisa má vlastní `apps/tvoje-service`. Skutečné názvy nasazených images,
 artifactů a databází v provozních návodech označují existující infrastrukturu.
 
 Lokální identita uživatele: [přihlášení pro vývoj](LOKALNI-PRIHLASENI.md).

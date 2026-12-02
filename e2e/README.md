@@ -120,8 +120,7 @@ a `infrastructure/scripts/prepare-dev-auth.mjs`:
   token a cookie; strip prefixu,
 - ostatní cesty: statický frontend se SPA fallbackem jako `nginx.conf`.
 
-Odchylka: breeding-service (router `/api` s prioritou 100) se nespouští,
-ostatní `/api/*` proto vrací 404.
+Ostatní `/api/*` vrací 404 stejně jako frontendový Nginx na devu.
 
 ## Známá omezení
 

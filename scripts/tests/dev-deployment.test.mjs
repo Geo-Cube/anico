@@ -1,25 +1,68 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   composeForRelease,
   deployRelease,
+  readReleaseFiles,
   validateRelease,
 } from '../dev-deployment.mjs';
 
 const revision = 'a'.repeat(40);
-const references = ['frontend', 'breeding-service', 'auth-service'].map(
-  (service, i) => ({
-    service,
-    image: `ghcr.io/geo-cube/anico-${service}`,
-    digest: `sha256:${String(i).repeat(64)}`,
-    revision,
-  }),
-);
+const references = [
+  'frontend',
+  'auth-service',
+  'animal-service',
+  'breeder-service',
+].map((service, i) => ({
+  service,
+  image: `ghcr.io/geo-cube/anico-${service}`,
+  digest: `sha256:${String(i).repeat(64)}`,
+  revision,
+}));
+
+/** Záznamy služeb, jak je vrací Coolify `GET /services/{uuid}` pro zdravý release. */
+function healthyApplications() {
+  const compose = composeForRelease(references, revision);
+  return Object.entries(compose.services).map(([name, service]) => ({
+    name,
+    image: service.image,
+    status: 'running:healthy',
+  }));
+}
+
+function coolifyStub(applicationsPerPoll, requests = []) {
+  const images = validateRelease(references, revision);
+  let polls = 0;
+  return async (url, options) => {
+    requests.push({ url, ...options });
+    if (url.endsWith('/__auth_ready'))
+      return { headers: new Headers({ 'X-Anico-Gateway-Version': '4' }) };
+    if (url.includes('/__release/'))
+      return { ok: true, json: async () => ({ revision, images }) };
+    if (options.method !== 'GET') return { ok: true, json: async () => ({}) };
+    const applications =
+      applicationsPerPoll[Math.min(polls++, applicationsPerPoll.length - 1)];
+    return { ok: true, json: async () => ({ applications }) };
+  };
+}
+
+const credentials = {
+  serviceId: 'example-service-id',
+  token: 'private-token',
+  clientId: 'private-client-id',
+  clientSecret: 'private-client-secret',
+};
 
 test('release requires all approved repositories, matching revision and digests', () => {
-  assert.equal(Object.keys(validateRelease(references, revision)).length, 3);
+  assert.equal(Object.keys(validateRelease(references, revision)).length, 4);
   for (const invalid of [
-    references.slice(0, 1),
+    references.slice(0, 3),
+    references.filter((item) => item.service !== 'auth-service'),
+    [...references.slice(0, 3), references[0]],
+    [...references, { ...references[0], service: 'unknown-service' }],
     [references[0], references[0]],
     references.map((x) => ({ ...x, revision: 'b'.repeat(40) })),
     references.map((x) => ({ ...x, image: 'ghcr.io/attacker/image' })),
@@ -31,7 +74,17 @@ test('release requires all approved repositories, matching revision and digests'
 test('dev compose keeps secrets out of images/frontend and publishes no ports or prod networks', () => {
   const compose = composeForRelease(references, revision);
   assert.deepEqual(compose.services.frontend.networks, ['app']);
-  assert.deepEqual(compose.services.backend.networks, ['app', 'data']);
+  assert.deepEqual(Object.keys(compose.services).sort(), [
+    'animal',
+    'auth',
+    'breeder',
+    'frontend',
+  ]);
+  assert.deepEqual(compose.services.frontend.depends_on, {
+    auth: { condition: 'service_healthy' },
+    animal: { condition: 'service_healthy' },
+    breeder: { condition: 'service_healthy' },
+  });
   assert.deepEqual(compose.services.auth.networks, ['app', 'data', 'events']);
   assert.equal(compose.networks.events.name, 'anico-dev-events');
   assert.equal(
@@ -55,24 +108,15 @@ test('dev compose keeps secrets out of images/frontend and publishes no ports or
     JSON.stringify(compose),
     /anico-prod|admin\.anico|mongodb:\/\//,
   );
-  assert.equal(compose.services.backend.environment.MONGODB_URI, undefined);
-  assert.equal(compose.services.backend.environment.MIGRATE_ON_START, 'true');
-  assert.equal(
-    compose.services.backend.environment.MONGODB_URI_FILE,
-    '/run/secrets/dev-mongodb-uri',
-  );
   assert.equal(compose.services.frontend.secrets, undefined);
-  assert.deepEqual(compose.services.backend.secrets, [
-    { source: 'mongodb-uri', target: 'dev-mongodb-uri' },
-    { source: 'sentry-dsn', target: 'sentry-dsn' },
-  ]);
+  assert.equal(compose.secrets['mongodb-uri'], undefined);
   // DSN jen jako soubor pro backendy; frontend ho nesmí dostat ani přes env.
   assert.equal(
     compose.secrets['sentry-dsn'].file,
     '/srv/anico/dev/applications/secrets/sentry-dsn',
   );
   assert.equal(compose.services.frontend.environment?.SENTRY_DSN, undefined);
-  for (const name of ['backend', 'auth']) {
+  for (const name of ['auth', 'animal', 'breeder']) {
     const service = compose.services[name];
     assert.equal(service.environment.SENTRY_DSN, undefined);
     assert.equal(service.environment.SENTRY_RELEASE, revision);
@@ -98,27 +142,8 @@ test('deployment updates only the designated service and verifies healthy matchi
   await deployRelease({
     references,
     revision,
-    serviceId: 'example-service-id',
-    token: 'private-token',
-    clientId: 'private-client-id',
-    clientSecret: 'private-client-secret',
-    fetchImpl: async (url, options) => {
-      requests.push({ url, ...options });
-      if (url.endsWith('/__auth_ready'))
-        return { headers: new Headers({ 'X-Anico-Gateway-Version': '4' }) };
-      return {
-        ok: true,
-        json: async () =>
-          url.includes('/__release/')
-            ? { revision, images }
-            : {
-                applications: Object.values(images).map((image) => ({
-                  image,
-                  status: 'running:healthy',
-                })),
-              },
-      };
-    },
+    ...credentials,
+    fetchImpl: coolifyStub([healthyApplications()], requests),
   });
   assert.deepEqual(
     requests.map((x) => x.method),
@@ -140,6 +165,85 @@ test('deployment updates only the designated service and verifies healthy matchi
   const compose = JSON.parse(Buffer.from(body.docker_compose_raw, 'base64'));
   assert.equal(compose.services.frontend.image, images.frontend);
   assert.doesNotMatch(requests[1].body, /private-token|private-client-secret/);
+});
+
+test('transition from the five-service release tolerates the removed backend record once it has exited', async () => {
+  const requests = [];
+  const waits = [];
+  const stale = (status) => ({
+    name: 'backend',
+    image: `ghcr.io/geo-cube/anico-breeding-service@sha256:${'9'.repeat(64)}`,
+    status,
+  });
+  await deployRelease({
+    references,
+    revision,
+    ...credentials,
+    // Coolify ponechá záznam odebrané služby a na `exited` ho přepne až kontrola kontejnerů.
+    fetchImpl: coolifyStub(
+      [
+        [...healthyApplications(), stale('running:healthy')],
+        [...healthyApplications(), stale('exited')],
+      ],
+      requests,
+    ),
+    wait: async (ms) => waits.push(ms),
+  });
+  assert.equal(requests.filter((x) => x.method === 'GET').length, 2);
+  assert.deepEqual(waits, [5_000]);
+});
+
+test('deployment fails while a service outside the release keeps running', async () => {
+  let waits = 0;
+  await assert.rejects(
+    deployRelease({
+      references,
+      revision,
+      ...credentials,
+      fetchImpl: coolifyStub([
+        [
+          ...healthyApplications(),
+          { name: 'backend', image: 'x', status: 'running:healthy' },
+        ],
+      ]),
+      wait: async () => waits++,
+    }),
+    /did not become healthy/,
+  );
+  assert.equal(waits, 48);
+});
+
+test('deployment requires each release service by name with its own image', async () => {
+  const swapped = healthyApplications();
+  [swapped[0].image, swapped[1].image] = [swapped[1].image, swapped[0].image];
+  await assert.rejects(
+    deployRelease({
+      references,
+      revision,
+      ...credentials,
+      fetchImpl: coolifyStub([swapped]),
+      wait: async () => {},
+    }),
+    /did not become healthy/,
+  );
+});
+
+test('release directory with a component unknown to this checkout is refused, not silently skipped', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'anico-release-'));
+  try {
+    for (const reference of references) {
+      mkdirSync(join(directory, reference.service));
+      writeFileSync(
+        join(directory, reference.service, 'image-reference.json'),
+        JSON.stringify(reference),
+      );
+    }
+    assert.deepEqual(readReleaseFiles(directory), references);
+    mkdirSync(join(directory, 'breeding-service'));
+    assert.throws(() => readReleaseFiles(directory), /breeding-service/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('failed API responses do not expose response bodies or credentials', async () => {
@@ -188,21 +292,16 @@ test('auth release guards API access and mounts provider secrets only into auth'
     compose.services.auth.environment.GOOGLE_CLIENT_SECRET,
     undefined,
   );
-  assert.equal(
-    compose.services.backend.environment.AUTH_JWKS_URL,
-    'http://auth:3000/.well-known/jwks.json',
+  // Žádný catch-all `/api` router ani kořenové `/api/health|ready`.
+  const routers = Object.values(compose.services).flatMap((service) =>
+    Object.entries(service.labels).filter(([key]) => key.endsWith('.rule')),
   );
-  assert.match(
-    compose.services.backend.labels[
-      'traefik.http.routers.anico-dev-backend.middlewares'
-    ],
-    /anico-session@file/,
-  );
-  assert.equal(
-    compose.services.backend.labels[
-      'traefik.http.routers.anico-dev-api-health.middlewares'
-    ],
-    'anico-dev-api-prefix',
+  for (const [key, rule] of routers)
+    if (!key.includes('anico-dev-frontend'))
+      assert.match(rule, /\/api\/(auth|animal|breeder)/);
+  assert.doesNotMatch(
+    JSON.stringify(compose),
+    /anico-dev-api-|Path\(`\/api`\)/,
   );
   const authRule =
     compose.services.auth.labels['traefik.http.routers.anico-dev-auth.rule'];
@@ -213,54 +312,24 @@ test('auth release guards API access and mounts provider secrets only into auth'
         secret.source.startsWith('auth-') || secret.source === 'sentry-dsn',
     ),
   );
-  assert.ok(
-    compose.services.backend.secrets.every(
-      (secret) => !secret.source.startsWith('auth-'),
-    ),
-  );
-  assert.throws(() => validateRelease(references.slice(0, 2), revision));
-  assert.equal(
-    Object.keys(
-      validateRelease(references.slice(0, 2), revision, { legacy: true }),
-    ).length,
-    2,
-  );
+  for (const name of ['frontend', 'animal', 'breeder'])
+    assert.ok(
+      (compose.services[name].secrets ?? []).every(
+        (secret) => !secret.source.startsWith('auth-'),
+      ),
+    );
 });
 
 test('domain release routes animal and breeder behind the session gateway with own DB secrets', () => {
-  const full = [
-    ...references,
-    ...['animal-service', 'breeder-service'].map((service, i) => ({
-      service,
-      image: `ghcr.io/geo-cube/anico-${service}`,
-      digest: `sha256:${String(i + 5).repeat(64)}`,
-      revision,
-    })),
-  ];
-  assert.equal(Object.keys(validateRelease(full, revision)).length, 5);
-  // Jen jedna doménová služba, nebo doménové služby bez auth, release odmítne.
-  assert.throws(() => validateRelease(full.slice(0, 4), revision));
-  assert.throws(() =>
-    validateRelease(
-      full.filter((item) => item.service !== 'auth-service'),
-      revision,
-    ),
-  );
-  // Starší třísložkový release se nemění (bootstrap a obnova).
-  assert.equal(
-    composeForRelease(references, revision).services.animal,
-    undefined,
-  );
-
-  const compose = composeForRelease(full, revision);
+  const compose = composeForRelease(references, revision);
   for (const name of ['animal', 'breeder']) {
     const service = compose.services[name];
     const router = `traefik.http.routers.anico-dev-${name}`;
     assert.equal(
       service.image,
-      full.find((item) => item.service === `${name}-service`).image +
+      references.find((item) => item.service === `${name}-service`).image +
         '@' +
-        full.find((item) => item.service === `${name}-service`).digest,
+        references.find((item) => item.service === `${name}-service`).digest,
     );
     assert.deepEqual(service.networks, ['app', 'data', 'events']);
     assert.deepEqual(service.secrets, [
@@ -316,8 +385,8 @@ test('domain release routes animal and breeder behind the session gateway with o
     assert.ok(
       Number(service.labels[`${router}.priority`]) >
         Number(
-          compose.services.backend.labels[
-            'traefik.http.routers.anico-dev-backend.priority'
+          compose.services.frontend.labels[
+            'traefik.http.routers.anico-dev-frontend.priority'
           ],
         ),
     );
@@ -326,10 +395,6 @@ test('domain release routes animal and breeder behind the session gateway with o
       compose.services.frontend.labels['com.anico.revision'],
     );
   }
-  assert.deepEqual(compose.services.backend.secrets, [
-    { source: 'mongodb-uri', target: 'dev-mongodb-uri' },
-    { source: 'sentry-dsn', target: 'sentry-dsn' },
-  ]);
   assert.match(
     compose.services.frontend.volumes[0].content,
     /anico-animal-service@sha256/,

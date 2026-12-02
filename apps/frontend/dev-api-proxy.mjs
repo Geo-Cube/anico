@@ -177,8 +177,6 @@ export function createDevApiProxy(
                 [
                   '/api/auth/providers',
                   '/api/auth/.well-known/jwks.json',
-                  '/api/health',
-                  '/api/ready',
                 ].includes(path)
               ) {
                 tokens.set(req, { accessToken: await session.getToken() });

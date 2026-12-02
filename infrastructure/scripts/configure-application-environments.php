@@ -73,7 +73,7 @@ try {
                     $changed = true;
                 }
             }
-            // Retired keys (SENTRY_DSN is now a backend-only secret file) must not linger.
+            // Retired keys (RETIRED_APPLICATION_VARIABLES in application-environments.ts) must not linger.
             foreach ($definition['retiredVariables'] as $key) {
                 $retired = $environment->environment_variables()->where('key', $key)->get();
                 if ($retired->isEmpty()) continue;

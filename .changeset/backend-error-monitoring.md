@@ -2,7 +2,6 @@
 '@anico/auth-service': minor
 '@anico/animal-service': minor
 '@anico/breeder-service': minor
-'@anico/breeding-service': minor
 ---
 
 Backends report unexpected errors (5xx) and info+ Pino logs to GlitchTip when

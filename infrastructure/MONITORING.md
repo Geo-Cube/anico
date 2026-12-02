@@ -18,10 +18,10 @@ Healthchecks.io: když přestanou chodit pingy z `anico-watchdog.timer`, pošle 
 - **Jedna sdílená instance** pro všechna prostředí. Chyby i logy nesou `environment` (z `APP_ENV`)
   a v GlitchTipu se podle něj filtrují. Zatím posílá jen dev; produkce se připojí, až bude existovat
   (viz [produkce](#produkce)).
-- **Backendy** (`auth`, `breeder`, `animal`, ukázkový backend) mají `@sentry/node`. Bez
+- **Backendy** (`auth`, `breeder`, `animal`) mají `@sentry/node`. Bez
   `SENTRY_DSN` je SDK vypnuté a nic neodesílá. S DSN posílají neočekávané chyby (5xx)
   a Pino logy (info a výš) interně na `http://anico-glitchtip:8000` přes síť `anico-dev-app`.
-  DSN dostávají jen tyto čtyři kontejnery jako read-only soubor `/run/secrets/sentry-dsn`
+  DSN dostávají jen tyto tři kontejnery jako read-only soubor `/run/secrets/sentry-dsn`
   (na serveru `/srv/anico/dev/applications/secrets/sentry-dsn`, UID 1000), který start kontejneru
   exportuje do `SENTRY_DSN`. Proměnnou služby ani sdílenou proměnnou Coolify nepoužíváme:
   Coolify ji předává všem komponentám včetně frontendu. Prázdný soubor = SDK vypnuté.

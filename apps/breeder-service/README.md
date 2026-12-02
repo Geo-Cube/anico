@@ -2,7 +2,7 @@
 
 Express + TypeScript + Mongoose, Zod, Pino, Vitest a Supertest.
 Samostatný workspace `@anico/breeder-service` přidává backend UC-01 (převzetí profilu a ověření chovatele);
-nenahrazuje existující `breeding-service` ani `auth-service`. Lokální konfiguraci vytvoř podle `.env.example`.
+nenahrazuje `auth-service`. Lokální konfiguraci vytvoř podle `.env.example`.
 
 Z **kořene repozitáře**:
 

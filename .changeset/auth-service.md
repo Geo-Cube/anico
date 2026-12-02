@@ -2,7 +2,6 @@
 '@anico/shared-schemas': minor
 '@anico/auth': minor
 '@anico/auth-service': minor
-'@anico/breeding-service': minor
 '@anico/frontend': minor
 ---
 
