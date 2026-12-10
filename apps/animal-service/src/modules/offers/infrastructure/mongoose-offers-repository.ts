@@ -1,4 +1,10 @@
-import { isValidObjectId, Types, type Connection } from 'mongoose';
+import {
+  isValidObjectId,
+  Types,
+  type Connection,
+  type PipelineStage,
+} from 'mongoose';
+import type { AnimalSpecies, RegionId } from '@anico/shared-schemas';
 import {
   animalModel,
   WRITABLE_ANIMAL,
@@ -11,7 +17,9 @@ import type { InquiryRecord, OfferRecord } from '../domain/offer.js';
 import type {
   ActiveOfferFilter,
   ActiveOfferSource,
+  InquirySource,
   OfferRepository,
+  ReceivedInquirySource,
 } from '../domain/ports.js';
 import { blockingOfferMatch } from './offer-filters.js';
 
@@ -59,11 +67,129 @@ function toStoredInquiry(inquiry: InquiryRecord): StoredInquiry {
   };
 }
 
+interface InquiryAggregateRow {
+  animalId: Types.ObjectId;
+  ownerUserId: string;
+  animalName: string;
+  species: AnimalSpecies;
+  breedId: string;
+  offerId: Types.ObjectId;
+  regionId: RegionId;
+  validFrom: Date;
+  validTo: Date | null;
+  offerMessage: string | null;
+  offerCreatedAt: Date;
+  offerCreatedBy: string;
+  offerWithdrawn: boolean;
+  offerWithdrawnAt?: Date | null;
+  inquiryId: Types.ObjectId;
+  senderBreederId: string;
+  inquiryMessage: string;
+  inquiryStatus: StoredInquiry['status'];
+  submittedAt: Date;
+  decidedAt?: Date | null;
+  senderVerified?: boolean;
+}
+
+function inquirySource(row: InquiryAggregateRow): InquirySource {
+  const owner = { animalId: row.animalId, ownerUserId: row.ownerUserId };
+  const storedOffer: StoredOffer = {
+    _id: row.offerId,
+    regionId: row.regionId,
+    validFrom: row.validFrom,
+    validTo: row.validTo,
+    message: row.offerMessage,
+    createdAt: row.offerCreatedAt,
+    createdBy: row.offerCreatedBy,
+    withdrawn: row.offerWithdrawn,
+    ...(row.offerWithdrawnAt !== undefined && {
+      withdrawnAt: row.offerWithdrawnAt,
+    }),
+  };
+  return {
+    inquiry: {
+      id: row.inquiryId.toString(),
+      offerId: row.offerId.toString(),
+      senderBreederId: row.senderBreederId,
+      message: row.inquiryMessage,
+      status: row.inquiryStatus,
+      submittedAt: row.submittedAt,
+      decidedAt: row.decidedAt ?? null,
+    },
+    offer: toDomain(storedOffer, owner),
+    animal: {
+      id: row.animalId.toString(),
+      name: row.animalName,
+      species: row.species,
+      breedId: row.breedId,
+    },
+  };
+}
+
 /** Nabídky jsou pole `offers` v dokumentu zvířete; každý zápis je jeden atomický update. */
 export function mongooseOffersRepository(
   connection: Connection,
 ): OfferRepository {
   const model = animalModel(connection);
+  const inquiryRows = (
+    animalMatch: Record<string, unknown>,
+    inquiryMatch: Record<string, unknown>,
+    includeSenderVerification: boolean,
+  ) => {
+    const projection = {
+      animalId: '$_id',
+      ownerUserId: 1,
+      animalName: '$name',
+      species: 1,
+      breedId: 1,
+      offerId: '$offers._id',
+      regionId: '$offers.regionId',
+      validFrom: '$offers.validFrom',
+      validTo: '$offers.validTo',
+      offerMessage: '$offers.message',
+      offerCreatedAt: '$offers.createdAt',
+      offerCreatedBy: '$offers.createdBy',
+      offerWithdrawn: '$offers.withdrawn',
+      offerWithdrawnAt: '$offers.withdrawnAt',
+      inquiryId: '$offers.inquiries._id',
+      senderBreederId: '$offers.inquiries.senderBreederId',
+      inquiryMessage: '$offers.inquiries.message',
+      inquiryStatus: '$offers.inquiries.status',
+      submittedAt: '$offers.inquiries.submittedAt',
+      decidedAt: '$offers.inquiries.decidedAt',
+      ...(includeSenderVerification && {
+        senderVerified: { $gt: [{ $size: '$senderVerification' }, 0] },
+      }),
+    };
+    const pipeline: PipelineStage[] = [
+      { $match: animalMatch },
+      { $unwind: '$offers' },
+      { $unwind: '$offers.inquiries' },
+      { $match: inquiryMatch },
+      ...(includeSenderVerification
+        ? [
+            {
+              $lookup: {
+                from: VERIFIED_BREEDERS_COLLECTION,
+                let: { senderId: '$offers.inquiries.senderBreederId' },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: { $eq: ['$breederId', '$$senderId'] },
+                    },
+                  },
+                  { $project: { _id: 1 } },
+                  { $limit: 1 },
+                ],
+                as: 'senderVerification',
+              },
+            } satisfies PipelineStage,
+          ]
+        : []),
+      { $project: projection },
+    ];
+    return model.aggregate<InquiryAggregateRow>(pipeline).exec();
+  };
   return {
     async load(animalId) {
       if (!isValidObjectId(animalId)) return null;
@@ -314,6 +440,7 @@ export function mongooseOffersRepository(
           message: inquiry.message,
           status: inquiry.status,
           submittedAt: inquiry.submittedAt,
+          decidedAt: inquiry.decidedAt ?? null,
         },
         offer: toDomain(offer, {
           animalId: doc._id,
@@ -321,6 +448,57 @@ export function mongooseOffersRepository(
         }),
         animalName: doc.name,
       };
+    },
+
+    async listSentInquiries(senderBreederId) {
+      const rows = await inquiryRows(
+        { 'offers.inquiries.senderBreederId': senderBreederId },
+        { 'offers.inquiries.senderBreederId': senderBreederId },
+        false,
+      );
+      return rows.map(inquirySource);
+    },
+
+    async listReceivedInquiries(ownerUserId) {
+      const rows = await inquiryRows(
+        { ownerUserId, 'offers.inquiries': { $exists: true } },
+        {},
+        true,
+      );
+      return rows.map((row): ReceivedInquirySource => ({
+        ...inquirySource(row),
+        senderVerified: row.senderVerified === true,
+      }));
+    },
+
+    async findSentInquiryById(inquiryId, senderBreederId) {
+      if (!isValidObjectId(inquiryId)) return null;
+      const id = new Types.ObjectId(inquiryId);
+      const [row] = await inquiryRows(
+        { 'offers.inquiries._id': id },
+        {
+          'offers.inquiries._id': id,
+          'offers.inquiries.senderBreederId': senderBreederId,
+        },
+        false,
+      );
+      return row ? inquirySource(row) : null;
+    },
+
+    async findReceivedInquiry(inquiryId, ownerUserId) {
+      if (!isValidObjectId(inquiryId)) return null;
+      const id = new Types.ObjectId(inquiryId);
+      const [row] = await inquiryRows(
+        { ownerUserId, 'offers.inquiries._id': id },
+        { 'offers.inquiries._id': id },
+        true,
+      );
+      return row
+        ? {
+            ...inquirySource(row),
+            senderVerified: row.senderVerified === true,
+          }
+        : null;
     },
 
     async appendInquiry(target, inquiry, senderBreederId, now) {

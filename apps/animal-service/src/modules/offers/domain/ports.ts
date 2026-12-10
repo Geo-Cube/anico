@@ -79,6 +79,18 @@ export interface SentInquirySource {
   animalName: string;
 }
 
+/** Poptávka s aktuálními údaji nabídky a zvířete pro seznamy a detail US-08. */
+export interface InquirySource {
+  inquiry: InquiryRecord;
+  offer: OfferRecord;
+  animal: OfferAnimal;
+}
+
+/** Poptávka přijatá vlastníkem nabídky; `senderVerified` je stav aktuální projekce. */
+export interface ReceivedInquirySource extends InquirySource {
+  senderVerified: boolean;
+}
+
 export interface OfferRepository {
   /** Nabídky zvířete a jeho vlastník; `null`, když zvíře neexistuje. */
   load(animalId: string): Promise<AnimalOffers | null>;
@@ -128,6 +140,20 @@ export interface OfferRepository {
     inquiryId: string,
     senderBreederId: string,
   ): Promise<SentInquirySource | null>;
+  /** Odeslané poptávky čtenáře, bez údajů ostatních odesílatelů. */
+  listSentInquiries(senderBreederId: string): Promise<InquirySource[]>;
+  /** Přijaté poptávky vlastníka, včetně pouze boolean projekce ověření odesílatele. */
+  listReceivedInquiries(ownerUserId: string): Promise<ReceivedInquirySource[]>;
+  /** Detail poptávky jen jejímu odesílateli; `null` zahrnuje cizí záznam. */
+  findSentInquiryById(
+    inquiryId: string,
+    senderBreederId: string,
+  ): Promise<InquirySource | null>;
+  /** Detail poptávky jen vlastníkovi nabídky; `null` zahrnuje cizí záznam. */
+  findReceivedInquiry(
+    inquiryId: string,
+    ownerUserId: string,
+  ): Promise<ReceivedInquirySource | null>;
   /**
    * Jeden podmíněný zápis: aktivní cizí nabídka, bez PENDING poptávky stejného odesílatele.
    * `false` znamená duplicitní/inaktivní stav nebo změnu vlastníka/nabídky.

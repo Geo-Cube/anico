@@ -25,6 +25,10 @@ import {
   DocumentReviewListSchema,
   DocumentReviewSchema,
   InquiryUnavailableReasonSchema,
+  InquiryExpiryReasonSchema,
+  InquiryRecordStatusSchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
   MAX_DOCUMENTS_PER_SUBMISSION,
   MAX_PHOTOS_PER_ANIMAL,
   MyOfferListSchema,
@@ -37,6 +41,8 @@ import {
   OfferStatusSchema,
   RegionIdSchema,
   SentInquirySchema,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
   InquiryIdSchema,
   ServiceHealthResponseSchema,
   UpdateAnimalSchema,
@@ -173,11 +179,17 @@ const components = [
   ['OfferListItem', OfferListItemSchema],
   ['OfferList', OfferListSchema],
   ['InquiryUnavailableReason', InquiryUnavailableReasonSchema],
+  ['InquiryRecordStatus', InquiryRecordStatusSchema],
+  ['InquiryExpiryReason', InquiryExpiryReasonSchema],
   ['OfferDetail', OfferDetailSchema],
   ['OfferConflict', OfferConflictSchema],
   ['CreateInquiry', CreateInquirySchema],
   ['InquiryId', InquiryIdSchema],
   ['SentInquiry', SentInquirySchema],
+  ['ReceivedInquiryList', ReceivedInquiryListSchema],
+  ['SentInquiryList', SentInquiryListSchema],
+  ['ReceivedInquiryDetail', ReceivedInquiryDetailSchema],
+  ['SentInquiryDetail', SentInquiryDetailSchema],
   ['OfferNotActive', OfferNotActiveSchema],
   ['ServiceHealthResponse', ServiceHealthResponseSchema],
   ['Error', ErrorSchema],
@@ -253,7 +265,7 @@ const responses = {
     'Nabídka neexistuje, nebo ji čtenář nesmí vidět – cizí nabídka, která není `ACTIVE`, nebo nabídka neověřeného vlastníka (`{"error":"Offer not found"}`), případně nabídnuté zvíře takovou fotografii nemá (`{"error":"Photo not found"}`).',
   ),
   InquiryNotFound: errorResponse(
-    'Poptávka k této nabídce neexistuje, nebo ji neodeslal čtenář – `{"error":"Inquiry not found"}`.',
+    'Poptávka neexistuje nebo ji čtenář nesmí zobrazit – `{"error":"Inquiry not found"}`.',
   ),
   PayloadTooLarge: errorResponse(
     `Soubor je větší než ${MAX_MIB} MiB, nebo JSON tělo překračuje limit – \`{"error":"Payload too large"}\`. Nic se neuloží.`,
@@ -908,6 +920,88 @@ export function openApiDocument(): JsonObject {
           },
         },
       },
+      '/inquiries/received': {
+        get: {
+          tags: ['offers'],
+          operationId: 'listReceivedInquiries',
+          summary: 'Přijaté poptávky',
+          description:
+            'Seznam poptávek k nabídkám přihlášeného ověřeného chovatele. Řadí se od nejnovějších a vrací počet čekajících. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+          responses: {
+            '200': {
+              description: 'Přijaté poptávky.',
+              content: json(ref('ReceivedInquiryList')),
+            },
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/sent': {
+        get: {
+          tags: ['offers'],
+          operationId: 'listSentInquiries',
+          summary: 'Odeslané poptávky',
+          description:
+            'Seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+          responses: {
+            '200': {
+              description: 'Odeslané poptávky.',
+              content: json(ref('SentInquiryList')),
+            },
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/received/{inquiryId}': {
+        parameters: [inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getReceivedInquiry',
+          summary: 'Detail přijaté poptávky',
+          description:
+            'Detail dostupný pouze vlastníkovi nabídky. Odesílatel je popsán jen hodnotou `senderVerified`; osobní údaje ani kontakty se nevrací. Čtení stav nemění.',
+          responses: {
+            '200': {
+              description: 'Detail přijaté poptávky.',
+              content: json(ref('ReceivedInquiryDetail')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '404': responseRef('InquiryNotFound'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/sent/{inquiryId}': {
+        parameters: [inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getSentInquiryDetail',
+          summary: 'Detail odeslané poptávky',
+          description:
+            'Detail dostupný pouze odesílateli. Obsahuje aktuální údaje zvířete a nabídky, nikoli kontakty protistrany. Čtení stav nemění.',
+          responses: {
+            '200': {
+              description: 'Detail odeslané poptávky.',
+              content: json(ref('SentInquiryDetail')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '404': responseRef('InquiryNotFound'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
       '/offers/{offerId}': {
         parameters: [offerIdParameter],
         get: {
@@ -1030,7 +1124,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'getSentInquiry',
           summary: 'Odeslaná poptávka (pro odesílatele)',
           description:
-            'Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Odpověď nenese odesílatele, vlastníka ani kontakty.',
+            'Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Po rozhodnutí použije odesílatel `GET /inquiries/sent/{inquiryId}`.',
           responses: {
             '200': {
               description:
@@ -1041,6 +1135,9 @@ export function openApiDocument(): JsonObject {
             '401': responseRef('Unauthorized'),
             '403': responseRef('BreederForbidden'),
             '404': responseRef('InquiryNotFound'),
+            '409': errorResponse(
+              'Poptávka již byla rozhodnuta; pro zobrazení výsledku použijte `GET /inquiries/sent/{inquiryId}`.',
+            ),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
           },

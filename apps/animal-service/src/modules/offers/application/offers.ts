@@ -8,6 +8,12 @@ import type { OfferRepository } from '../domain/ports.js';
 import { createOffer } from './create-offer.js';
 import { getOfferDetail } from './get-offer-detail.js';
 import { getSentInquiry } from './get-sent-inquiry.js';
+import {
+  getReceivedInquiryDetail,
+  getSentInquiryDetail,
+  listReceivedInquiries,
+  listSentInquiries,
+} from './inquiries.js';
 import { listActiveOffers } from './list-active-offers.js';
 import { listMyOffers } from './list-my-offers.js';
 import { openOfferPhoto } from './open-offer-photo.js';
@@ -46,5 +52,9 @@ export function offerUseCases(
     openPhoto: openOfferPhoto.bind(undefined, context),
     submitInquiry: submitInquiry.bind(undefined, context),
     sentInquiry: getSentInquiry.bind(undefined, context),
+    listReceivedInquiries: listReceivedInquiries.bind(undefined, context),
+    listSentInquiries: listSentInquiries.bind(undefined, context),
+    receivedInquiryDetail: getReceivedInquiryDetail.bind(undefined, context),
+    sentInquiryDetail: getSentInquiryDetail.bind(undefined, context),
   };
 }
