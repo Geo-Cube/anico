@@ -17,6 +17,7 @@ import { buttonVariants } from '@/shared/ui/button';
 import { LoadingText, StatePanel } from '@/shared/ui/state-panel';
 import { AppLayout } from './AppLayout';
 import { RouteError } from './RouteError';
+import { inquiriesRoutes } from '@/features/inquiries/routes';
 
 const loading = (
   <LoadingText spinner className="min-h-screen justify-center">
@@ -46,6 +47,7 @@ export const routes: RouteObject[] = [
                   },
                   ...animalsRoutes,
                   ...offersRoutes,
+                  ...inquiriesRoutes,
                   {
                     path: 'administrace/chovatele',
                     element: <RequireRole roles={['admin', 'owner']} />,
