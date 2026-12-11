@@ -28,7 +28,12 @@ export const OfferIdSchema = z.string().regex(/^[a-f0-9]{24}$/i);
 
 export const InquiryIdSchema = z.string().regex(/^[a-f0-9]{24}$/i);
 
-export const InquiryStatusSchema = z.enum(['PENDING', 'EXPIRED']);
+export const InquiryStatusSchema = z.enum([
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'EXPIRED',
+]);
 export type InquiryStatus = z.infer<typeof InquiryStatusSchema>;
 
 export const MAX_INQUIRY_MESSAGE_LENGTH = 1000;
@@ -259,3 +264,24 @@ export const OfferListSchema = z.strictObject({
   nextCursor: OfferIdSchema.nullable(),
 });
 export type OfferList = z.infer<typeof OfferListSchema>;
+
+/** Vstup pro rozhodnutí inzerenta o doručené poptávce (US-09). */
+export const DecideInquirySchema = z.discriminatedUnion('decision', [
+  z.strictObject({
+    decision: z.literal('APPROVED'),
+    consent: z.literal(true),
+  }),
+  z.strictObject({
+    decision: z.literal('REJECTED'),
+  }),
+]);
+export type DecideInquiryInput = z.infer<typeof DecideInquirySchema>;
+
+/** Výsledek rozhodnutí o poptávce vrácený endpointem (US-09). */
+export const DecideInquiryResponseSchema = z.strictObject({
+  id: InquiryIdSchema,
+  offerId: OfferIdSchema,
+  status: z.enum(['APPROVED', 'REJECTED']),
+  decidedAt: z.iso.datetime(),
+});
+export type DecideInquiryResponse = z.infer<typeof DecideInquiryResponseSchema>;

@@ -87,6 +87,8 @@ describe('OpenAPI document of animal-service', () => {
       ...routesOf(
         OffersRouter({
           repository: {
+            decideInquiry: () =>
+              Promise.resolve({ kind: 'offer_not_found' as const }),
             findActive: () => Promise.resolve([]),
             load: unused,
             append: unused,

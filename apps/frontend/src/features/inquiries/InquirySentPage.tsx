@@ -1,4 +1,5 @@
 import type { InquiryStatus } from '@anico/shared-schemas';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, Clock, X } from 'lucide-react';
 import { useState } from 'react';
@@ -28,6 +29,8 @@ const STATUS_CHIP: Record<
   { icon: typeof Clock; tone: ChipTone }
 > = {
   PENDING: { icon: Clock, tone: 'pending' },
+  APPROVED: { icon: CheckCircle2, tone: 'ok' },
+  REJECTED: { icon: XCircle, tone: 'bad' },
   EXPIRED: { icon: X, tone: 'neutral' },
 };
 

@@ -14,6 +14,7 @@ import type {
   OfferRepository,
 } from '../domain/ports.js';
 import { blockingOfferMatch } from './offer-filters.js';
+import type { DecideInquiryOutcome } from '../domain/ports.js';
 
 /** Vlastník a identita zvířete, ke kterému nabídka patří (`offers` je podřízené pole). */
 interface OfferOwner {
@@ -56,6 +57,7 @@ function toStoredInquiry(inquiry: InquiryRecord): StoredInquiry {
     message: inquiry.message,
     status: inquiry.status,
     submittedAt: inquiry.submittedAt,
+    decidedAt: inquiry.decidedAt ?? null,
   };
 }
 
@@ -314,6 +316,7 @@ export function mongooseOffersRepository(
           message: inquiry.message,
           status: inquiry.status,
           submittedAt: inquiry.submittedAt,
+          decidedAt: inquiry.decidedAt ?? null,
         },
         offer: toDomain(offer, {
           animalId: doc._id,
@@ -494,6 +497,98 @@ export function mongooseOffersRepository(
           },
         };
       });
+    },
+
+    async decideInquiry({
+      offerId,
+      inquiryId,
+      ownerUserId,
+      decision,
+      decidedAt,
+    }): Promise<DecideInquiryOutcome> {
+      if (!isValidObjectId(offerId)) return { kind: 'offer_not_found' };
+      if (!isValidObjectId(inquiryId)) return { kind: 'inquiry_not_found' };
+
+      const offerObjectId = new Types.ObjectId(offerId);
+      const inquiryObjectId = new Types.ObjectId(inquiryId);
+
+      // Atomický podmíněný zápis: ověří vlastníka, aktivní nabídku i stav PENDING najednou.
+      // Používáme přímo `model.collection`, protože Mongoose neumí přetypovat `$or` v `arrayFilters`.
+      const updated = await model.collection.findOneAndUpdate(
+        {
+          ownerUserId,
+          offers: {
+            $elemMatch: {
+              _id: offerObjectId,
+              ...blockingOfferMatch(decidedAt),
+              validFrom: { $lte: decidedAt },
+              inquiries: {
+                $elemMatch: {
+                  _id: inquiryObjectId,
+                  status: 'PENDING',
+                },
+              },
+            },
+          },
+        },
+        {
+          $set: {
+            'offers.$[offer].inquiries.$[inquiry].status': decision,
+            'offers.$[offer].inquiries.$[inquiry].decidedAt': decidedAt,
+          },
+        },
+        {
+          returnDocument: 'after',
+          arrayFilters: [
+            { 'offer._id': offerObjectId },
+            { 'inquiry._id': inquiryObjectId, 'inquiry.status': 'PENDING' },
+          ],
+          projection: {
+            offers: { $elemMatch: { _id: offerObjectId } },
+          },
+        },
+      );
+
+      if (updated) {
+        return {
+          kind: 'decided',
+          inquiry: {
+            id: inquiryObjectId.toString(),
+            offerId: offerObjectId.toString(),
+            status: decision,
+            decidedAt: decidedAt.toISOString(),
+          },
+        };
+      }
+
+      // Pokud atomický zápis neprošel, rozlišíme přesný důvod (404 / 403 / 409):
+      const doc = await model
+        .findOne(
+          { 'offers._id': offerObjectId },
+          {
+            ownerUserId: 1,
+            offers: { $elemMatch: { _id: offerObjectId } },
+          },
+        )
+        .lean();
+
+      const offer = doc?.offers?.[0];
+      if (!doc || !offer) return { kind: 'offer_not_found' };
+      if (doc.ownerUserId !== ownerUserId) return { kind: 'forbidden' };
+
+      const isOfferActive =
+        offer.withdrawnAt == null &&
+        offer.validFrom.getTime() <= decidedAt.getTime() &&
+        (offer.validTo == null ||
+          offer.validTo.getTime() > decidedAt.getTime());
+      if (!isOfferActive) return { kind: 'offer_not_active' };
+
+      const inquiry = (offer.inquiries ?? []).find((item) =>
+        item._id.equals(inquiryObjectId),
+      );
+      if (!inquiry) return { kind: 'inquiry_not_found' };
+
+      return { kind: 'already_decided' };
     },
   };
 }

@@ -186,7 +186,7 @@ function memoryRepository(initial: FakeAnimal[] = []) {
           );
           return found
             ? {
-                inquiry: { ...found, offerId },
+                inquiry: { ...found, offerId, decidedAt: null },
                 offer,
                 animalName: animal.name,
               }
@@ -233,6 +233,7 @@ function memoryRepository(initial: FakeAnimal[] = []) {
       ];
       return true;
     }),
+    decideInquiry: vi.fn(),
   };
   return { repository, animals, detailAnimals, photoRecords, storedInquiries };
 }
