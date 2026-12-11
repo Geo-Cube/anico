@@ -75,6 +75,13 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   integrační, jednotkové, schémové, frontendové a E2E testy `GET /offers` a `/nabidky`.
 - Starší nezačleněné větve (`feat/add-animal`, `feature/animal-profile-ui`, `pr-do-dev` – dřívější verze UC-05)
   mají po jednom commitu z 2.–25. 11.; podle názvů je nejspíš nahradily začleněné PR. Smazání jen po potvrzení autorů.
+- **UC-10 Kontakt po schválení poptávky (backend)** – větev `feature/us10-get-inquiries`:
+  `GET /api/animal/inquiries/:inquiryId/contact` vrací účastníkovi schválené poptávky aktuální kontakt protistrany
+  (jméno, příjmení, e-mail, název stanice) s `Cache-Control: no-store`
+  ([návrh](design/uc-10-kontakt-po-schvaleni.md), [ADR-0010](adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
+  Kontakt se čte z breeder-service přes NATS request-reply a nic se necachuje. Stav poptávky nově zná
+  `APPROVED`/`REJECTED` a `decidedAt`. Zapisuje je až US-08, do té doby endpoint vrací jen 404/409.
+  Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`).
 
 ## 4. Zbývá – implementace
 
@@ -107,7 +114,7 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   `breeder-service` používá `loggingDecisionNotifier`, který jen loguje; v UI je zpráva simulovaná.
 - **[Dokončení profilu po přihlášení](ONBOARDING-PROFILU.md)** (`onboardingCompletedAt`, `ProfileGate`) – závisí
   na rozhodnutí o IČO a dalších údajích níže.
-- **Vyřízení poptávek a sdílení kontaktů (US-08–US-10).**
+- **Vyřízení poptávek (US-08, US-09)**; kontakt po schválení (UC-10) má backend, frontend zatím ne.
 
 Čeká na rozhodnutí vlastníka produktu:
 
@@ -135,7 +142,7 @@ jsou přihlášení uživatele aplikace.
 
 Opakovat CI a nasadit `dev` s PR #63 (§ 5) → PR dokumentace a testů US-05 (§ 3) → US-04 frontend → kolo
 testování na devu včetně prvního schválení, UC-02/UC-03, US-05 a US-06 → opravy nalezených chyb. E-maily,
-onboarding, US-08–US-10, Apple ani produkci nyní neřešíme.
+onboarding, US-08–US-09, frontend UC-10, Apple ani produkci nyní neřešíme.
 
 [Auth kontrakt a příkazy](AUTENTIZACE.md) · [vývojářský návod](MANUAL-PRO-VYVOJARE.md) ·
 [lokální přihlášení](LOKALNI-PRIHLASENI.md) · [nasazování](NASAZOVANI.md) ·
