@@ -1,3 +1,4 @@
+import type { Identity } from '@anico/auth';
 import type { FileStorage } from '../../../files/file-storage.js';
 import { verifiedBreeder } from '../../animal/application/verified-breeder.js';
 import type {
@@ -13,6 +14,25 @@ import { listMyOffers } from './list-my-offers.js';
 import { openOfferPhoto } from './open-offer-photo.js';
 import { submitInquiry } from './submit-inquiry.js';
 import { withdrawOffer } from './withdraw-offer.js';
+
+import {
+  OfferError,
+  inquiryNotFound,
+  offerNotActive,
+  offerNotFound,
+} from '../domain/errors.js';
+
+import type {
+  AnimalDocumentType,
+  AnimalPhotoSize,
+  CreateInquiryInput,
+  CreateOfferInput,
+  DecideInquiryInput,
+  DecideInquiryResponse,
+  InquiryUnavailableReason,
+  ListOffersQuery,
+  OfferStatus,
+} from '@anico/shared-schemas';
 
 interface OfferDependencies {
   repository: OfferRepository;
@@ -46,5 +66,39 @@ export function offerUseCases(
     openPhoto: openOfferPhoto.bind(undefined, context),
     submitInquiry: submitInquiry.bind(undefined, context),
     sentInquiry: getSentInquiry.bind(undefined, context),
+
+    /** Rozhodnutí vlastníka nabídky o doručené poptávce — schválení nebo zamítnutí (UC-09). */
+    async decideInquiry(
+      actor: Identity | undefined,
+      offerId: string,
+      inquiryId: string,
+      readInput: () => Promise<DecideInquiryInput>,
+    ): Promise<DecideInquiryResponse> {
+      const identity = await context.breeder(actor);
+      const input = await readInput();
+      const now = context.clock();
+
+      const outcome = await context.repository.decideInquiry({
+        offerId,
+        inquiryId,
+        ownerUserId: identity.userId,
+        decision: input.decision,
+        decidedAt: now,
+      });
+
+      switch (outcome.kind) {
+        case 'decided':
+          return outcome.inquiry;
+        case 'offer_not_found':
+        case 'forbidden':
+          throw offerNotFound();
+        case 'inquiry_not_found':
+          throw inquiryNotFound();
+        case 'offer_not_active':
+          throw offerNotActive();
+        case 'already_decided':
+          throw new OfferError('CONFLICT', 'Inquiry has already been decided');
+      }
+    },
   };
 }

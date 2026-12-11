@@ -37,6 +37,7 @@ export async function submitInquiry(
     message: input.message,
     status: 'PENDING',
     submittedAt: now,
+    decidedAt: null,
   };
   if (await repository.appendInquiry(target, inquiry, identity.userId, now)) {
     return {

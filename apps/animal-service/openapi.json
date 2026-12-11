@@ -1132,6 +1132,72 @@
         }
       }
     },
+    "/offers/{offerId}/inquiries/{inquiryId}/decision": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        },
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "patch": {
+        "tags": ["offers"],
+        "operationId": "decideInquiry",
+        "summary": "Rozhodnout o poptávce",
+        "description": "Vlastník aktivní nabídky s ověřeným účtem schválí (`APPROVED`, s povinným souhlasem `consent: true`) nebo zamítne (`REJECTED`) doručenou `PENDING` poptávku. Rozhodnutí je nevratné.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DecideInquiry" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Poptávka s uloženým rozhodnutím.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecideInquiryResponse"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/OfferNotFound" },
+          "409": {
+            "description": "Nabídka již není aktivní nebo o poptávce již bylo rozhodnuto.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "Tělo přesahuje limit – `{\"error\":\"Payload too large\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
     "/offers/{offerId}/inquiries/{inquiryId}": {
       "parameters": [
         {
@@ -2179,7 +2245,10 @@
           "animalName": { "type": "string" },
           "regionId": { "$ref": "#/components/schemas/RegionId" },
           "message": { "type": "string" },
-          "status": { "type": "string", "enum": ["PENDING", "EXPIRED"] },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
+          },
           "submittedAt": { "type": "string", "format": "date-time" }
         },
         "required": [
@@ -2242,6 +2311,38 @@
           }
         },
         "required": ["error", "issues"],
+        "additionalProperties": false
+      },
+      "DecideInquiry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "const": "APPROVED" },
+              "consent": { "type": "boolean", "const": true }
+            },
+            "required": ["decision", "consent"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "const": "REJECTED" }
+            },
+            "required": ["decision"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DecideInquiryResponse": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "status": { "type": "string", "enum": ["APPROVED", "REJECTED"] },
+          "decidedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "offerId", "status", "decidedAt"],
         "additionalProperties": false
       }
     },
