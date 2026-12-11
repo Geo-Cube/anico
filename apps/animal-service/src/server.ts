@@ -9,6 +9,7 @@ import { loadMigrations } from './database/registry.js';
 import { databaseTarget } from './database/policy.js';
 import { mongoVerifiedBreeders } from './modules/animal/infrastructure/verified-breeders.js';
 import { configuredVerificationConsumer } from './modules/animal/infrastructure/nats-verification-consumer.js';
+import { configuredBreederContacts } from './modules/offers/infrastructure/nats-breeder-contacts.js';
 import { apiDocsEnabled } from './openapi/docs-router.js';
 import { closeObservability, initObservability } from './observability.js';
 
@@ -77,6 +78,10 @@ try {
     project: verification.project,
     logger,
   });
+  const contacts = await configuredBreederContacts({
+    file: env.ANIMAL_VERIFICATION_BROKER_FILE,
+    logger,
+  });
   const app = createApp({
     ...(authenticate ? { authenticate } : {}),
     logger,
@@ -84,6 +89,7 @@ try {
     modules: createModules(connection, {
       logger,
       verification,
+      contacts,
     }),
     isReady: () =>
       !stopping && connection.readyState === 1 && consumer.isReady(),
@@ -106,6 +112,7 @@ try {
         server.close((error) => (error ? reject(error) : resolve()));
       });
       await consumer.close();
+      await contacts.close();
       await connection.close();
       logger.info('Server stopped');
       process.exitCode = code;

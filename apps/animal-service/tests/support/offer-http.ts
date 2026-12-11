@@ -14,7 +14,12 @@ import {
   type Identity,
 } from '@anico/auth';
 import { testIdentity } from '@anico/auth/testing';
-import { animalBreeds, type OfferStatus } from '@anico/shared-schemas';
+import {
+  animalBreeds,
+  type BreederContact,
+  type InquiryStatus,
+  type OfferStatus,
+} from '@anico/shared-schemas';
 import { createApp } from '../../src/app.js';
 import { gridFsFileStorage } from '../../src/files/gridfs-file-storage.js';
 import { createModules } from '../../src/modules/index.js';
@@ -137,8 +142,9 @@ interface StoredOfferDocument {
     _id: Types.ObjectId;
     senderBreederId: string;
     message: string;
-    status: 'PENDING' | 'EXPIRED';
+    status: InquiryStatus;
     submittedAt: Date;
+    decidedAt?: Date | null;
   }[];
 }
 
@@ -173,6 +179,18 @@ export function setupOfferHttp() {
   let verify: ReturnType<typeof createIdentityVerifier>;
   let verificationDown = false;
   let unavailableBreeder: string | undefined;
+  /** Profily chovatelů „v breeder-service“; testy je mění a čtou se při každém dotazu. */
+  const contactBook = new Map<string, BreederContact>();
+  /** ID, na jejichž kontakt se služba zeptala (kontakt se nesmí číst před autorizací). */
+  const contactLookups: string[] = [];
+  let contactsDown = false;
+  const contacts = {
+    async find(breederId: string) {
+      contactLookups.push(breederId);
+      if (contactsDown) throw new Error('breeder-service unavailable');
+      return contactBook.get(breederId) ?? null;
+    },
+  };
   const tokens = new Map<string, string>();
   const verification = {
     async isVerified(breederId: string) {
@@ -224,6 +242,7 @@ export function setupOfferHttp() {
       modules: createModules(connection, {
         logger: pino({ level: 'silent' }),
         verification,
+        contacts,
       }),
       isReady: () => true,
     });
@@ -233,6 +252,9 @@ export function setupOfferHttp() {
   beforeEach(async () => {
     verificationDown = false;
     unavailableBreeder = undefined;
+    contactsDown = false;
+    contactBook.clear();
+    contactLookups.length = 0;
     // čerstvé tokeny pro každý test: pomocníci pak vrací supertest `Test` synchronně
     for (const identity of [owner, stranger, unverified, bystander])
       tokens.set(identity.userId, await sign(identity));
@@ -272,6 +294,7 @@ export function setupOfferHttp() {
         photoVariants: gridFsFileStorage(connection, 'animalPhotoVariants'),
         resizer: sharpPhotoResizer(),
         verification,
+        contacts,
         newId,
         now: () => now,
       }),
@@ -392,13 +415,15 @@ export function setupOfferHttp() {
 
   const storedInquiry = (
     senderBreederId: string,
-    status: 'PENDING' | 'EXPIRED',
+    status: InquiryStatus,
+    decidedAt: Date | null = null,
   ) => ({
     _id: new Types.ObjectId(),
     senderBreederId,
     message: 'Zpráva poptávky',
     status,
     submittedAt: FAR_PAST,
+    decidedAt,
   });
 
   /** Zvíře s fotografiemi nahranými skutečným HTTP multipartem (originál i zmenšeniny v GridFS). */
@@ -446,6 +471,8 @@ export function setupOfferHttp() {
     documentVersion,
     storedInquiry,
     createAnimalWithPhotos,
+    contactBook,
+    contactLookups,
     get app() {
       return app;
     },
@@ -472,6 +499,9 @@ export function setupOfferHttp() {
     },
     set unavailableBreeder(value: typeof unavailableBreeder) {
       unavailableBreeder = value;
+    },
+    set contactsDown(value: boolean) {
+      contactsDown = value;
     },
   };
 }

@@ -18,6 +18,11 @@ import {
 } from './modules/breeders/application/verification-dispatcher.js';
 import { mongoVerificationOutbox } from './modules/breeders/infrastructure/verification-outbox.js';
 import { configuredVerificationPublisher } from './modules/breeders/infrastructure/nats-verification-publisher.js';
+import {
+  configuredContactResponder,
+  type ContactResponder,
+} from './modules/breeders/infrastructure/nats-contact-responder.js';
+import { getBreederContact } from './modules/breeders/application/get-breeder-contact.js';
 import { closeObservability, initObservability } from './observability.js';
 
 const env = z
@@ -49,6 +54,7 @@ const logger = pino({
 
 const connection = mongoose.createConnection();
 let dispatcher: VerificationDispatcher | undefined;
+let contactResponder: ContactResponder | undefined;
 
 try {
   const authenticate = requestAuthenticator(process.env);
@@ -69,8 +75,10 @@ try {
       );
     }
   }
+  // jeden repozitář: model `Breeder` lze na spojení zaregistrovat jen jednou
+  const repository = mongooseBreederRepository(connection);
   const modules = createModules(connection, {
-    repository: mongooseBreederRepository(connection),
+    repository,
     files: gridFsFileStorage(connection),
     notifier: loggingDecisionNotifier(logger),
     logger,
@@ -90,6 +98,15 @@ try {
   } else {
     logger.warn(
       'Verification publisher disabled: broker file missing; pending events retained',
+    );
+  }
+  contactResponder = configuredContactResponder(process.env, {
+    findContact: getBreederContact(repository),
+    logger,
+  });
+  if (!contactResponder) {
+    logger.warn(
+      'Contact responder disabled: broker file missing; inquiry contacts unavailable',
     );
   }
   logger.warn(
@@ -121,12 +138,14 @@ try {
         server.close((error) => (error ? reject(error) : resolve()));
       });
       await dispatcher?.stop();
+      await contactResponder?.close();
       await connection.close();
       logger.info('Server stopped');
       process.exitCode = code;
     } catch (error) {
       logger.error({ err: error }, 'Shutdown failed');
       await dispatcher?.stop().catch(() => undefined);
+      await contactResponder?.close().catch(() => undefined);
       await connection.close().catch(() => undefined);
       process.exitCode = 1;
     } finally {
@@ -143,6 +162,7 @@ try {
   );
   await closeObservability(2_000);
   await dispatcher?.stop().catch(() => undefined);
+  await contactResponder?.close().catch(() => undefined);
   await connection.close();
   process.exitCode = 1;
 }

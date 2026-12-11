@@ -17,6 +17,7 @@ const credentialsSchema = z.strictObject({
   user: z.literal('breeder-publisher'),
   password: z.string().regex(/^[a-f0-9]{64}$/),
 });
+export type BreederBrokerCredentials = z.infer<typeof credentialsSchema>;
 
 export function natsVerificationPublisher(options: {
   server: string;
@@ -59,15 +60,17 @@ export function natsVerificationPublisher(options: {
   };
 }
 
-export function configuredVerificationPublisher(
+/**
+ * Credentials scoped účtu `breeder-publisher` (publisher ověření i odpovědi na kontakt, UC-10);
+ * bez souboru je broker vypnutý (`undefined`).
+ */
+export function breederBrokerCredentials(
   env: NodeJS.ProcessEnv,
-): VerificationPublisher | undefined {
+): BreederBrokerCredentials | undefined {
   if (!env.BREEDER_VERIFICATION_BROKER_FILE) return undefined;
   try {
-    return natsVerificationPublisher(
-      credentialsSchema.parse(
-        JSON.parse(readFileSync(env.BREEDER_VERIFICATION_BROKER_FILE, 'utf8')),
-      ),
+    return credentialsSchema.parse(
+      JSON.parse(readFileSync(env.BREEDER_VERIFICATION_BROKER_FILE, 'utf8')),
     );
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
@@ -77,4 +80,11 @@ export function configuredVerificationPublisher(
       'Invalid verification broker credentials; private values hidden',
     );
   }
+}
+
+export function configuredVerificationPublisher(
+  env: NodeJS.ProcessEnv,
+): VerificationPublisher | undefined {
+  const credentials = breederBrokerCredentials(env);
+  return credentials && natsVerificationPublisher(credentials);
 }

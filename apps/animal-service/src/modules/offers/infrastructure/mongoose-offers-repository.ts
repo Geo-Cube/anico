@@ -56,6 +56,22 @@ function toStoredInquiry(inquiry: InquiryRecord): StoredInquiry {
     message: inquiry.message,
     status: inquiry.status,
     submittedAt: inquiry.submittedAt,
+    decidedAt: inquiry.decidedAt,
+  };
+}
+
+function toInquiryRecord(
+  stored: StoredInquiry,
+  offer: StoredOffer,
+): InquiryRecord {
+  return {
+    id: stored._id.toString(),
+    offerId: offer._id.toString(),
+    senderBreederId: stored.senderBreederId,
+    message: stored.message,
+    status: stored.status,
+    submittedAt: stored.submittedAt,
+    decidedAt: stored.decidedAt ?? null,
   };
 }
 
@@ -307,14 +323,35 @@ export function mongooseOffersRepository(
       );
       if (!doc || !offer || !inquiry) return null;
       return {
-        inquiry: {
-          id: inquiry._id.toString(),
-          offerId: offer._id.toString(),
-          senderBreederId: inquiry.senderBreederId,
-          message: inquiry.message,
-          status: inquiry.status,
-          submittedAt: inquiry.submittedAt,
-        },
+        inquiry: toInquiryRecord(inquiry, offer),
+        offer: toDomain(offer, {
+          animalId: doc._id,
+          ownerUserId: doc.ownerUserId,
+        }),
+        animalName: doc.name,
+      };
+    },
+
+    async findInquiry(inquiryId) {
+      if (!isValidObjectId(inquiryId)) return null;
+      const id = new Types.ObjectId(inquiryId);
+      // index `animals_offer_inquiry_id`; čtenář, stav nabídky ani `active` zvířete se nefiltrují
+      // (UC-10). `$elemMatch` načte celou nabídku, ven z repozitáře jde jen tato poptávka.
+      const doc = await model
+        .findOne(
+          { 'offers.inquiries._id': id },
+          {
+            name: 1,
+            ownerUserId: 1,
+            offers: { $elemMatch: { 'inquiries._id': id } },
+          },
+        )
+        .lean();
+      const offer = doc?.offers?.[0];
+      const inquiry = offer?.inquiries?.find((stored) => stored._id.equals(id));
+      if (!doc || !offer || !inquiry) return null;
+      return {
+        inquiry: toInquiryRecord(inquiry, offer),
         offer: toDomain(offer, {
           animalId: doc._id,
           ownerUserId: doc.ownerUserId,

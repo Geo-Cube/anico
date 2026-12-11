@@ -4,8 +4,9 @@ import type {
   BreederVerification,
   PhotoResizer,
 } from '../../animal/domain/ports.js';
-import type { OfferRepository } from '../domain/ports.js';
+import type { BreederContacts, OfferRepository } from '../domain/ports.js';
 import { createOffer } from './create-offer.js';
+import { getInquiryContact } from './get-inquiry-contact.js';
 import { getOfferDetail } from './get-offer-detail.js';
 import { getSentInquiry } from './get-sent-inquiry.js';
 import { listActiveOffers } from './list-active-offers.js';
@@ -21,6 +22,7 @@ interface OfferDependencies {
   photos: FileStorage;
   photoVariants: FileStorage;
   resizer: PhotoResizer;
+  contacts: BreederContacts;
 }
 
 export interface OfferContext extends OfferDependencies {
@@ -46,5 +48,6 @@ export function offerUseCases(
     openPhoto: openOfferPhoto.bind(undefined, context),
     submitInquiry: submitInquiry.bind(undefined, context),
     sentInquiry: getSentInquiry.bind(undefined, context),
+    inquiryContact: getInquiryContact.bind(undefined, context),
   };
 }

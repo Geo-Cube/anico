@@ -13,6 +13,7 @@ import {
   type AnimalPhotoSize,
   type AssessmentStatus,
   type RegionId,
+  type InquiryStatus,
 } from '@anico/shared-schemas';
 import type {
   AnimalPhoto,
@@ -99,8 +100,10 @@ export interface StoredInquiry {
   _id: Types.ObjectId;
   senderBreederId: string;
   message: string;
-  status: 'PENDING' | 'EXPIRED';
+  status: InquiryStatus;
   submittedAt: Date;
+  /** Čas vyřízení (US-08); poptávky z doby před UC-10 pole nemají. */
+  decidedAt?: Date | null;
 }
 
 export interface StoredAnimal {
@@ -266,6 +269,7 @@ const offerSchema = new Schema<StoredOffer>(
               enum: InquiryStatusSchema.options,
             },
             submittedAt: { type: Date, required: true },
+            decidedAt: { type: Date, default: null },
           },
           { strict: 'throw' },
         ),
