@@ -926,12 +926,26 @@ export function openApiDocument(): JsonObject {
           operationId: 'listReceivedInquiries',
           summary: 'Přijaté poptávky',
           description:
-            'Seznam poptávek k nabídkám přihlášeného ověřeného chovatele. Řadí se od nejnovějších a vrací počet čekajících. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+            'Stránkovaný seznam poptávek k nabídkám přihlášeného ověřeného chovatele; řadí se od nejnovějších. `pendingCount` zahrnuje všechny čekající poptávky bez ohledu na stránku. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+          parameters: [
+            queryParameter('limit', 'Velikost stránky (1–100, výchozí 20).', {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+            }),
+            queryParameter(
+              'before',
+              'Kurzor `nextCursor` z předchozí stránky.',
+              { type: 'string' },
+            ),
+          ],
           responses: {
             '200': {
               description: 'Přijaté poptávky.',
               content: json(ref('ReceivedInquiryList')),
             },
+            '400': responseRef('BadRequest'),
             '401': responseRef('Unauthorized'),
             '403': responseRef('BreederForbidden'),
             '500': responseRef('InternalError'),
@@ -945,12 +959,26 @@ export function openApiDocument(): JsonObject {
           operationId: 'listSentInquiries',
           summary: 'Odeslané poptávky',
           description:
-            'Seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+            'Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+          parameters: [
+            queryParameter('limit', 'Velikost stránky (1–100, výchozí 20).', {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+            }),
+            queryParameter(
+              'before',
+              'Kurzor `nextCursor` z předchozí stránky.',
+              { type: 'string' },
+            ),
+          ],
           responses: {
             '200': {
               description: 'Odeslané poptávky.',
               content: json(ref('SentInquiryList')),
             },
+            '400': responseRef('BadRequest'),
             '401': responseRef('Unauthorized'),
             '403': responseRef('BreederForbidden'),
             '500': responseRef('InternalError'),

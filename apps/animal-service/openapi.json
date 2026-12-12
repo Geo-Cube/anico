@@ -956,7 +956,28 @@
         "tags": ["offers"],
         "operationId": "listReceivedInquiries",
         "summary": "Přijaté poptávky",
-        "description": "Seznam poptávek k nabídkám přihlášeného ověřeného chovatele. Řadí se od nejnovějších a vrací počet čekajících. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "description": "Stránkovaný seznam poptávek k nabídkám přihlášeného ověřeného chovatele; řadí se od nejnovějších. `pendingCount` zahrnuje všechny čekající poptávky bez ohledu na stránku. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky (1–100, výchozí 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Přijaté poptávky.",
@@ -966,6 +987,7 @@
               }
             }
           },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "500": { "$ref": "#/components/responses/InternalError" },
@@ -978,7 +1000,28 @@
         "tags": ["offers"],
         "operationId": "listSentInquiries",
         "summary": "Odeslané poptávky",
-        "description": "Seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "description": "Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky (1–100, výchozí 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Odeslané poptávky.",
@@ -988,6 +1031,7 @@
               }
             }
           },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "500": { "$ref": "#/components/responses/InternalError" },
@@ -2362,9 +2406,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
-          }
+          },
+          "nextCursor": { "type": ["string", "null"] }
         },
-        "required": ["items", "pendingCount"],
+        "required": ["items", "pendingCount", "nextCursor"],
         "additionalProperties": false
       },
       "SentInquiryList": {
@@ -2410,9 +2455,10 @@
               ],
               "additionalProperties": false
             }
-          }
+          },
+          "nextCursor": { "type": ["string", "null"] }
         },
-        "required": ["items"],
+        "required": ["items", "nextCursor"],
         "additionalProperties": false
       },
       "ReceivedInquiryDetail": {

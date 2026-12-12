@@ -91,6 +91,42 @@ export interface ReceivedInquirySource extends InquirySource {
   senderVerified: boolean;
 }
 
+/** Seznamová projekce poptávky: neobsahuje zprávu ani nepotřebná data nabídky. */
+export interface InquiryListSource {
+  inquiry: Pick<InquiryRecord, 'id' | 'offerId' | 'status' | 'submittedAt'>;
+  offer: Pick<
+    OfferRecord,
+    | 'id'
+    | 'animalId'
+    | 'ownerUserId'
+    | 'regionId'
+    | 'validFrom'
+    | 'validTo'
+    | 'withdrawn'
+  >;
+  animal: OfferAnimal;
+}
+
+export interface ReceivedInquiryListSource extends InquiryListSource {
+  senderVerified: boolean;
+}
+
+export interface InquiryListCursor {
+  inquiryId: string;
+  submittedAt: Date;
+  pending: boolean;
+}
+
+export interface InquiryListRequest {
+  limit: number;
+  before?: InquiryListCursor | undefined;
+}
+
+export interface InquiryPage<T> {
+  items: T[];
+  hasMore: boolean;
+}
+
 export interface OfferRepository {
   /** Nabídky zvířete a jeho vlastník; `null`, když zvíře neexistuje. */
   load(animalId: string): Promise<AnimalOffers | null>;
@@ -140,10 +176,21 @@ export interface OfferRepository {
     inquiryId: string,
     senderBreederId: string,
   ): Promise<SentInquirySource | null>;
-  /** Odeslané poptávky čtenáře, bez údajů ostatních odesílatelů. */
-  listSentInquiries(senderBreederId: string): Promise<InquirySource[]>;
-  /** Přijaté poptávky vlastníka, včetně pouze boolean projekce ověření odesílatele. */
-  listReceivedInquiries(ownerUserId: string): Promise<ReceivedInquirySource[]>;
+  /** Jedna stránka odeslaných poptávek; výběr, řazení a omezení probíhá v MongoDB. */
+  listSentInquiries(
+    senderBreederId: string,
+    request: InquiryListRequest,
+    now: Date,
+  ): Promise<InquiryPage<InquiryListSource>>;
+  /**
+   * Jedna stránka přijatých poptávek; `pendingCount` počítá všechny čekající záznamy,
+   * zatímco projekce ověření se načítá pouze pro položky stránky.
+   */
+  listReceivedInquiries(
+    ownerUserId: string,
+    request: InquiryListRequest,
+    now: Date,
+  ): Promise<InquiryPage<ReceivedInquiryListSource> & { pendingCount: number }>;
   /** Detail poptávky jen jejímu odesílateli; `null` zahrnuje cizí záznam. */
   findSentInquiryById(
     inquiryId: string,

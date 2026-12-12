@@ -23,7 +23,9 @@ Stažení je nevratné, nabídku nelze upravit ani smazat.
   [frontend integrační příručce](../../../docs/UC-07-FRONTEND.md). US-08 přidává
   `GET /inquiries/received`, `GET /inquiries/sent` a jejich detailové endpointy podle
   účastníka; čtení je bez zápisu, odvozuje expiraci a nevydává kontakty ani identitu
-  protistrany ([API kontrakt](../../../docs/US-08-API.md)).
+  protistrany. Seznamy používají kurzorové `limit`/`before`, řazení a omezení stránky
+  probíhá v MongoDB; přijaté `pendingCount` se počítá pro celou historii
+  ([API kontrakt](../../../docs/US-08-API.md)).
   UC-06 přidává `GET /offers/:offerId` (detail) a `GET /offers/:offerId/photos/:photoId/file`.
   US-05 přidává `GET /offers` (vyhledávání aktivních nabídek): jedna agregace nad `animals`
   (`$lookup` do `verifiedBreeders` a `$match` jen ověřených vlastníků před `$unwind`/`$limit`,

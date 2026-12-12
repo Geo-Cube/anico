@@ -17,8 +17,12 @@ import type { InquiryRecord, OfferRecord } from '../domain/offer.js';
 import type {
   ActiveOfferFilter,
   ActiveOfferSource,
+  InquiryListRequest,
+  InquiryListSource,
+  InquiryPage,
   InquirySource,
   OfferRepository,
+  ReceivedInquiryListSource,
   ReceivedInquirySource,
 } from '../domain/ports.js';
 import { blockingOfferMatch } from './offer-filters.js';
@@ -91,6 +95,24 @@ interface InquiryAggregateRow {
   senderVerified?: boolean;
 }
 
+interface InquiryListAggregateRow {
+  animalId: Types.ObjectId;
+  ownerUserId: string;
+  animalName: string;
+  species: AnimalSpecies;
+  breedId: string;
+  offerId: Types.ObjectId;
+  regionId: RegionId;
+  validFrom: Date;
+  validTo?: Date | null;
+  offerWithdrawn: boolean;
+  inquiryId: Types.ObjectId;
+  inquiryStatus: StoredInquiry['status'];
+  submittedAt: Date;
+  inquiryPending: boolean;
+  senderVerified?: boolean;
+}
+
 function inquirySource(row: InquiryAggregateRow): InquirySource {
   const owner = { animalId: row.animalId, ownerUserId: row.ownerUserId };
   const storedOffer: StoredOffer = {
@@ -119,6 +141,34 @@ function inquirySource(row: InquiryAggregateRow): InquirySource {
     offer: toDomain(storedOffer, owner),
     animal: {
       id: row.animalId.toString(),
+      name: row.animalName,
+      species: row.species,
+      breedId: row.breedId,
+    },
+  };
+}
+
+function inquiryListSource(row: InquiryListAggregateRow): InquiryListSource {
+  const animalId = row.animalId.toString();
+  const offerId = row.offerId.toString();
+  return {
+    inquiry: {
+      id: row.inquiryId.toString(),
+      offerId,
+      status: row.inquiryStatus,
+      submittedAt: row.submittedAt,
+    },
+    offer: {
+      id: offerId,
+      animalId,
+      ownerUserId: row.ownerUserId,
+      regionId: row.regionId,
+      validFrom: row.validFrom,
+      validTo: row.validTo ?? null,
+      withdrawn: row.offerWithdrawn,
+    },
+    animal: {
+      id: animalId,
       name: row.animalName,
       species: row.species,
       breedId: row.breedId,
@@ -189,6 +239,143 @@ export function mongooseOffersRepository(
       { $project: projection },
     ];
     return model.aggregate<InquiryAggregateRow>(pipeline).exec();
+  };
+  const inquiryPage = async (
+    animalMatch: Record<string, unknown>,
+    inquiryMatch: Record<string, unknown>,
+    includeSenderVerification: boolean,
+    request: InquiryListRequest,
+    now: Date,
+    countPending: boolean,
+  ): Promise<
+    InquiryPage<InquiryListAggregateRow> & { pendingCount: number }
+  > => {
+    const pendingExpression = {
+      $and: [
+        { $eq: ['$offers.inquiries.status', 'PENDING'] },
+        { $ne: [{ $ifNull: ['$offers.withdrawn', false] }, true] },
+        { $eq: [{ $ifNull: ['$offers.withdrawnAt', null] }, null] },
+        { $lte: ['$offers.validFrom', now] },
+        {
+          $or: [
+            { $eq: [{ $ifNull: ['$offers.validTo', null] }, null] },
+            { $gt: ['$offers.validTo', now] },
+          ],
+        },
+      ],
+    };
+    const pageStages: PipelineStage.FacetPipelineStage[] = [];
+    if (request.before) {
+      const cursorId = new Types.ObjectId(request.before.inquiryId);
+      const olderThanCursor = {
+        $or: [
+          { submittedAt: { $lt: request.before.submittedAt } },
+          {
+            $and: [
+              { submittedAt: request.before.submittedAt },
+              { inquiryId: { $lt: cursorId } },
+            ],
+          },
+        ],
+      };
+      pageStages.push({
+        $match: includeSenderVerification
+          ? olderThanCursor
+          : request.before.pending
+            ? {
+                $or: [
+                  { inquiryPending: false },
+                  {
+                    $and: [{ inquiryPending: true }, olderThanCursor],
+                  },
+                ],
+              }
+            : {
+                $and: [{ inquiryPending: false }, olderThanCursor],
+              },
+      });
+    }
+    pageStages.push(
+      {
+        $sort: includeSenderVerification
+          ? { submittedAt: -1, inquiryId: -1 }
+          : { inquiryPending: -1, submittedAt: -1, inquiryId: -1 },
+      },
+      { $limit: request.limit + 1 },
+    );
+    if (includeSenderVerification)
+      pageStages.push({
+        $lookup: {
+          from: VERIFIED_BREEDERS_COLLECTION,
+          let: { senderId: '$offers.inquiries.senderBreederId' },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$breederId', '$$senderId'] } } },
+            { $project: { _id: 1 } },
+            { $limit: 1 },
+          ],
+          as: 'senderVerification',
+        },
+      });
+    pageStages.push({
+      $project: {
+        animalId: '$_id',
+        ownerUserId: 1,
+        animalName: '$name',
+        species: 1,
+        breedId: 1,
+        offerId: '$offers._id',
+        regionId: '$offers.regionId',
+        validFrom: '$offers.validFrom',
+        validTo: '$offers.validTo',
+        offerWithdrawn: {
+          $or: [
+            { $eq: [{ $ifNull: ['$offers.withdrawn', false] }, true] },
+            { $ne: [{ $ifNull: ['$offers.withdrawnAt', null] }, null] },
+          ],
+        },
+        inquiryId: '$offers.inquiries._id',
+        inquiryStatus: '$offers.inquiries.status',
+        submittedAt: '$offers.inquiries.submittedAt',
+        ...(includeSenderVerification && {
+          senderVerified: { $gt: [{ $size: '$senderVerification' }, 0] },
+        }),
+      },
+    });
+
+    const facets: Record<string, PipelineStage.FacetPipelineStage[]> = {
+      items: pageStages,
+      ...(countPending && {
+        pendingCount: [
+          { $match: { inquiryPending: true } },
+          { $count: 'count' },
+        ],
+      }),
+    };
+    const [page] = await model
+      .aggregate<{
+        items: InquiryListAggregateRow[];
+        pendingCount?: { count: number }[];
+      }>([
+        { $match: animalMatch },
+        { $unwind: '$offers' },
+        { $unwind: '$offers.inquiries' },
+        { $match: inquiryMatch },
+        {
+          $addFields: {
+            inquiryPending: pendingExpression,
+            submittedAt: '$offers.inquiries.submittedAt',
+            inquiryId: '$offers.inquiries._id',
+          },
+        },
+        { $facet: facets },
+      ])
+      .exec();
+    const rows = page?.items ?? [];
+    return {
+      items: rows.slice(0, request.limit),
+      hasMore: rows.length > request.limit,
+      pendingCount: countPending ? (page?.pendingCount?.[0]?.count ?? 0) : 0,
+    };
   };
   return {
     async load(animalId) {
@@ -450,25 +637,38 @@ export function mongooseOffersRepository(
       };
     },
 
-    async listSentInquiries(senderBreederId) {
-      const rows = await inquiryRows(
+    async listSentInquiries(senderBreederId, request, now) {
+      const page = await inquiryPage(
         { 'offers.inquiries.senderBreederId': senderBreederId },
         { 'offers.inquiries.senderBreederId': senderBreederId },
         false,
+        request,
+        now,
+        false,
       );
-      return rows.map(inquirySource);
+      return {
+        items: page.items.map(inquiryListSource),
+        hasMore: page.hasMore,
+      };
     },
 
-    async listReceivedInquiries(ownerUserId) {
-      const rows = await inquiryRows(
+    async listReceivedInquiries(ownerUserId, request, now) {
+      const page = await inquiryPage(
         { ownerUserId, 'offers.inquiries': { $exists: true } },
         {},
         true,
+        request,
+        now,
+        true,
       );
-      return rows.map((row): ReceivedInquirySource => ({
-        ...inquirySource(row),
-        senderVerified: row.senderVerified === true,
-      }));
+      return {
+        items: page.items.map((row): ReceivedInquiryListSource => ({
+          ...inquiryListSource(row),
+          senderVerified: row.senderVerified === true,
+        })),
+        hasMore: page.hasMore,
+        pendingCount: page.pendingCount,
+      };
     },
 
     async findSentInquiryById(inquiryId, senderBreederId) {

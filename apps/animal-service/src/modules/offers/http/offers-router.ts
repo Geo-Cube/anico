@@ -4,6 +4,7 @@ import {
   CreateInquirySchema,
   CreateOfferSchema,
   InquiryIdSchema,
+  InquiryListQuerySchema,
   ListOffersQuerySchema,
   MyOfferListSchema,
   OfferDetailSchema,
@@ -24,7 +25,9 @@ import type {
   OfferDetailView,
   OfferView,
   InquiryView,
+  InquiryDetailView,
   ReceivedInquiryView,
+  ReceivedInquiryDetailView,
   SentInquiryView,
 } from '../application/views.js';
 import type { FileStorage } from '../../../files/file-storage.js';
@@ -137,7 +140,7 @@ function toInquiryAnimalDto(animal: InquiryView['source']['animal']) {
   };
 }
 
-function toInquiryOfferDto(view: InquiryView) {
+function toInquiryOfferDto(view: InquiryView | InquiryDetailView) {
   const { offer, animal } = view.source;
   return {
     id: offer.id,
@@ -176,7 +179,7 @@ function toReceivedInquiryListItem(view: ReceivedInquiryView) {
   };
 }
 
-function toInquiryDetailFields(view: InquiryView) {
+function toInquiryDetailFields(view: InquiryDetailView) {
   return {
     ...toInquiryListFields(view),
     message: view.source.inquiry.message,
@@ -186,7 +189,7 @@ function toInquiryDetailFields(view: InquiryView) {
   };
 }
 
-function toReceivedInquiryDetail(view: ReceivedInquiryView) {
+function toReceivedInquiryDetail(view: ReceivedInquiryDetailView) {
   return {
     ...toInquiryDetailFields(view),
     senderVerified: view.source.senderVerified,
@@ -255,20 +258,24 @@ export function OffersRouter(dependencies: {
   });
 
   router.get('/inquiries/received', async (req, res) => {
-    const result = await offers.listReceivedInquiries(req.auth);
+    const query = InquiryListQuerySchema.parse(req.query);
+    const result = await offers.listReceivedInquiries(req.auth, query);
     res.json(
       contract(ReceivedInquiryListSchema, {
         items: result.items.map(toReceivedInquiryListItem),
         pendingCount: result.pendingCount,
+        nextCursor: result.nextCursor,
       }),
     );
   });
 
   router.get('/inquiries/sent', async (req, res) => {
-    const items = await offers.listSentInquiries(req.auth);
+    const query = InquiryListQuerySchema.parse(req.query);
+    const result = await offers.listSentInquiries(req.auth, query);
     res.json(
       contract(SentInquiryListSchema, {
-        items: items.map(toSentInquiryListItem),
+        items: result.items.map(toSentInquiryListItem),
+        nextCursor: result.nextCursor,
       }),
     );
   });

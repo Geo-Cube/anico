@@ -99,6 +99,110 @@ describe('US-08 HTTP poptávky', () => {
     expect(await storedOffers(animalId)).toEqual(before);
   });
 
+  it('paginates both lists in database order and counts pending across all received pages', async () => {
+    const olderPending = await submittedInquiry();
+    const newerPending = await submittedInquiry();
+    const newestExpired = await submittedInquiry();
+    const records = [
+      [olderPending, at(-3 * HOUR)],
+      [newerPending, at(-2 * HOUR)],
+      [newestExpired, at(-HOUR)],
+    ] as const;
+    for (const [record, submittedAt] of records) {
+      await animals().updateOne(
+        {
+          _id: new Types.ObjectId(record.animalId),
+          'offers._id': new Types.ObjectId(record.offerId),
+        },
+        {
+          $set: {
+            'offers.$.inquiries.0.submittedAt': submittedAt,
+            ...(record === newestExpired && { 'offers.$.validTo': at(-1) }),
+          },
+        },
+      );
+    }
+
+    const firstReceived = ReceivedInquiryListSchema.parse(
+      (await receivedList().query({ limit: 1 }).expect(200)).body,
+    );
+    expect(firstReceived.items.map((item) => item.id)).toEqual([
+      newestExpired.inquiryId,
+    ]);
+    expect(firstReceived.pendingCount).toBe(2);
+    expect(firstReceived.nextCursor).not.toBeNull();
+    expect(firstReceived.items[0]).not.toHaveProperty('message');
+
+    const secondReceived = ReceivedInquiryListSchema.parse(
+      (
+        await receivedList()
+          .query({ limit: 1, before: firstReceived.nextCursor! })
+          .expect(200)
+      ).body,
+    );
+    expect(secondReceived.items.map((item) => item.id)).toEqual([
+      newerPending.inquiryId,
+    ]);
+    expect(secondReceived.pendingCount).toBe(2);
+    const thirdReceived = ReceivedInquiryListSchema.parse(
+      (
+        await receivedList()
+          .query({ limit: 1, before: secondReceived.nextCursor! })
+          .expect(200)
+      ).body,
+    );
+    expect(thirdReceived.items.map((item) => item.id)).toEqual([
+      olderPending.inquiryId,
+    ]);
+    expect(thirdReceived.nextCursor).toBeNull();
+    expect(
+      [
+        ...firstReceived.items,
+        ...secondReceived.items,
+        ...thirdReceived.items,
+      ].map((item) => item.id),
+    ).toHaveLength(3);
+
+    const firstSent = SentInquiryListSchema.parse(
+      (await sentList().query({ limit: 1 }).expect(200)).body,
+    );
+    expect(firstSent.items.map((item) => item.id)).toEqual([
+      newerPending.inquiryId,
+    ]);
+    expect(firstSent.nextCursor).not.toBeNull();
+    const secondSent = SentInquiryListSchema.parse(
+      (
+        await sentList()
+          .query({ limit: 1, before: firstSent.nextCursor! })
+          .expect(200)
+      ).body,
+    );
+    expect(secondSent.items.map((item) => item.id)).toEqual([
+      olderPending.inquiryId,
+    ]);
+    const thirdSent = SentInquiryListSchema.parse(
+      (
+        await sentList()
+          .query({ limit: 1, before: secondSent.nextCursor! })
+          .expect(200)
+      ).body,
+    );
+    expect(thirdSent.items.map((item) => item.id)).toEqual([
+      newestExpired.inquiryId,
+    ]);
+    expect(thirdSent.nextCursor).toBeNull();
+    expect(
+      [...firstSent.items, ...secondSent.items, ...thirdSent.items].map(
+        (item) => item.id,
+      ),
+    ).toHaveLength(3);
+  });
+
+  it('rejects invalid inquiry-list pagination query parameters', async () => {
+    await receivedList().query({ limit: 101 }).expect(400);
+    await sentList().query({ before: 'invalid' }).expect(400);
+  });
+
   it('returns sent items with pending first and gives the sender its detail only', async () => {
     const pending = await submittedInquiry();
     const withdrawn = await submittedInquiry();

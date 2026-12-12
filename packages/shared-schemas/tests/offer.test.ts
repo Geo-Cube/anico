@@ -20,6 +20,7 @@ import {
   SentInquiryDetailSchema,
   SentInquiryListSchema,
   InquiryIdSchema,
+  InquiryListQuerySchema,
   RegionIdSchema,
   animalBreeds,
   regions,
@@ -739,8 +740,11 @@ describe('UC07-SCH kontrakt poptávky', () => {
         status: 'ACTIVE',
       },
     };
-    expect(SentInquiryListSchema.parse({ items: [listItem] })).toEqual({
+    expect(
+      SentInquiryListSchema.parse({ items: [listItem], nextCursor: null }),
+    ).toEqual({
       items: [listItem],
+      nextCursor: null,
     });
     expect(
       ReceivedInquiryListSchema.parse({
@@ -757,6 +761,7 @@ describe('UC07-SCH kontrakt poptávky', () => {
           },
         ],
         pendingCount: 1,
+        nextCursor: null,
       }),
     ).toMatchObject({ pendingCount: 1 });
     expect(SentInquiryDetailSchema.parse(detail)).toEqual(detail);
@@ -775,6 +780,25 @@ describe('UC07-SCH kontrakt poptávky', () => {
         ...detail,
         senderBreederId: 'private-sender',
         senderVerified: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('US08-SCH accepts bounded cursor pagination and rejects malformed cursors', () => {
+    const cursor = `0.${Date.now().toString(36)}.${'a'.repeat(24)}`;
+    expect(InquiryListQuerySchema.parse({}).limit).toBe(20);
+    expect(
+      InquiryListQuerySchema.parse({ limit: '50', before: cursor }),
+    ).toEqual({
+      limit: 50,
+      before: cursor,
+    });
+    expect(InquiryListQuerySchema.safeParse({ limit: 101 }).success).toBe(
+      false,
+    );
+    expect(
+      InquiryListQuerySchema.safeParse({
+        before: `0.${'z'.repeat(12)}.${'a'.repeat(24)}`,
       }).success,
     ).toBe(false);
   });

@@ -14,9 +14,11 @@ import {
 } from '../domain/offer.js';
 import type {
   ActiveOfferSource,
+  InquiryListSource,
   InquirySource,
   OfferAnimal,
   OfferDetailAnimal,
+  ReceivedInquiryListSource,
   ReceivedInquirySource,
 } from '../domain/ports.js';
 
@@ -41,19 +43,28 @@ export interface SentInquiryView {
 
 /** Poptávka ve čtení US-08 s aktuálním stavem nabídky a odvozenou expirací. */
 export interface InquiryView {
-  source: InquirySource;
+  source: InquiryListSource;
   status: InquiryRecordStatus;
   offerStatus: OfferStatus;
   expiredReason: InquiryExpiryReason | null;
 }
 
 export interface ReceivedInquiryView extends InquiryView {
+  source: ReceivedInquiryListSource;
+}
+
+export interface InquiryDetailView extends Omit<InquiryView, 'source'> {
+  source: InquirySource;
+}
+
+export interface ReceivedInquiryDetailView extends InquiryDetailView {
   source: ReceivedInquirySource;
 }
 
 export interface ReceivedInquiryListView {
   items: ReceivedInquiryView[];
   pendingCount: number;
+  nextCursor: string | null;
 }
 
 /** Detail cizí nebo vlastní nabídky (UC-06); bez dokladů, poptávek a údajů o vlastníkovi mimo `offer`. */

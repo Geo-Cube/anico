@@ -121,6 +121,7 @@ export type ReceivedInquiryListItem = z.infer<
 export const ReceivedInquiryListSchema = z.strictObject({
   items: z.array(ReceivedInquiryListItemSchema),
   pendingCount: z.number().int().nonnegative(),
+  nextCursor: z.string().nullable(),
 });
 export type ReceivedInquiryList = z.infer<typeof ReceivedInquiryListSchema>;
 
@@ -134,8 +135,28 @@ export type SentInquiryListItem = z.infer<typeof SentInquiryListItemSchema>;
 
 export const SentInquiryListSchema = z.strictObject({
   items: z.array(SentInquiryListItemSchema),
+  nextCursor: z.string().nullable(),
 });
 export type SentInquiryList = z.infer<typeof SentInquiryListSchema>;
+
+const InquiryListCursorSchema = z
+  .string()
+  .regex(/^[01]\.[0-9a-z]{1,11}\.[a-f0-9]{24}$/i)
+  .refine((value) => {
+    const timestamp = Number.parseInt(value.split('.')[1] ?? '', 36);
+    return (
+      Number.isSafeInteger(timestamp) &&
+      timestamp >= 0 &&
+      timestamp <= 8_640_000_000_000_000
+    );
+  });
+
+/** Kurzorové stránkování seznamů poptávek; `before` se vrací jako `nextCursor`. */
+export const InquiryListQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  before: InquiryListCursorSchema.optional(),
+});
+export type InquiryListQuery = z.infer<typeof InquiryListQuerySchema>;
 
 const InquiryDetailFields = {
   ...InquiryListFields,
