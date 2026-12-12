@@ -2,6 +2,7 @@ import {
   connect,
   type Msg,
   type NatsConnection,
+  type Subscription,
 } from '@nats-io/transport-node';
 import {
   BREEDER_CONTACT_QUEUE,
@@ -29,6 +30,7 @@ export interface ContactResponder {
  * NATS request-reply ve frontě `breeder-contacts`. Kontakt se čte z databáze při každém dotazu;
  * do logu jdou jen texty bez osobních údajů a ID. Odpojení brokeru řeší reconnect, nedostupný
  * broker při startu opakované připojení s backoffem; HTTP API služby na brokeru nezávisí.
+ * `close()` nejdřív odhlásí odběr a pak počká na odpovědi už přijatých dotazů.
  */
 export function natsContactResponder(options: {
   credentials: BreederBrokerCredentials;
@@ -38,6 +40,9 @@ export function natsContactResponder(options: {
   const { credentials, logger } = options;
   let stopping = false;
   let connection: NatsConnection | undefined;
+  let subscription: Subscription | undefined;
+  // přijaté dotazy, jejichž odpověď ještě neodešla
+  const answering = new Set<Promise<void>>();
   let wake: (() => void) | undefined;
   // TS knihovna projektu nepokrývá Promise.withResolvers (stejně jako odběr v animal-service).
   const pause = (ms: number) =>
@@ -94,10 +99,14 @@ export function natsContactResponder(options: {
           timeout: 1_000,
         });
         if (stopping) break;
-        const subscription = connection.subscribe(BREEDER_CONTACT_SUBJECT, {
+        subscription = connection.subscribe(BREEDER_CONTACT_SUBJECT, {
           queue: BREEDER_CONTACT_QUEUE,
           callback: (error, message) => {
-            if (!error) void answer(message);
+            if (error) return;
+            const reply = answer(message).finally(() =>
+              answering.delete(reply),
+            );
+            answering.add(reply);
           },
         });
         void subscription.closed.then((error) => {
@@ -112,6 +121,7 @@ export function natsContactResponder(options: {
         if (!stopping)
           logger.warn('Contact broker unavailable; retrying with backoff');
       } finally {
+        subscription = undefined;
         await connection?.close();
         connection = undefined;
       }
@@ -126,7 +136,10 @@ export function natsContactResponder(options: {
     async close() {
       stopping = true;
       wake?.();
-      // rozpracované odpovědi se dokončí, nové dotazy převezme jiná instance
+      // nové dotazy už nepřijímat: frontu převezme jiná instance, bez ní tazatel vrátí 503
+      await subscription?.drain().catch(() => undefined);
+      // už přijaté dotazy doběhnou a jejich odpovědi odejdou před zavřením spojení
+      await Promise.all(answering);
       await connection?.drain().catch(() => undefined);
       await done;
     },

@@ -29,8 +29,8 @@ export function natsBreederContacts(options: {
 }): ClosableBreederContacts {
   let connecting: Promise<NatsConnection> | undefined;
   let closed = false;
-  const connection = () => {
-    connecting ??= connect({
+  const open = () =>
+    connect({
       servers: options.credentials.server,
       user: options.credentials.user,
       pass: options.credentials.password,
@@ -45,7 +45,15 @@ export function natsBreederContacts(options: {
       connecting = undefined;
       throw error;
     });
-    return connecting;
+  const connection = async () => {
+    const attempt = (connecting ??= open());
+    const current = await attempt;
+    if (!current.isClosed()) return current;
+    // Reconnect klient definitivně vzdal (např. broker po výpadku odmítl přihlášení). Bez nového
+    // spojení by kontakt vracel 503 až do restartu služby. Souběžné dotazy otevřou jen jedno.
+    if (closed) throw new Error('Breeder contacts closed');
+    if (connecting === attempt) connecting = undefined;
+    return (connecting ??= open());
   };
   return {
     async find(breederId) {
