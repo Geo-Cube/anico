@@ -4,13 +4,18 @@ import {
   CreateInquirySchema,
   CreateOfferSchema,
   InquiryIdSchema,
+  InquiryListQuerySchema,
   ListOffersQuerySchema,
   MyOfferListSchema,
   OfferDetailSchema,
   OfferIdSchema,
   OfferListSchema,
   OfferSchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
   SentInquirySchema,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
   type Offer,
   type OfferDetail,
   type SentInquiry,
@@ -19,6 +24,10 @@ import { offerUseCases } from '../application/offers.js';
 import type {
   OfferDetailView,
   OfferView,
+  InquiryView,
+  InquiryDetailView,
+  ReceivedInquiryView,
+  ReceivedInquiryDetailView,
   SentInquiryView,
 } from '../application/views.js';
 import type { FileStorage } from '../../../files/file-storage.js';
@@ -120,6 +129,72 @@ const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png' } as const;
 /** ID nabídky malými písmeny: schéma přijímá hex v obou velikostech, uložená ID jsou malá. */
 const offerIdOf = (req: Request) =>
   OfferIdSchema.parse(req.params.offerId).toLowerCase();
+const inquiryIdOf = (req: Request) =>
+  InquiryIdSchema.parse(req.params.inquiryId).toLowerCase();
+
+function toInquiryAnimalDto(animal: InquiryView['source']['animal']) {
+  return {
+    name: animal.name,
+    species: animal.species,
+    breedId: animal.breedId,
+  };
+}
+
+function toInquiryOfferDto(view: InquiryView | InquiryDetailView) {
+  const { offer, animal } = view.source;
+  return {
+    id: offer.id,
+    animalId: animal.id,
+    regionId: offer.regionId,
+    validFrom: offer.validFrom.toISOString(),
+    validTo: offer.validTo?.toISOString() ?? null,
+    status: view.offerStatus,
+  };
+}
+
+function toInquiryListFields(view: InquiryView) {
+  return {
+    id: view.source.inquiry.id,
+    offerId: view.source.offer.id,
+    status: view.status,
+    submittedAt: view.source.inquiry.submittedAt.toISOString(),
+    expiredReason: view.expiredReason,
+  };
+}
+
+function toSentInquiryListItem(view: InquiryView) {
+  return {
+    ...toInquiryListFields(view),
+    animal: toInquiryAnimalDto(view.source.animal),
+    regionId: view.source.offer.regionId,
+  };
+}
+
+function toReceivedInquiryListItem(view: ReceivedInquiryView) {
+  return {
+    ...toInquiryListFields(view),
+    animalName: view.source.animal.name,
+    regionId: view.source.offer.regionId,
+    senderVerified: view.source.senderVerified,
+  };
+}
+
+function toInquiryDetailFields(view: InquiryDetailView) {
+  return {
+    ...toInquiryListFields(view),
+    message: view.source.inquiry.message,
+    decidedAt: view.source.inquiry.decidedAt?.toISOString() ?? null,
+    animal: toInquiryAnimalDto(view.source.animal),
+    offer: toInquiryOfferDto(view),
+  };
+}
+
+function toReceivedInquiryDetail(view: ReceivedInquiryDetailView) {
+  return {
+    ...toInquiryDetailFields(view),
+    senderVerified: view.source.senderVerified,
+  };
+}
 
 export function OffersRouter(dependencies: {
   repository: OfferRepository;
@@ -180,6 +255,41 @@ export function OffersRouter(dependencies: {
         nextCursor: null,
       }),
     );
+  });
+
+  router.get('/inquiries/received', async (req, res) => {
+    const query = InquiryListQuerySchema.parse(req.query);
+    const result = await offers.listReceivedInquiries(req.auth, query);
+    res.json(
+      contract(ReceivedInquiryListSchema, {
+        items: result.items.map(toReceivedInquiryListItem),
+        pendingCount: result.pendingCount,
+        nextCursor: result.nextCursor,
+      }),
+    );
+  });
+
+  router.get('/inquiries/sent', async (req, res) => {
+    const query = InquiryListQuerySchema.parse(req.query);
+    const result = await offers.listSentInquiries(req.auth, query);
+    res.json(
+      contract(SentInquiryListSchema, {
+        items: result.items.map(toSentInquiryListItem),
+        nextCursor: result.nextCursor,
+      }),
+    );
+  });
+
+  router.get('/inquiries/received/:inquiryId', async (req, res) => {
+    const view = await offers.receivedInquiryDetail(req.auth, inquiryIdOf(req));
+    res.json(
+      contract(ReceivedInquiryDetailSchema, toReceivedInquiryDetail(view)),
+    );
+  });
+
+  router.get('/inquiries/sent/:inquiryId', async (req, res) => {
+    const view = await offers.sentInquiryDetail(req.auth, inquiryIdOf(req));
+    res.json(contract(SentInquiryDetailSchema, toInquiryDetailFields(view)));
   });
 
   // čtení se nelogují (jako ostatní GET routy)

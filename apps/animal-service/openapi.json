@@ -951,6 +951,162 @@
         }
       }
     },
+    "/inquiries/received": {
+      "get": {
+        "tags": ["offers"],
+        "operationId": "listReceivedInquiries",
+        "summary": "Přijaté poptávky",
+        "description": "Stránkovaný seznam poptávek k nabídkám přihlášeného ověřeného chovatele; řadí se od nejnovějších. `pendingCount` zahrnuje všechny čekající poptávky bez ohledu na stránku. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky (1–100, výchozí 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Přijaté poptávky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ReceivedInquiryList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/sent": {
+      "get": {
+        "tags": ["offers"],
+        "operationId": "listSentInquiries",
+        "summary": "Odeslané poptávky",
+        "description": "Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky (1–100, výchozí 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Odeslané poptávky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiryList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/received/{inquiryId}": {
+      "parameters": [
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getReceivedInquiry",
+        "summary": "Detail přijaté poptávky",
+        "description": "Detail dostupný pouze vlastníkovi nabídky. Odesílatel je popsán jen hodnotou `senderVerified`; osobní údaje ani kontakty se nevrací. Čtení stav nemění.",
+        "responses": {
+          "200": {
+            "description": "Detail přijaté poptávky.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivedInquiryDetail"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/InquiryNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/sent/{inquiryId}": {
+      "parameters": [
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getSentInquiryDetail",
+        "summary": "Detail odeslané poptávky",
+        "description": "Detail dostupný pouze odesílateli. Obsahuje aktuální údaje zvířete a nabídky, nikoli kontakty protistrany. Čtení stav nemění.",
+        "responses": {
+          "200": {
+            "description": "Detail odeslané poptávky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiryDetail" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/InquiryNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
     "/offers/{offerId}": {
       "parameters": [
         {
@@ -1153,7 +1309,7 @@
         "tags": ["offers"],
         "operationId": "getSentInquiry",
         "summary": "Odeslaná poptávka (pro odesílatele)",
-        "description": "Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Odpověď nenese odesílatele, vlastníka ani kontakty.",
+        "description": "Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Po rozhodnutí použije odesílatel `GET /inquiries/sent/{inquiryId}`.",
         "responses": {
           "200": {
             "description": "Odeslaná poptávka s nabídkou (jméno zvířete, kraj).",
@@ -1167,6 +1323,14 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
           "404": { "$ref": "#/components/responses/InquiryNotFound" },
+          "409": {
+            "description": "Poptávka již byla rozhodnuta; pro zobrazení výsledku použijte `GET /inquiries/sent/{inquiryId}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/VerificationUnavailable" }
         }
@@ -2006,6 +2170,14 @@
         "type": "string",
         "enum": ["OWN_OFFER", "INQUIRY_PENDING"]
       },
+      "InquiryRecordStatus": {
+        "type": "string",
+        "enum": ["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
+      },
+      "InquiryExpiryReason": {
+        "type": "string",
+        "enum": ["OFFER_WITHDRAWN", "OFFER_EXPIRED"]
+      },
       "OfferDetail": {
         "type": "object",
         "properties": {
@@ -2193,6 +2365,248 @@
         ],
         "additionalProperties": false
       },
+      "ReceivedInquiryList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/InquiryId" },
+                "offerId": { "$ref": "#/components/schemas/OfferId" },
+                "status": {
+                  "$ref": "#/components/schemas/InquiryRecordStatus"
+                },
+                "submittedAt": { "type": "string", "format": "date-time" },
+                "expiredReason": {
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/InquiryExpiryReason" },
+                    { "type": "null" }
+                  ]
+                },
+                "animalName": { "type": "string" },
+                "regionId": { "$ref": "#/components/schemas/RegionId" },
+                "senderVerified": { "type": "boolean" }
+              },
+              "required": [
+                "id",
+                "offerId",
+                "status",
+                "submittedAt",
+                "expiredReason",
+                "animalName",
+                "regionId",
+                "senderVerified"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "nextCursor": { "type": ["string", "null"] }
+        },
+        "required": ["items", "pendingCount", "nextCursor"],
+        "additionalProperties": false
+      },
+      "SentInquiryList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/InquiryId" },
+                "offerId": { "$ref": "#/components/schemas/OfferId" },
+                "status": {
+                  "$ref": "#/components/schemas/InquiryRecordStatus"
+                },
+                "submittedAt": { "type": "string", "format": "date-time" },
+                "expiredReason": {
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/InquiryExpiryReason" },
+                    { "type": "null" }
+                  ]
+                },
+                "animal": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+                    "breedId": { "type": "string" }
+                  },
+                  "required": ["name", "species", "breedId"],
+                  "additionalProperties": false
+                },
+                "regionId": { "$ref": "#/components/schemas/RegionId" }
+              },
+              "required": [
+                "id",
+                "offerId",
+                "status",
+                "submittedAt",
+                "expiredReason",
+                "animal",
+                "regionId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": { "type": ["string", "null"] }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "ReceivedInquiryDetail": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "status": { "$ref": "#/components/schemas/InquiryRecordStatus" },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "expiredReason": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/InquiryExpiryReason" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": "string" },
+          "decidedAt": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string" }
+            },
+            "required": ["name", "species", "breedId"],
+            "additionalProperties": false
+          },
+          "offer": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "animalId": { "$ref": "#/components/schemas/AnimalId" },
+              "regionId": { "$ref": "#/components/schemas/RegionId" },
+              "validFrom": { "type": "string", "format": "date-time" },
+              "validTo": {
+                "anyOf": [
+                  { "type": "string", "format": "date-time" },
+                  { "type": "null" }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["SCHEDULED", "ACTIVE", "WITHDRAWN", "EXPIRED"]
+              }
+            },
+            "required": [
+              "id",
+              "animalId",
+              "regionId",
+              "validFrom",
+              "validTo",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "senderVerified": { "type": "boolean" }
+        },
+        "required": [
+          "id",
+          "offerId",
+          "status",
+          "submittedAt",
+          "expiredReason",
+          "message",
+          "decidedAt",
+          "animal",
+          "offer",
+          "senderVerified"
+        ],
+        "additionalProperties": false
+      },
+      "SentInquiryDetail": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "status": { "$ref": "#/components/schemas/InquiryRecordStatus" },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "expiredReason": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/InquiryExpiryReason" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": "string" },
+          "decidedAt": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string" }
+            },
+            "required": ["name", "species", "breedId"],
+            "additionalProperties": false
+          },
+          "offer": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "animalId": { "$ref": "#/components/schemas/AnimalId" },
+              "regionId": { "$ref": "#/components/schemas/RegionId" },
+              "validFrom": { "type": "string", "format": "date-time" },
+              "validTo": {
+                "anyOf": [
+                  { "type": "string", "format": "date-time" },
+                  { "type": "null" }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["SCHEDULED", "ACTIVE", "WITHDRAWN", "EXPIRED"]
+              }
+            },
+            "required": [
+              "id",
+              "animalId",
+              "regionId",
+              "validFrom",
+              "validTo",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "offerId",
+          "status",
+          "submittedAt",
+          "expiredReason",
+          "message",
+          "decidedAt",
+          "animal",
+          "offer"
+        ],
+        "additionalProperties": false
+      },
       "OfferNotActive": {
         "type": "object",
         "properties": {
@@ -2332,7 +2746,7 @@
         }
       },
       "InquiryNotFound": {
-        "description": "Poptávka k této nabídce neexistuje, nebo ji neodeslal čtenář – `{\"error\":\"Inquiry not found\"}`.",
+        "description": "Poptávka neexistuje nebo ji čtenář nesmí zobrazit – `{\"error\":\"Inquiry not found\"}`.",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" }

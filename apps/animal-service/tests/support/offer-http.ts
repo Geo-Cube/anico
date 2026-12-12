@@ -137,7 +137,7 @@ interface StoredOfferDocument {
     _id: Types.ObjectId;
     senderBreederId: string;
     message: string;
-    status: 'PENDING' | 'EXPIRED';
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
     submittedAt: Date;
   }[];
 }
@@ -392,7 +392,7 @@ export function setupOfferHttp() {
 
   const storedInquiry = (
     senderBreederId: string,
-    status: 'PENDING' | 'EXPIRED',
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED',
   ) => ({
     _id: new Types.ObjectId(),
     senderBreederId,
