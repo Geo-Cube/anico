@@ -17,6 +17,8 @@ export const sentInquiryPath = (offerId: string, inquiryId: string) =>
 
 export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
   PENDING: 'Čeká na vyřízení',
+  APPROVED: 'Schválena',
+  REJECTED: 'Zamítnuta',
   EXPIRED: 'Vypršela',
 };
 

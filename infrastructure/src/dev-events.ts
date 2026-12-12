@@ -40,14 +40,23 @@ export function devEventsConfiguration(credentials: DevEventsCredentials) {
           },
         },
         {
+          // publisher ověření; zároveň odpovídá na dotazy na kontakt (UC-10, ADR-0010):
+          // odebírá jen dotazový subject a smí poslat jednu odpověď na inbox tazatele
           user: 'breeder-publisher',
           password: c.breederPublisherPassword,
           permissions: {
             publish: { allow: ['anico.dev.breeder.verified.v1'] },
-            subscribe: { allow: ['_INBOX.breeder-publisher.>'] },
+            subscribe: {
+              allow: [
+                '_INBOX.breeder-publisher.>',
+                'anico.dev.breeder.contact.get.v1',
+              ],
+            },
+            allow_responses: { max: 1, expires: '5s' },
           },
         },
         {
+          // odběr ověření; zároveň se ptá na kontakt (UC-10), odpověď čte ve vlastním inboxu
           user: 'animal-consumer',
           password: c.animalConsumerPassword,
           permissions: {
@@ -56,6 +65,7 @@ export function devEventsConfiguration(credentials: DevEventsCredentials) {
                 '$JS.API.CONSUMER.MSG.NEXT.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders',
                 '$JS.ACK.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders.>',
                 '$JS.API.CONSUMER.INFO.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders',
+                'anico.dev.breeder.contact.get.v1',
               ],
             },
             subscribe: { allow: ['_INBOX.animal-consumer.>'] },

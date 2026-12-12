@@ -198,7 +198,11 @@ describe('verified breeder projection with real Mongo and NATS', () => {
         req.auth = identity;
         next();
       },
-      modules: createModules(connection, { logger, verification: projection }),
+      modules: createModules(connection, {
+        logger,
+        verification: projection,
+        contacts: { find: async () => null },
+      }),
       isReady: () => true,
     });
     const animal = {

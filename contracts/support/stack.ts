@@ -38,6 +38,7 @@ import { createModules as breederModules } from '../../apps/breeder-service/src/
 import { gridFsFileStorage } from '../../apps/breeder-service/src/modules/breeders/infrastructure/gridfs-file-storage.js';
 import { loggingDecisionNotifier } from '../../apps/breeder-service/src/modules/breeders/infrastructure/logging-decision-notifier.js';
 import { mongooseBreederRepository } from '../../apps/breeder-service/src/modules/breeders/infrastructure/mongoose-breeder-repository.js';
+import { getBreederContact } from '../../apps/breeder-service/src/modules/breeders/application/get-breeder-contact.js';
 import { migrateDatabase as migrateBreeder } from '../../apps/breeder-service/src/database/engine.js';
 import { loadMigrations as breederMigrations } from '../../apps/breeder-service/src/database/registry.js';
 // animal-service – stejné adaptéry jako server.ts
@@ -228,8 +229,9 @@ export async function startStack(): Promise<Stack> {
 
     // breeder-service
     const breederAuthenticate = requestAuthenticator(identityEnv);
+    const breederRepository = mongooseBreederRepository(connections.breeder);
     const breederRouter = breederModules(connections.breeder, {
-      repository: mongooseBreederRepository(connections.breeder),
+      repository: breederRepository,
       files: gridFsFileStorage(connections.breeder),
       notifier: loggingDecisionNotifier(logger),
       logger,
@@ -254,7 +256,12 @@ export async function startStack(): Promise<Stack> {
       createAnimalApp({
         logger,
         ...(animalAuthenticate ? { authenticate: animalAuthenticate } : {}),
-        modules: animalModules(connections.animal, { logger, verification }),
+        modules: animalModules(connections.animal, {
+          logger,
+          verification,
+          // kontakt (UC-10) v procesu místo NATS; cestu přes broker ověřuje breeder-contact-request.test.ts
+          contacts: { find: getBreederContact(breederRepository) },
+        }),
         isReady: () => true,
       }),
     );

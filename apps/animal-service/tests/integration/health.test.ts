@@ -43,6 +43,7 @@ describe('HTTP and database integration', () => {
       modules: createModules(connection, {
         logger: pino({ level: 'silent' }),
         verification: { isVerified: async () => true },
+        contacts: { find: async () => null },
       }),
       isReady: () => !stopping && connection.readyState === 1,
     });

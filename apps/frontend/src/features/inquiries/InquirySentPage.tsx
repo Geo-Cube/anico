@@ -28,6 +28,8 @@ const STATUS_CHIP: Record<
   { icon: typeof Clock; tone: ChipTone }
 > = {
   PENDING: { icon: Clock, tone: 'pending' },
+  APPROVED: { icon: CircleCheck, tone: 'ok' },
+  REJECTED: { icon: X, tone: 'bad' },
   EXPIRED: { icon: X, tone: 'neutral' },
 };
 

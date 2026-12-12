@@ -24,6 +24,9 @@ import {
   DecideAnimalDocumentSchema,
   DocumentReviewListSchema,
   DocumentReviewSchema,
+  InquiryContactSchema,
+  InquiryCounterpartyRoleSchema,
+  InquiryStatusSchema,
   InquiryUnavailableReasonSchema,
   MAX_DOCUMENTS_PER_SUBMISSION,
   MAX_PHOTOS_PER_ANIMAL,
@@ -96,6 +99,28 @@ const OfferConflictSchema = z.strictObject({
 const OfferNotActiveSchema = z.strictObject({
   error: z.literal('Offer is no longer active'),
   code: z.literal('OFFER_NOT_ACTIVE'),
+});
+/** UC-10: chyby kontaktu nesou strojový `code`. */
+const InquiryContactErrorSchema = z.strictObject({
+  error: z.enum([
+    'Breeder is not verified',
+    'Invalid inquiry id',
+    'Inquiry not found',
+    'Contact unavailable',
+  ]),
+  code: z.enum([
+    'ACCOUNT_NOT_VERIFIED',
+    'INVALID_INQUIRY_ID',
+    'INQUIRY_NOT_FOUND',
+    'CONTACT_UNAVAILABLE',
+  ]),
+});
+const InquiryNotApprovedSchema = z.strictObject({
+  error: z.literal('Inquiry is not approved'),
+  code: z.literal('INQUIRY_NOT_APPROVED'),
+  status: InquiryStatusSchema.exclude(['APPROVED']).describe(
+    'Aktuální (odvozený) stav poptávky; jiná data poptávky odpověď nenese.',
+  ),
 });
 const SubmitAnimalDocumentsFormSchema = z.strictObject({
   documentTypes: z
@@ -178,6 +203,10 @@ const components = [
   ['CreateInquiry', CreateInquirySchema],
   ['InquiryId', InquiryIdSchema],
   ['SentInquiry', SentInquirySchema],
+  ['InquiryCounterpartyRole', InquiryCounterpartyRoleSchema],
+  ['InquiryContact', InquiryContactSchema],
+  ['InquiryContactError', InquiryContactErrorSchema],
+  ['InquiryNotApproved', InquiryNotApprovedSchema],
   ['OfferNotActive', OfferNotActiveSchema],
   ['ServiceHealthResponse', ServiceHealthResponseSchema],
   ['Error', ErrorSchema],
@@ -344,6 +373,16 @@ const conflict = (description: string) =>
   errorResponse(description, ref('AnimalDocumentConflict'));
 const offerConflict = (description: string) =>
   errorResponse(description, ref('OfferConflict'));
+const noStore = {
+  'Cache-Control': {
+    description: 'Vždy `no-store`: odpověď nesmí zůstat v žádné cache.',
+    schema: { type: 'string', const: 'no-store' },
+  },
+};
+const contactError = (description: string, schema: JsonObject) => ({
+  ...errorResponse(description, schema),
+  headers: noStore,
+});
 
 /** OpenAPI 3.1 dokument animal-service (UC-02 zvířata a fotografie, UC-03 doklady) ze sdílených Zod schémat. */
 export function openApiDocument(): JsonObject {
@@ -362,6 +401,8 @@ export function openApiDocument(): JsonObject {
         'Operace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.',
         '',
         'Nabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat.',
+        '',
+        'Kontakt protistrany (UC-10) dostane jen účastník schválené (`APPROVED`) poptávky: odesílatel kontakt vlastníka nabídky, vlastník kontakt odesílatele. Kontakt je aktuální profil z breeder-service, nic se nekopíruje ani necachuje.',
       ].join('\n'),
     },
     servers: [
@@ -384,7 +425,7 @@ export function openApiDocument(): JsonObject {
       {
         name: 'offers',
         description:
-          'Nabídky vlastních zvířat (US-04) a jejich detail (UC-06).',
+          'Nabídky vlastních zvířat (US-04), jejich detail (UC-06), poptávky (UC-07) a kontakt po schválení poptávky (UC-10).',
       },
       { name: 'health', description: 'Stav služby (veřejné).' },
     ],
@@ -1043,6 +1084,45 @@ export function openApiDocument(): JsonObject {
             '404': responseRef('InquiryNotFound'),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/{inquiryId}/contact': {
+        parameters: [inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getInquiryContact',
+          summary: 'Kontakt protistrany schválené poptávky',
+          description:
+            'Účastník schválené poptávky (UC-10) dostane kontakt protistrany: odesílatel kontakt vlastníka nabídky (`role: OFFER_OWNER`), vlastník zvířete kontakt odesílatele (`role: REQUESTER`). Kontrola v pořadí 401 → 403 neověřený účet → 400 neplatné ID → 404 (poptávka neexistuje, nebo čtenář není účastník; obě odpovědi jsou totožné) → 409 neschválená poptávka (jen aktuální stav). Kontakt se čte při každém požadavku z aktuálního profilu v breeder-service; stav nabídky se nefiltruje, kontakt funguje i po ukončení nabídky nebo archivaci zvířete. Odpověď obsahuje jen jméno, příjmení, e-mail a název stanice; ID protistrany, číslo stanice, telefon ani adresu ne. Každá odpověď včetně 401 a 500 má `Cache-Control: no-store`. Operace nic nezapisuje.',
+          responses: {
+            '200': {
+              description: 'Kontakt protistrany schválené poptávky.',
+              headers: noStore,
+              content: json(ref('InquiryContact')),
+            },
+            '400': contactError(
+              'Neplatné ID poptávky – `{"error":"Invalid inquiry id","code":"INVALID_INQUIRY_ID"}`.',
+              ref('InquiryContactError'),
+            ),
+            '401': responseRef('Unauthorized'),
+            '403': contactError(
+              'Účet čtenáře není ověřený – `{"error":"Breeder is not verified","code":"ACCOUNT_NOT_VERIFIED"}`.',
+              ref('InquiryContactError'),
+            ),
+            '404': contactError(
+              'Poptávka neexistuje, nebo čtenář není její odesílatel ani vlastník zvířete; odpověď je v obou případech stejná – `{"error":"Inquiry not found","code":"INQUIRY_NOT_FOUND"}`.',
+              ref('InquiryContactError'),
+            ),
+            '409': contactError(
+              'Poptávka není schválená (`PENDING`, `REJECTED` nebo `EXPIRED`) – `{"error":"Inquiry is not approved","code":"INQUIRY_NOT_APPROVED","status":"PENDING"}`.',
+              ref('InquiryNotApproved'),
+            ),
+            '500': responseRef('InternalError'),
+            '503': contactError(
+              'Ověření čtenáře nelze zjistit (`{"error":"Breeder verification unavailable"}`), nebo breeder-service kontakt nevrátila (`{"error":"Contact unavailable","code":"CONTACT_UNAVAILABLE"}`).',
+              { oneOf: [ref('Error'), ref('InquiryContactError')] },
+            ),
           },
         },
       },

@@ -11,6 +11,7 @@ import {
 } from '../../src/modules/offers/domain/offer.js';
 import type {
   AnimalOffers,
+  BreederContacts,
   OfferAnimal,
   OfferDetailAnimal,
   OfferRepository,
@@ -54,6 +55,7 @@ interface StoredFakeInquiry {
   message: string;
   status: 'PENDING' | 'EXPIRED';
   submittedAt: Date;
+  decidedAt: Date | null;
 }
 
 /** Zvíře ve fake repozitáři; bez `active` aktivní (jako záznam bez pole v Mongo). */
@@ -78,6 +80,8 @@ function memoryRepository(initial: FakeAnimal[] = []) {
     canWithdraw(offerStatus(offer, now));
   const repository: OfferRepository = {
     findActive: vi.fn(),
+    // kontakt (UC-10) testuje use case s vlastní odpovědí repozitáře
+    findInquiry: vi.fn(async () => null),
     load: vi.fn(async (animalId: string) => {
       const found = animals.get(animalId);
       return found ? { ...found, offers: [...found.offers] } : null;
@@ -229,6 +233,7 @@ function memoryRepository(initial: FakeAnimal[] = []) {
           message: inquiry.message,
           status: inquiry.status,
           submittedAt: inquiry.submittedAt,
+          decidedAt: inquiry.decidedAt,
         },
       ];
       return true;
@@ -306,6 +311,7 @@ function useCases(
   repository: OfferRepository,
   options: {
     isVerified?: (userId: string) => Promise<boolean>;
+    findContact?: BreederContacts['find'];
     now?: () => Date;
   } = {},
 ) {
@@ -322,17 +328,22 @@ function useCases(
       preview: Buffer.from(`preview-of-${content.toString()}`),
     })),
   };
+  const contacts = {
+    find: vi.fn(options.findContact ?? (async () => null)),
+  };
   return {
     verification,
     photos,
     photoVariants,
     resizer,
+    contacts,
     offers: offerUseCases({
       repository,
       verification,
       photos,
       photoVariants,
       resizer,
+      contacts,
       newId: () => `f${String(++id).padStart(23, '0')}`,
       now: options.now ?? (() => NOW),
     }),

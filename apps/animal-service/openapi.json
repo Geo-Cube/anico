@@ -3,7 +3,7 @@
   "info": {
     "title": "AniCo animal-service – zvířata, doklady a nabídky",
     "version": "0.4.0",
-    "description": "Profily zvířat s fotografiemi (UC-02) a doklady zvířat (UC-03, ADR-0005). Chovatel spravuje jen svá zvířata; administrátor posuzuje doklady.\n\nProfil a fotografie se vytvářejí i mění jedním požadavkem a jedním zápisem: buď se uloží vše, nebo nic. Jméno je povinné, oříznuté, 1–120 znaků a nelze je vymazat při PATCH. Nevyplněné volitelné údaje (vynechané, `null`, prázdný nebo jen mezerový text) se ukládají jako `null`. Neprázdný seznam fotografií má právě jednu hlavní: zvolenou, jinak dosavadní, jinak první. Odebrání hlavní udělá hlavní první zbývající.\n\nKaždá příloha zakládá samostatnou řadu verzí: `versionNumber: 1`, `previousDocumentId: null`, `PENDING`. Více řad stejného typu je povoleno i v jednom podání. Nová verze vzniká jen explicitní náhradou aktuální zamítnuté verze; původní soubor a rozhodnutí zůstávají v historii. Rozhodnout lze jen o aktuální verzi ve stavu `PENDING`; rozhodnutí je konečné.\n\nOperace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.\n\nNabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat."
+    "description": "Profily zvířat s fotografiemi (UC-02) a doklady zvířat (UC-03, ADR-0005). Chovatel spravuje jen svá zvířata; administrátor posuzuje doklady.\n\nProfil a fotografie se vytvářejí i mění jedním požadavkem a jedním zápisem: buď se uloží vše, nebo nic. Jméno je povinné, oříznuté, 1–120 znaků a nelze je vymazat při PATCH. Nevyplněné volitelné údaje (vynechané, `null`, prázdný nebo jen mezerový text) se ukládají jako `null`. Neprázdný seznam fotografií má právě jednu hlavní: zvolenou, jinak dosavadní, jinak první. Odebrání hlavní udělá hlavní první zbývající.\n\nKaždá příloha zakládá samostatnou řadu verzí: `versionNumber: 1`, `previousDocumentId: null`, `PENDING`. Více řad stejného typu je povoleno i v jednom podání. Nová verze vzniká jen explicitní náhradou aktuální zamítnuté verze; původní soubor a rozhodnutí zůstávají v historii. Rozhodnout lze jen o aktuální verzi ve stavu `PENDING`; rozhodnutí je konečné.\n\nOperace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.\n\nNabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat.\n\nKontakt protistrany (UC-10) dostane jen účastník schválené (`APPROVED`) poptávky: odesílatel kontakt vlastníka nabídky, vlastník kontakt odesílatele. Kontakt je aktuální profil z breeder-service, nic se nekopíruje ani necachuje."
   },
   "servers": [
     {
@@ -23,7 +23,7 @@
     },
     {
       "name": "offers",
-      "description": "Nabídky vlastních zvířat (US-04) a jejich detail (UC-06)."
+      "description": "Nabídky vlastních zvířat (US-04), jejich detail (UC-06), poptávky (UC-07) a kontakt po schválení poptávky (UC-10)."
     },
     { "name": "health", "description": "Stav služby (veřejné)." }
   ],
@@ -1171,6 +1171,116 @@
           "503": { "$ref": "#/components/responses/VerificationUnavailable" }
         }
       }
+    },
+    "/inquiries/{inquiryId}/contact": {
+      "parameters": [
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getInquiryContact",
+        "summary": "Kontakt protistrany schválené poptávky",
+        "description": "Účastník schválené poptávky (UC-10) dostane kontakt protistrany: odesílatel kontakt vlastníka nabídky (`role: OFFER_OWNER`), vlastník zvířete kontakt odesílatele (`role: REQUESTER`). Kontrola v pořadí 401 → 403 neověřený účet → 400 neplatné ID → 404 (poptávka neexistuje, nebo čtenář není účastník; obě odpovědi jsou totožné) → 409 neschválená poptávka (jen aktuální stav). Kontakt se čte při každém požadavku z aktuálního profilu v breeder-service; stav nabídky se nefiltruje, kontakt funguje i po ukončení nabídky nebo archivaci zvířete. Odpověď obsahuje jen jméno, příjmení, e-mail a název stanice; ID protistrany, číslo stanice, telefon ani adresu ne. Každá odpověď včetně 401 a 500 má `Cache-Control: no-store`. Operace nic nezapisuje.",
+        "responses": {
+          "200": {
+            "description": "Kontakt protistrany schválené poptávky.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContact" }
+              }
+            }
+          },
+          "400": {
+            "description": "Neplatné ID poptávky – `{\"error\":\"Invalid inquiry id\",\"code\":\"INVALID_INQUIRY_ID\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContactError" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": {
+            "description": "Účet čtenáře není ověřený – `{\"error\":\"Breeder is not verified\",\"code\":\"ACCOUNT_NOT_VERIFIED\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContactError" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "404": {
+            "description": "Poptávka neexistuje, nebo čtenář není její odesílatel ani vlastník zvířete; odpověď je v obou případech stejná – `{\"error\":\"Inquiry not found\",\"code\":\"INQUIRY_NOT_FOUND\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContactError" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "409": {
+            "description": "Poptávka není schválená (`PENDING`, `REJECTED` nebo `EXPIRED`) – `{\"error\":\"Inquiry is not approved\",\"code\":\"INQUIRY_NOT_APPROVED\",\"status\":\"PENDING\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryNotApproved" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": {
+            "description": "Ověření čtenáře nelze zjistit (`{\"error\":\"Breeder verification unavailable\"}`), nebo breeder-service kontakt nevrátila (`{\"error\":\"Contact unavailable\",\"code\":\"CONTACT_UNAVAILABLE\"}`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/Error" },
+                    { "$ref": "#/components/schemas/InquiryContactError" }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2179,7 +2289,10 @@
           "animalName": { "type": "string" },
           "regionId": { "$ref": "#/components/schemas/RegionId" },
           "message": { "type": "string" },
-          "status": { "type": "string", "enum": ["PENDING", "EXPIRED"] },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
+          },
           "submittedAt": { "type": "string", "format": "date-time" }
         },
         "required": [
@@ -2191,6 +2304,124 @@
           "status",
           "submittedAt"
         ],
+        "additionalProperties": false
+      },
+      "InquiryCounterpartyRole": {
+        "type": "string",
+        "enum": ["OFFER_OWNER", "REQUESTER"]
+      },
+      "InquiryContact": {
+        "type": "object",
+        "properties": {
+          "inquiry": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/InquiryId" },
+              "status": { "type": "string", "const": "APPROVED" },
+              "submittedAt": { "type": "string", "format": "date-time" },
+              "decidedAt": {
+                "anyOf": [
+                  { "type": "string", "format": "date-time" },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": ["id", "status", "submittedAt", "decidedAt"],
+            "additionalProperties": false
+          },
+          "offer": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "regionId": { "$ref": "#/components/schemas/RegionId" }
+            },
+            "required": ["id", "regionId"],
+            "additionalProperties": false
+          },
+          "animal": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } },
+            "required": ["name"],
+            "additionalProperties": false
+          },
+          "counterparty": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "$ref": "#/components/schemas/InquiryCounterpartyRole"
+              },
+              "firstName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "lastName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "emailAddress": {
+                "type": "string",
+                "maxLength": 254,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "breedingStationName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 150
+              }
+            },
+            "required": [
+              "role",
+              "firstName",
+              "lastName",
+              "emailAddress",
+              "breedingStationName"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["inquiry", "offer", "animal", "counterparty"],
+        "additionalProperties": false
+      },
+      "InquiryContactError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "Breeder is not verified",
+              "Invalid inquiry id",
+              "Inquiry not found",
+              "Contact unavailable"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "ACCOUNT_NOT_VERIFIED",
+              "INVALID_INQUIRY_ID",
+              "INQUIRY_NOT_FOUND",
+              "CONTACT_UNAVAILABLE"
+            ]
+          }
+        },
+        "required": ["error", "code"],
+        "additionalProperties": false
+      },
+      "InquiryNotApproved": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "const": "Inquiry is not approved" },
+          "code": { "type": "string", "const": "INQUIRY_NOT_APPROVED" },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "REJECTED", "EXPIRED"],
+            "description": "Aktuální (odvozený) stav poptávky; jiná data poptávky odpověď nenese."
+          }
+        },
+        "required": ["error", "code", "status"],
         "additionalProperties": false
       },
       "OfferNotActive": {
