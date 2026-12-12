@@ -520,12 +520,32 @@ export function mongooseOffersRepository(
           offers: {
             $elemMatch: {
               _id: offerObjectId,
-              ...blockingOfferMatch(decidedAt),
-              validFrom: { $lte: decidedAt },
+              withdrawnAt: null,
               inquiries: {
                 $elemMatch: {
                   _id: inquiryObjectId,
                   status: 'PENDING',
+                },
+              },
+            },
+          },
+          $expr: {
+            $anyElementTrue: {
+              $map: {
+                input: { $ifNull: ['$offers', []] },
+                as: 'offer',
+                in: {
+                  $and: [
+                    { $eq: ['$$offer._id', offerObjectId] },
+                    { $eq: [{ $ifNull: ['$$offer.withdrawnAt', null] }, null] },
+                    { $lte: ['$$offer.validFrom', '$$NOW'] },
+                    {
+                      $or: [
+                        { $eq: [{ $ifNull: ['$$offer.validTo', null] }, null] },
+                        { $gt: ['$$offer.validTo', '$$NOW'] },
+                      ],
+                    },
+                  ],
                 },
               },
             },
@@ -576,11 +596,18 @@ export function mongooseOffersRepository(
       if (!doc || !offer) return { kind: 'offer_not_found' };
       if (doc.ownerUserId !== ownerUserId) return { kind: 'forbidden' };
 
+      // const isOfferActive =
+      //   offer.withdrawnAt == null &&
+      //   offer.validFrom.getTime() <= decidedAt.getTime() &&
+      //   (offer.validTo == null ||
+      //     offer.validTo.getTime() > decidedAt.getTime());
+      //if (!isOfferActive) return { kind: 'offer_not_active' };
+      const currentTime = new Date();
       const isOfferActive =
         offer.withdrawnAt == null &&
-        offer.validFrom.getTime() <= decidedAt.getTime() &&
+        offer.validFrom.getTime() <= currentTime.getTime() &&
         (offer.validTo == null ||
-          offer.validTo.getTime() > decidedAt.getTime());
+          offer.validTo.getTime() > currentTime.getTime());
       if (!isOfferActive) return { kind: 'offer_not_active' };
 
       const inquiry = (offer.inquiries ?? []).find((item) =>

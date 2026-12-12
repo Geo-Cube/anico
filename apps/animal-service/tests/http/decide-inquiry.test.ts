@@ -204,7 +204,7 @@ describe('US-09 HTTP s MongoDB', () => {
       .send({ decision: 'REJECTED' })
       .expect(409);
 
-    // Stažená nabídka selže 409
+    // Stažená nabídka selže 410
     const withdrawnCase = await offerWithPendingInquiry();
     await withdraw(fixture.fixed, withdrawnCase.offerId, owner).expect(200);
     await decide(withdrawnCase.offerId, withdrawnCase.inquiryId)
@@ -212,15 +212,48 @@ describe('US-09 HTTP s MongoDB', () => {
       .send({ decision: 'REJECTED' })
       .expect(410);
 
-    // Vypršelá nabídka selže 409
-    const expiredCase = await offerWithPendingInquiry({ validTo: at(HOUR) });
-    await decide(
-      expiredCase.offerId,
-      expiredCase.inquiryId,
-      appAt(at(2 * HOUR)),
-    )
+    // Vypršelá nabídka selže 410
+    const expiredAnimalId = await createAnimal();
+    const expiredOfferId = await storeOffer(expiredAnimalId, {
+      validFrom: at(-3 * HOUR),
+      validTo: at(-HOUR),
+    });
+    const expiredCreated = await request(appAt(at(-2 * HOUR)))
+      .post(`/offers/${expiredOfferId}/inquiries`)
+      .set(auth(stranger))
+      .send({ message: 'Mám zájem o krytí' })
+      .expect(201);
+    await decide(expiredOfferId, expiredCreated.body.id as string)
       .set(auth(owner))
       .send({ decision: 'REJECTED' })
       .expect(410);
+  });
+
+  it('rejects with 410 and leaves inquiry PENDING when offer expired in MongoDB $$NOW even if application clock is earlier', async () => {
+    const earlierAppClock = at(-2 * HOUR);
+    const expiredInMongo = at(-HOUR);
+
+    const animalId = await createAnimal();
+    const offerId = await storeOffer(animalId, {
+      validFrom: at(-3 * HOUR),
+      validTo: expiredInMongo,
+    });
+
+    const created = await request(appAt(earlierAppClock))
+      .post(`/offers/${offerId}/inquiries`)
+      .set(auth(stranger))
+      .send({ message: 'Mám zájem o krytí' })
+      .expect(201);
+
+    await decide(offerId, created.body.id as string, appAt(earlierAppClock))
+      .set(auth(owner))
+      .send({ decision: 'APPROVED', consent: true })
+      .expect(410);
+
+    const [stored] = await storedInquiries(animalId);
+    expect(stored).toMatchObject({
+      status: 'PENDING',
+      decidedAt: null,
+    });
   });
 });
