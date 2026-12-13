@@ -1,4 +1,5 @@
 import {
+  DecideInquiryResponseSchema,
   MAX_INQUIRY_MESSAGE_LENGTH,
   ReceivedInquiryDetailSchema,
   ReceivedInquiryListSchema,
@@ -6,6 +7,7 @@ import {
   SentInquiryListSchema,
   SentInquirySchema,
   type CreateInquiryInput,
+  type DecideInquiryInput,
   type InquiryExpiryReason,
   type InquiryRecordStatus,
   type ReceivedInquiryDetail,
@@ -60,10 +62,6 @@ const inquiriesUrl = (direction: InquiryDirection) =>
 const listUrl = (direction: InquiryDirection, before: string | null) =>
   `${inquiriesUrl(direction)}?${new URLSearchParams({ limit: '20', ...(before ? { before } : {}) })}`;
 
-/**
- * Přijaté poptávky k vlastním nabídkám od nejnovějších (WF 01, US-08); `pendingCount`
- * pokrývá celý seznam. Klíče nesou ID uživatele jako `sentInquiryQuery`.
- */
 export const receivedInquiriesQuery = (userId: string) =>
   infiniteQueryOptions({
     queryKey: ['inquiries', 'received-list', userId] as const,
@@ -76,7 +74,6 @@ export const receivedInquiriesQuery = (userId: string) =>
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
 
-/** Odeslané poptávky, čekající první (WF 03, US-08); pořadí stránek drží server. */
 export const sentInquiriesQuery = (userId: string) =>
   infiniteQueryOptions({
     queryKey: ['inquiries', 'sent-list', userId] as const,
@@ -111,11 +108,6 @@ export const inquiryDetailQuery = (
     },
   });
 
-/**
- * Odeslaná poptávka pro odesílatele (WF 02, UC-07). Server ji vrátí jen jejímu odesílateli
- * (jinak 404) i po ukončení nabídky, se stavem odvozeným k okamžiku čtení. Klíč nese ID
- * přihlášeného uživatele: jiná identita v prohlížeči cizí potvrzení z cache nedostane.
- */
 export const sentInquiryQuery = (
   userId: string,
   offerId: string,
@@ -139,9 +131,30 @@ export const submitInquiry = (
   apiRequest(sentInquiryUrl(offerId), {
     method: 'POST',
     csrfToken,
-    body: input, // jen { message } – nikdy breederId, ownerUserId apod.
+    body: input,
     schema: SentInquirySchema,
   });
+
+/** Rozhodnutí vlastníka nabídky o čekající poptávce (US-09); schválení nese povinný souhlas. */
+export const decideInquiry = (
+  offerId: string,
+  inquiryId: string,
+  input: DecideInquiryInput,
+  csrfToken: string,
+) =>
+  apiRequest(`${sentInquiryUrl(offerId, inquiryId)}/decision`, {
+    method: 'PATCH',
+    csrfToken,
+    body: input,
+    schema: DecideInquiryResponseSchema,
+  });
+
+/**
+ * Rozhodnutí předběhl jiný stav: poptávka už je vyřízená (409) nebo nabídka mezitím
+ * skončila (410). Server aktuální stav nevrací, detail se musí načíst znovu.
+ */
+export const isInquiryDecisionStale = (error: unknown) =>
+  isApiError(error) && (error.status === 409 || error.status === 410);
 
 const MESSAGE_REQUIRED = 'Napište zprávu pro majitele nabídky.';
 const MESSAGE_TOO_LONG = `Zpráva může mít nejvýše ${MAX_INQUIRY_MESSAGE_LENGTH} znaků.`;
@@ -157,10 +170,6 @@ export function inquiryProblem(message: string): string | null {
 /** Stav, který místo formuláře nahradí celou obrazovku. */
 export type InquiryBlockedState = 'not-found' | 'inactive' | 'own' | 'pending';
 
-/**
- * Výsledek neúspěšného odeslání: chyba u pole zprávy, chyba ve formuláři
- * (zpráva v poli zůstane), nebo stav místo formuláře.
- */
 export type InquiryOutcome =
   | { kind: 'field'; text: string }
   | { kind: 'form'; text: string }
@@ -169,7 +178,6 @@ export type InquiryOutcome =
 const UNAVAILABLE =
   'Poptávku se nepodařilo odeslat. Služba je dočasně nedostupná, zkuste to znovu.';
 
-/** Problém zprávy hlášený serverem (`issues[].path[0] === 'message'`). */
 function messageIssue(issues: unknown) {
   if (!Array.isArray(issues)) return null;
   const issue: unknown = issues.find(

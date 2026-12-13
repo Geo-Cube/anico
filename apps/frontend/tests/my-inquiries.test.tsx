@@ -310,3 +310,189 @@ describe('UC-07 potvrzení rozhodnuté poptávky', () => {
     );
   });
 });
+
+describe('US-09 rozhodnutí o přijaté poptávce', () => {
+  const decisionEndpoint = `/api/animal/offers/${offerId}/inquiries/${inquiryId}/decision`;
+  const pending: ReceivedInquiryDetail = {
+    ...detailBase,
+    status: 'PENDING',
+    decidedAt: null,
+    senderVerified: true,
+  };
+
+  /** Detail odpoví postupně zadanými stavy (poslední se opakuje). */
+  function detailResponses(...details: ReceivedInquiryDetail[]) {
+    let calls = 0;
+    server.use(
+      http.get(`${receivedEndpoint}/${inquiryId}`, () =>
+        HttpResponse.json(details[Math.min(calls++, details.length - 1)]),
+      ),
+    );
+    return () => calls;
+  }
+
+  function decisionRequests(respond: () => Response) {
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(decisionEndpoint, async ({ request }) => {
+        bodies.push(await request.json());
+        return respond();
+      }),
+    );
+    return bodies;
+  }
+
+  const decided = (status: 'APPROVED' | 'REJECTED') =>
+    HttpResponse.json({
+      id: inquiryId,
+      offerId,
+      status,
+      decidedAt: '2026-11-20T10:00:00.000Z',
+    });
+
+  it('schválení odešle rozhodnutí se souhlasem a ukáže schválený stav bez odkazu na kontakt', async () => {
+    detailResponses(pending);
+    const bodies = decisionRequests(() => decided('APPROVED'));
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Schválit poptávku' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+    );
+
+    expect(
+      await screen.findByText(/Poptávka byla schválena\. Kontaktní údaje/),
+    ).toBeVisible();
+    expect(bodies).toEqual([{ decision: 'APPROVED', consent: true }]);
+    expect(screen.getByText('Schválená')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Zamítnout' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /Zobrazit kontakt/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('zamítnutí odešle rozhodnutí bez souhlasu', async () => {
+    detailResponses(pending);
+    const bodies = decisionRequests(() => decided('REJECTED'));
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Zamítnout' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zamítnout poptávku' }),
+    );
+
+    expect(await screen.findByText('Zamítnutá')).toBeVisible();
+    expect(bodies).toEqual([{ decision: 'REJECTED' }]);
+  });
+
+  it('opožděné načtení detailu nepřepíše úspěšné rozhodnutí', async () => {
+    let release = () => {};
+    const delayed = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    let served = 0;
+    server.use(
+      http.get(`${receivedEndpoint}/${inquiryId}`, async () => {
+        if (calls++ > 0) await delayed;
+        served++;
+        return HttpResponse.json(pending);
+      }),
+    );
+    decisionRequests(() => decided('REJECTED'));
+    const { client } = renderApp(
+      `/moje-poptavky/prijate/${inquiryId}`,
+      withoutRetry(),
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Zamítnout' }),
+    );
+    // Načítání detailu běží už před odesláním rozhodnutí a dokončí se až po něm.
+    void client.refetchQueries({ queryKey: ['inquiries', 'detail'] });
+    await waitFor(() => expect(calls).toBe(2));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Zamítnout poptávku',
+      }),
+    );
+    expect(await screen.findByText('Zamítnutá')).toBeVisible();
+
+    release();
+    await waitFor(() => expect(served).toBe(2));
+    // Dát klientovi čas zpracovat opožděnou odpověď, kdyby ji nezahodil.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByText('Zamítnutá')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Zamítnout' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Schválit poptávku' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      status: 409,
+      error: 'Inquiry has already been decided',
+      current: {
+        ...pending,
+        status: 'APPROVED',
+        decidedAt: '2026-11-19T10:00:00.000Z',
+      },
+      warning: /Poptávka už byla mezitím vyřízena/,
+    },
+    {
+      status: 410,
+      error: 'Offer is no longer active',
+      current: {
+        ...pending,
+        status: 'EXPIRED',
+        expiredReason: 'OFFER_WITHDRAWN',
+        offer: { ...pending.offer, status: 'WITHDRAWN' },
+      },
+      warning: /Nabídka již není aktivní/,
+    },
+  ] satisfies {
+    status: number;
+    error: string;
+    current: ReceivedInquiryDetail;
+    warning: RegExp;
+  }[])(
+    '$status při rozhodnutí znovu načte detail a skryje akce',
+    async ({ status, error, current, warning }) => {
+      const detailCalls = detailResponses(pending, current);
+      decisionRequests(() => HttpResponse.json({ error }, { status }));
+      renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Zamítnout' }),
+      );
+      await userEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Zamítnout poptávku',
+        }),
+      );
+
+      expect(await screen.findByText(warning)).toBeVisible();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Zamítnout' }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Schválit poptávku' }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(detailCalls()).toBe(2);
+    },
+  );
+});
