@@ -1,4 +1,4 @@
-﻿import type { ReceivedInquiryDetail } from '@anico/shared-schemas';
+import type { ReceivedInquiryDetail } from '@anico/shared-schemas';
 import { Dialog } from '@base-ui/react/dialog';
 import { ShieldCheck } from 'lucide-react';
 import { regionName } from '@/features/offers/api';

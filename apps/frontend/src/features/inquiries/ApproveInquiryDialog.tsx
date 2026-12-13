@@ -1,4 +1,4 @@
-﻿import type { ReceivedInquiryDetail } from '@anico/shared-schemas';
+import type { ReceivedInquiryDetail } from '@anico/shared-schemas';
 import { Dialog } from '@base-ui/react/dialog';
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -24,7 +24,7 @@ export function ApproveInquiryDialog({
   isSaving: boolean;
   error: string | null;
   onClose: () => void;
-  onConfirm: (consentConfirmed: boolean) => void;
+  onConfirm: () => void;
 }) {
   const [consentChecked, setConsentChecked] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
@@ -51,7 +51,7 @@ export function ApproveInquiryDialog({
       return;
     }
     setConsentError(null);
-    onConfirm(true);
+    onConfirm();
   };
 
   return (

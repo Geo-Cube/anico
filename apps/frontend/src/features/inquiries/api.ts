@@ -1,4 +1,5 @@
 import {
+  DecideInquiryResponseSchema,
   MAX_INQUIRY_MESSAGE_LENGTH,
   ReceivedInquiryDetailSchema,
   ReceivedInquiryListSchema,
@@ -6,6 +7,7 @@ import {
   SentInquiryListSchema,
   SentInquirySchema,
   type CreateInquiryInput,
+  type DecideInquiryInput,
   type InquiryExpiryReason,
   type InquiryRecordStatus,
   type ReceivedInquiryDetail,
@@ -14,14 +16,7 @@ import {
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { ANIMAL_API_BASE, isUnverifiedBreeder } from '@/features/animals/api';
 import { offerPath } from '@/features/offers/api';
-import { apiRequest, conflictCurrent, isApiError } from '@/shared/lib/http';
-
-export interface InquiryDecisionResult {
-  inquiryId: string;
-  status: 'APPROVED' | 'REJECTED';
-  decidedAt: string;
-  contactConsentConfirmed?: boolean;
-}
+import { apiRequest, isApiError } from '@/shared/lib/http';
 
 export const inquiryPath = (offerId: string) =>
   `${offerPath(offerId)}/poptavka`;
@@ -140,42 +135,26 @@ export const submitInquiry = (
     schema: SentInquirySchema,
   });
 
-/** UC-09 WF 01: Schválení čekající poptávky vlastníkem nabídky s povinným souhlasem. */
-export function approveInquiry(
+/** Rozhodnutí vlastníka nabídky o čekající poptávce (US-09); schválení nese povinný souhlas. */
+export const decideInquiry = (
+  offerId: string,
   inquiryId: string,
-  consentConfirmed: boolean,
+  input: DecideInquiryInput,
   csrfToken: string,
-) {
-  return apiRequest<InquiryDecisionResult>(
-    `${ANIMAL_API_BASE}/inquiries/${encodeURIComponent(inquiryId)}/approve`,
-    {
-      method: 'POST',
-      csrfToken,
-      body: { contactConsentConfirmed: consentConfirmed },
-    },
-  );
-}
+) =>
+  apiRequest(`${sentInquiryUrl(offerId, inquiryId)}/decision`, {
+    method: 'PATCH',
+    csrfToken,
+    body: input,
+    schema: DecideInquiryResponseSchema,
+  });
 
-/** UC-09 WF 03: Zamítnutí čekající poptávky vlastníkem nabídky. */
-export function rejectInquiry(inquiryId: string, csrfToken: string) {
-  return apiRequest<InquiryDecisionResult>(
-    `${ANIMAL_API_BASE}/inquiries/${encodeURIComponent(inquiryId)}/reject`,
-    {
-      method: 'POST',
-      csrfToken,
-      body: {},
-    },
-  );
-}
-
-/** UC-09 409 konflikt: poptávka už byla vyřízena nebo nabídka již není aktivní. */
-export function inquiryConflictDetail(
-  error: unknown,
-): ReceivedInquiryDetail | null {
-  if (!isApiError(error) || error.status !== 409) return null;
-  const parsed = conflictCurrent(error, ReceivedInquiryDetailSchema);
-  return parsed?.current ?? null;
-}
+/**
+ * Rozhodnutí předběhl jiný stav: poptávka už je vyřízená (409) nebo nabídka mezitím
+ * skončila (410). Server aktuální stav nevrací, detail se musí načíst znovu.
+ */
+export const isInquiryDecisionStale = (error: unknown) =>
+  isApiError(error) && (error.status === 409 || error.status === 410);
 
 const MESSAGE_REQUIRED = 'Napište zprávu pro majitele nabídky.';
 const MESSAGE_TOO_LONG = `Zpráva může mít nejvýše ${MAX_INQUIRY_MESSAGE_LENGTH} znaků.`;

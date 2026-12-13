@@ -85,6 +85,11 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   zapíše až UC-09, do té doby endpoint vrací jen 404/409.
   Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`);
   když image předběhne broker, responder po nasazení oprávnění obnoví odběr sám (do 30 s), bez restartu.
+- **UC-09 Vyřízení poptávky (frontend)** – [PR #76](https://github.com/Geo-Cube/anico/pull/76), větev
+  `feat/UC-09-approve-inquiry`: detail přijaté poptávky nabízí u čekající poptávky na aktivní nabídku
+  schválení (povinný souhlas) a zamítnutí přes `PATCH /api/animal/offers/:offerId/inquiries/:inquiryId/decision`.
+  Při 409 (už vyřízeno) nebo 410 (nabídka skončila) se detail načte znovu a akce zmizí. Odkaz na kontakt
+  protistrany (UC-10) zůstává skrytý, dokud nebude frontendová stránka kontaktu.
 
 ## 4. Zbývá – implementace
 
@@ -115,7 +120,7 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   `breeder-service` používá `loggingDecisionNotifier`, který jen loguje; v UI je zpráva simulovaná.
 - **[Dokončení profilu po přihlášení](ONBOARDING-PROFILU.md)** (`onboardingCompletedAt`, `ProfileGate`) – závisí
   na rozhodnutí o IČO a dalších údajích níže.
-- **Vyřízení poptávek (UC-09)**; kontakt po schválení (UC-10) má backend, frontend zatím ne.
+- **Frontend kontaktu po schválení (UC-10)**; backend existuje.
 
 Čeká na rozhodnutí vlastníka produktu:
 
@@ -143,7 +148,7 @@ jsou přihlášení uživatele aplikace.
 
 Opakovat CI a nasadit `dev` s PR #63 (§ 5) → PR dokumentace a testů US-05 (§ 3) → US-04 frontend → US-08 frontend (PR #71) → kolo
 testování na devu včetně prvního schválení, UC-02/UC-03, US-05 a US-06 → opravy nalezených chyb. E-maily,
-onboarding, UC-09, frontend UC-10, Apple ani produkci nyní neřešíme.
+onboarding, frontend UC-10, Apple ani produkci nyní neřešíme.
 
 [Auth kontrakt a příkazy](AUTENTIZACE.md) · [vývojářský návod](MANUAL-PRO-VYVOJARE.md) ·
 [lokální přihlášení](LOKALNI-PRIHLASENI.md) · [nasazování](NASAZOVANI.md) ·
