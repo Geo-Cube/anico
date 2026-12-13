@@ -1,17 +1,23 @@
-import type { InquiryContact, InquiryStatus } from '@anico/shared-schemas';
+import type {
+  InquiryContact,
+  InquiryRecordStatus,
+} from '@anico/shared-schemas';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, Clock, X } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useCurrentSession } from '@/features/auth';
-import { INQUIRY_STATUS_LABEL } from '@/features/inquiries/api';
+import {
+  inquiryDetailPath,
+  MY_INQUIRIES_PATH,
+  myInquiriesPath,
+} from '@/features/inquiries/api';
+import { InquiryStatusBadge } from '@/features/inquiries/InquiryBadges';
 import { regionName } from '@/features/offers/api';
-import { cn } from '@/shared/lib/cn';
 import { isApiError } from '@/shared/lib/http';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
 import { buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { chipClassName, chipTone } from '@/shared/ui/chip';
 import { DateTime } from '@/shared/ui/date-time';
 import { eyebrowClassName, PageHeader } from '@/shared/ui/page-header';
 import {
@@ -21,12 +27,10 @@ import {
   StatePanel,
 } from '@/shared/ui/state-panel';
 import {
+  directionForRole,
   inquiryContactQuery,
   isNotApproved,
-  MY_INQUIRIES_PATH,
-  myInquiriesListPath,
   notApprovedStatus,
-  tabForRole,
 } from './api';
 import { ContactEmailActions } from './ContactEmailActions';
 
@@ -48,7 +52,7 @@ const VIEW = {
 
 /** A1: stav poptávky místo kontaktu; neznámý stav dostane obecný text. */
 const NOT_APPROVED: Partial<
-  Record<InquiryStatus, { icon: ReactNode; title: string; text: string }>
+  Record<InquiryRecordStatus, { icon: ReactNode; title: string; text: string }>
 > = {
   PENDING: {
     icon: <Clock aria-hidden />,
@@ -81,7 +85,7 @@ const backToInquiries = (
   </Link>
 );
 
-function NotApprovedState({ status }: { status: InquiryStatus | null }) {
+function NotApprovedState({ status }: { status: InquiryRecordStatus | null }) {
   const { icon, title, text } =
     (status && NOT_APPROVED[status]) || NOT_APPROVED_FALLBACK;
   return (
@@ -91,22 +95,11 @@ function NotApprovedState({ status }: { status: InquiryStatus | null }) {
   );
 }
 
-/** Štítek stavu ve stejném vzhledu jako v potvrzení poptávky (UC-07). */
-function ApprovedChip() {
-  return (
-    <span
-      className={cn(chipClassName, 'gap-1 text-xs font-medium', chipTone.ok)}
-    >
-      <CircleCheck className="size-3.5" aria-hidden />
-      {INQUIRY_STATUS_LABEL.APPROVED}
-    </span>
-  );
-}
-
 function ContactView({ contact }: { contact: InquiryContact }) {
   const { inquiry, offer, animal, counterparty } = contact;
   const view = VIEW[counterparty.role];
-  const list = myInquiriesListPath(tabForRole(counterparty.role));
+  const direction = directionForRole(counterparty.role);
+  const list = myInquiriesPath(direction);
   const items = [
     {
       label: 'Jméno a příjmení',
@@ -123,6 +116,10 @@ function ContactView({ contact }: { contact: InquiryContact }) {
           items={[
             { label: 'Moje poptávky', to: MY_INQUIRIES_PATH },
             { label: view.tabLabel, to: list },
+            {
+              label: 'Detail poptávky',
+              to: inquiryDetailPath(direction, inquiry.id),
+            },
             { label: 'Kontakt' },
           ]}
         />
@@ -146,7 +143,7 @@ function ContactView({ contact }: { contact: InquiryContact }) {
             )}
           </p>
         </div>
-        <ApprovedChip />
+        <InquiryStatusBadge status={inquiry.status} />
       </Card>
       <div className="space-y-3">
         <h2 className="text-base font-semibold text-brand">{view.heading}</h2>

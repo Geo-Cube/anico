@@ -88,8 +88,11 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 - **UC-09 Vyřízení poptávky (frontend)** – [PR #76](https://github.com/Geo-Cube/anico/pull/76), větev
   `feat/UC-09-approve-inquiry`: detail přijaté poptávky nabízí u čekající poptávky na aktivní nabídku
   schválení (povinný souhlas) a zamítnutí přes `PATCH /api/animal/offers/:offerId/inquiries/:inquiryId/decision`.
-  Při 409 (už vyřízeno) nebo 410 (nabídka skončila) se detail načte znovu a akce zmizí. Odkaz na kontakt
-  protistrany (UC-10) zůstává skrytý, dokud nebude frontendová stránka kontaktu.
+  Při 409 (už vyřízeno) nebo 410 (nabídka skončila) se detail načte znovu a akce zmizí.
+- **UC-10 Kontakt po schválení poptávky (frontend)** – [PR #78](https://github.com/Geo-Cube/anico/pull/78), větev
+  `feature/uc10-kontakt-ui`: stránka `/moje-poptavky/:inquiryId/kontakt` ukáže účastníkovi schválené poptávky
+  kontakt protistrany (WF 01 odesílatel, WF 02 majitel nabídky). Detail schválené poptávky v obou směrech
+  nabízí „Zobrazit kontakt“; u 409 stránka ukáže jen aktuální stav poptávky, 400/404 jako nedostupnou poptávku.
 
 ## 4. Zbývá – implementace
 
@@ -120,7 +123,6 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   `breeder-service` používá `loggingDecisionNotifier`, který jen loguje; v UI je zpráva simulovaná.
 - **[Dokončení profilu po přihlášení](ONBOARDING-PROFILU.md)** (`onboardingCompletedAt`, `ProfileGate`) – závisí
   na rozhodnutí o IČO a dalších údajích níže.
-- **Frontend kontaktu po schválení (UC-10)**; backend existuje.
 
 Čeká na rozhodnutí vlastníka produktu:
 
@@ -148,7 +150,7 @@ jsou přihlášení uživatele aplikace.
 
 Opakovat CI a nasadit `dev` s PR #63 (§ 5) → PR dokumentace a testů US-05 (§ 3) → US-04 frontend → US-08 frontend (PR #71) → kolo
 testování na devu včetně prvního schválení, UC-02/UC-03, US-05 a US-06 → opravy nalezených chyb. E-maily,
-onboarding, frontend UC-10, Apple ani produkci nyní neřešíme.
+onboarding, Apple ani produkci nyní neřešíme.
 
 [Auth kontrakt a příkazy](AUTENTIZACE.md) · [vývojářský návod](MANUAL-PRO-VYVOJARE.md) ·
 [lokální přihlášení](LOKALNI-PRIHLASENI.md) · [nasazování](NASAZOVANI.md) ·

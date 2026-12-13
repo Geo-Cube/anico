@@ -28,6 +28,7 @@ import {
 import {
   decideInquiry,
   INQUIRY_EXPIRY_REASON_LABEL,
+  inquiryContactPath,
   inquiryDetailQuery,
   isInquiryDecisionStale,
   myInquiriesPath,
@@ -330,6 +331,12 @@ function InquiryDetailView({
               Schválit poptávku
             </Button>
           </div>
+        )}
+
+        {inquiry.status === 'APPROVED' && (
+          <Link to={inquiryContactPath(inquiryId)} className={buttonVariants()}>
+            Zobrazit kontakt
+          </Link>
         )}
       </div>
 

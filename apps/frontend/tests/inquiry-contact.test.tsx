@@ -102,7 +102,7 @@ describe('UC-10 kontakt protistrany schválené poptávky', () => {
     ).toHaveTextContent(
       `Odesláno: ${formatDateTime(submittedAt)} · Schváleno: ${formatDateTime(decidedAt)}`,
     );
-    expect(screen.getByText('Schválena')).toBeInTheDocument();
+    expect(screen.getByText('Schválená')).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Kontaktní údaje majitele nabídky' }),
     ).toBeInTheDocument();
@@ -127,6 +127,9 @@ describe('UC-10 kontakt protistrany schválené poptávky', () => {
     expect(
       within(breadcrumb).getByRole('link', { name: 'Odeslané' }),
     ).toHaveAttribute('href', '/moje-poptavky?tab=odeslane');
+    expect(
+      within(breadcrumb).getByRole('link', { name: 'Detail poptávky' }),
+    ).toHaveAttribute('href', `/moje-poptavky/odeslane/${inquiryId}`);
     expect(within(breadcrumb).getByText('Kontakt')).toHaveAttribute(
       'aria-current',
       'page',
@@ -149,11 +152,14 @@ describe('UC-10 kontakt protistrany schválené poptávky', () => {
     expect(screen.getByText('Od Lipové aleje')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Přijaté' })).toHaveAttribute(
       'href',
-      '/moje-poptavky?tab=prijate',
+      '/moje-poptavky',
     );
     expect(
+      screen.getByRole('link', { name: 'Detail poptávky' }),
+    ).toHaveAttribute('href', `/moje-poptavky/prijate/${inquiryId}`);
+    expect(
       screen.getByRole('link', { name: 'Zpět na poptávky' }),
-    ).toHaveAttribute('href', '/moje-poptavky?tab=prijate');
+    ).toHaveAttribute('href', '/moje-poptavky');
     expect(
       screen.queryByText('Kontaktní údaje majitele nabídky'),
     ).not.toBeInTheDocument();
