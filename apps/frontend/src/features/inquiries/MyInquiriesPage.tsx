@@ -1,11 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQueryClient,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+} from '@tanstack/react-query';
 import { Inbox, Send } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { breedLabel, speciesLabel } from '@/features/animals/api';
 import { useCurrentSession } from '@/features/auth';
-import { MY_OFFERS_PATH, OFFERS_PATH } from '@/features/offers/api';
+import { MY_OFFERS_PATH, OFFERS_PATH, regionName } from '@/features/offers/api';
 import { cn } from '@/shared/lib/cn';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
-import { buttonVariants } from '@/shared/ui/button';
+import { Button, buttonVariants } from '@/shared/ui/button';
 import { DataTable, rowClassName, tdClassName } from '@/shared/ui/data-table';
 import { DateTime } from '@/shared/ui/date-time';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -16,15 +23,14 @@ import {
 } from '@/shared/ui/state-panel';
 import {
   inquiryDetailPath,
+  isInquiryCursorExpired,
   receivedInquiriesQuery,
   sentInquiriesQuery,
-  type InquiryTab,
-  type ReceivedInquiryItem,
-  type SentInquiryItem,
-} from './inquiries-list.api';
+  type InquiryDirection,
+} from './api';
 import { InquiryStatusBadge, VerifiedBreederBadge } from './InquiryBadges';
 
-function parseTab(raw: string | null): InquiryTab {
+function parseTab(raw: string | null): InquiryDirection {
   return raw === 'odeslane' ? 'odeslane' : 'prijate';
 }
 
@@ -42,16 +48,12 @@ export function MyInquiriesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseTab(searchParams.get('tab'));
 
-  const received = useQuery(receivedInquiriesQuery(identity.userId));
-  const sent = useQuery({
-    ...sentInquiriesQuery(identity.userId),
-    enabled: activeTab === 'odeslane',
-  });
+  // Počet čekajících je v záložce i při otevřených odeslaných; dotaz sdílí cache s panelem.
+  // Každá stránka nese aktuální počet za celý seznam; nejčerstvější je z poslední načtené.
+  const received = useInfiniteQuery(receivedInquiriesQuery(identity.userId));
+  const pendingReceivedCount = received.data?.pages.at(-1)?.pendingCount ?? 0;
 
-  const pendingReceivedCount =
-    received.data?.filter((item) => item.status === 'PENDING').length ?? 0;
-
-  function selectTab(tab: InquiryTab) {
+  function selectTab(tab: InquiryDirection) {
     setSearchParams(tab === 'prijate' ? {} : { tab }, { replace: true });
   }
 
@@ -89,23 +91,9 @@ export function MyInquiriesPage() {
       </div>
 
       {activeTab === 'prijate' ? (
-        <ReceivedTabPanel
-          isPending={received.isPending}
-          isError={received.isError}
-          error={received.error}
-          isFetching={received.isFetching}
-          onRetry={() => void received.refetch()}
-          items={received.data ?? []}
-        />
+        <ReceivedTabPanel userId={identity.userId} />
       ) : (
-        <SentTabPanel
-          isPending={sent.isPending}
-          isError={sent.isError}
-          error={sent.error}
-          isFetching={sent.isFetching}
-          onRetry={() => void sent.refetch()}
-          items={sent.data ?? []}
-        />
+        <SentTabPanel userId={identity.userId} />
       )}
     </section>
   );
@@ -118,7 +106,7 @@ function TabButton({
 }: {
   selected: boolean;
   onClick: () => void;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <button
@@ -138,46 +126,78 @@ function TabButton({
   );
 }
 
-function ReceivedTabPanel({
-  isPending,
-  isError,
-  error,
-  isFetching,
-  onRetry,
-  items,
+/**
+ * Načítání, chyba, prázdný stav a **Načíst další** pro kurzorový seznam. Chyba další
+ * stránky nechá načtené položky na místě a opakuje jen ji.
+ */
+function PagedInquiries<T extends { items: unknown[] }>({
+  query,
+  loading,
+  empty,
+  onLoadMore,
+  children,
 }: {
-  isPending: boolean;
-  isError: boolean;
-  error: unknown;
-  isFetching: boolean;
-  onRetry: () => void;
-  items: ReceivedInquiryItem[];
+  query: UseInfiniteQueryResult<InfiniteData<T>>;
+  loading: string;
+  empty: ReactNode;
+  onLoadMore: () => void;
+  children: ReactNode;
 }) {
-  if (isPending) return <LoadingText>Načítám přijaté poptávky…</LoadingText>;
-  if (isError) {
-    return (
-      <QueryErrorState error={error} onRetry={onRetry} retrying={isFetching} />
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <StatePanel
-        icon={<Inbox />}
-        title="Zatím nemáte žádné přijaté poptávky"
-        action={
-          <Link to={MY_OFFERS_PATH} className={buttonVariants()}>
-            Moje nabídky
-          </Link>
-        }
-      >
-        Jakmile jiný ověřený chovatel zareaguje na některou z vašich nabídek,
-        poptávka se zobrazí zde.
-      </StatePanel>
-    );
-  }
-
+  if (query.isPending) return <LoadingText>{loading}</LoadingText>;
+  const hasItems = query.data?.pages.some((page) => page.items.length > 0);
   return (
     <div className="space-y-4">
+      {query.isError && (
+        <QueryErrorState
+          error={query.error}
+          onRetry={() => {
+            if (query.isFetchNextPageError) onLoadMore();
+            else void query.refetch();
+          }}
+          retrying={query.isFetching}
+        />
+      )}
+      {query.isSuccess && !hasItems && empty}
+      {hasItems && children}
+      {query.hasNextPage && !query.isError && (
+        <div className="flex justify-center">
+          <Button
+            variant="outline"
+            disabled={query.isFetchingNextPage}
+            onClick={onLoadMore}
+          >
+            {query.isFetchingNextPage ? 'Načítám…' : 'Načíst další'}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReceivedTabPanel({ userId }: { userId: string }) {
+  const query = useInfiniteQuery(receivedInquiriesQuery(userId));
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return (
+    <PagedInquiries
+      query={query}
+      loading="Načítám přijaté poptávky…"
+      onLoadMore={() => void query.fetchNextPage()}
+      empty={
+        <StatePanel
+          icon={<Inbox />}
+          title="Zatím nemáte žádné přijaté poptávky"
+          action={
+            <Link to={MY_OFFERS_PATH} className={buttonVariants()}>
+              Moje nabídky
+            </Link>
+          }
+        >
+          Jakmile jiný ověřený chovatel zareaguje na některou z vašich nabídek,
+          poptávka se zobrazí zde.
+        </StatePanel>
+      }
+    >
       <DataTable
         minWidthClassName="min-w-[720px]"
         columns={[
@@ -197,7 +217,9 @@ function ReceivedTabPanel({
               <p className="font-semibold break-words text-brand">
                 {item.animalName}
               </p>
-              <p className="text-xs text-muted-foreground">{item.regionName}</p>
+              <p className="text-xs text-muted-foreground">
+                {regionName(item.regionId)}
+              </p>
             </td>
             <td className={tdClassName}>
               <VerifiedBreederBadge verified={item.senderVerified} />
@@ -208,12 +230,12 @@ function ReceivedTabPanel({
             <td className={tdClassName}>
               <InquiryStatusBadge
                 status={item.status}
-                offerStatus={item.offerStatus}
+                expiredReason={item.expiredReason}
               />
             </td>
             <td className={cn(tdClassName, 'text-right')}>
               <Link
-                to={inquiryDetailPath(item.id, 'prijate')}
+                to={inquiryDetailPath('prijate', item.id)}
                 className={buttonVariants({ variant: 'outline' })}
               >
                 Zobrazit
@@ -225,50 +247,43 @@ function ReceivedTabPanel({
       <p className="text-sm text-muted-foreground">
         Kontaktní údaje zájemce se zobrazí až po schválení poptávky.
       </p>
-    </div>
+    </PagedInquiries>
   );
 }
 
-function SentTabPanel({
-  isPending,
-  isError,
-  error,
-  isFetching,
-  onRetry,
-  items,
-}: {
-  isPending: boolean;
-  isError: boolean;
-  error: unknown;
-  isFetching: boolean;
-  onRetry: () => void;
-  items: SentInquiryItem[];
-}) {
-  if (isPending) return <LoadingText>Načítám odeslané poptávky…</LoadingText>;
-  if (isError) {
-    return (
-      <QueryErrorState error={error} onRetry={onRetry} retrying={isFetching} />
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <StatePanel
-        icon={<Send />}
-        title="Zatím jste neodeslali žádnou poptávku"
-        action={
-          <Link to={OFFERS_PATH} className={buttonVariants()}>
-            Nabídky
-          </Link>
-        }
-      >
-        Projděte aktivní nabídky krytí a odešlete poptávku majiteli vybraného
-        zvířete.
-      </StatePanel>
-    );
+function SentTabPanel({ userId }: { userId: string }) {
+  const client = useQueryClient();
+  const options = sentInquiriesQuery(userId);
+  const query = useInfiniteQuery(options);
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+
+  // Uložené pořadí odeslaných má omezenou platnost (409): seznam se načte od první stránky.
+  async function loadMore() {
+    const result = await query.fetchNextPage();
+    if (isInquiryCursorExpired(result.error))
+      await client.resetQueries({ queryKey: options.queryKey, exact: true });
   }
 
   return (
-    <div className="space-y-4">
+    <PagedInquiries
+      query={query}
+      loading="Načítám odeslané poptávky…"
+      onLoadMore={() => void loadMore()}
+      empty={
+        <StatePanel
+          icon={<Send />}
+          title="Zatím jste neodeslali žádnou poptávku"
+          action={
+            <Link to={OFFERS_PATH} className={buttonVariants()}>
+              Nabídky
+            </Link>
+          }
+        >
+          Projděte aktivní nabídky krytí a odešlete poptávku majiteli vybraného
+          zvířete.
+        </StatePanel>
+      }
+    >
       <DataTable
         minWidthClassName="min-w-[720px]"
         columns={[
@@ -285,10 +300,11 @@ function SentTabPanel({
           <tr key={item.id} className={rowClassName}>
             <td className={tdClassName}>
               <p className="font-semibold break-words text-brand">
-                {item.animalName}
+                {item.animal.name}
               </p>
               <p className="text-xs text-muted-foreground">
-                {item.speciesLabel} · {item.breedLabel} · {item.regionName}
+                {speciesLabel(item.animal.species)} · {breedLabel(item.animal)}{' '}
+                · {regionName(item.regionId)}
               </p>
             </td>
             <td className={cn(tdClassName, 'whitespace-nowrap')}>
@@ -297,12 +313,12 @@ function SentTabPanel({
             <td className={tdClassName}>
               <InquiryStatusBadge
                 status={item.status}
-                offerStatus={item.offerStatus}
+                expiredReason={item.expiredReason}
               />
             </td>
             <td className={cn(tdClassName, 'text-right')}>
               <Link
-                to={inquiryDetailPath(item.id, 'odeslane')}
+                to={inquiryDetailPath('odeslane', item.id)}
                 className={buttonVariants({ variant: 'outline' })}
               >
                 Zobrazit
@@ -315,6 +331,6 @@ function SentTabPanel({
         O poptávce rozhoduje majitel nabídky. Kontakt se zobrazí jen u schválené
         poptávky.
       </p>
-    </div>
+    </PagedInquiries>
   );
 }
