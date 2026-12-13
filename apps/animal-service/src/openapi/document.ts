@@ -1,5 +1,8 @@
 import { z } from 'zod';
+
 import {
+  DecideInquiryResponseSchema,
+  DecideInquirySchema,
   AnimalDocumentFileSchema,
   AnimalDocumentHistorySchema,
   DocumentAnimalSchema,
@@ -222,6 +225,8 @@ const components = [
   ['ServiceHealthResponse', ServiceHealthResponseSchema],
   ['Error', ErrorSchema],
   ['ValidationError', ValidationErrorSchema],
+  ['DecideInquiry', DecideInquirySchema],
+  ['DecideInquiryResponse', DecideInquiryResponseSchema],
 ] as const;
 
 type ComponentName = (typeof components)[number][0];
@@ -1188,6 +1193,48 @@ export function openApiDocument(): JsonObject {
           },
         },
       },
+
+      '/offers/{offerId}/inquiries/{inquiryId}/decision': {
+        parameters: [
+          offerIdParameter,
+          {
+            name: 'inquiryId',
+            in: 'path',
+            required: true,
+            description: 'ID poptávky.',
+            schema: { $ref: '#/components/schemas/InquiryId' },
+          },
+        ],
+        patch: {
+          tags: ['offers'],
+          operationId: 'decideInquiry',
+          summary: 'Rozhodnout o poptávce',
+          description:
+            'Vlastník aktivní nabídky s ověřeným účtem schválí (`APPROVED`, s povinným souhlasem `consent: true`) nebo zamítne (`REJECTED`) doručenou `PENDING` poptávku. Rozhodnutí je nevratné.',
+          requestBody: {
+            required: true,
+            content: json(ref('DecideInquiry')),
+          },
+          responses: {
+            '200': {
+              description: 'Poptávka s uloženým rozhodnutím.',
+              content: json(ref('DecideInquiryResponse')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '404': responseRef('OfferNotFound'),
+            '409': errorResponse('O poptávce již bylo rozhodnuto.'),
+            '410': responseRef('OfferNotActive'),
+            '413': errorResponse(
+              'Tělo přesahuje limit – `{"error":"Payload too large"}`.',
+            ),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+
       '/offers/{offerId}/inquiries/{inquiryId}': {
         parameters: [offerIdParameter, inquiryIdParameter],
         get: {

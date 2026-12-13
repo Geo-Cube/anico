@@ -418,3 +418,24 @@ export const OfferListSchema = z.strictObject({
   nextCursor: OfferIdSchema.nullable(),
 });
 export type OfferList = z.infer<typeof OfferListSchema>;
+
+/** Vstup pro rozhodnutí inzerenta o doručené poptávce (US-09). */
+export const DecideInquirySchema = z.discriminatedUnion('decision', [
+  z.strictObject({
+    decision: z.literal('APPROVED'),
+    consent: z.literal(true),
+  }),
+  z.strictObject({
+    decision: z.literal('REJECTED'),
+  }),
+]);
+export type DecideInquiryInput = z.infer<typeof DecideInquirySchema>;
+
+/** Výsledek rozhodnutí o poptávce vrácený endpointem (US-09). */
+export const DecideInquiryResponseSchema = z.strictObject({
+  id: InquiryIdSchema,
+  offerId: OfferIdSchema,
+  status: z.enum(['APPROVED', 'REJECTED']),
+  decidedAt: z.iso.datetime(),
+});
+export type DecideInquiryResponse = z.infer<typeof DecideInquiryResponseSchema>;

@@ -11,7 +11,7 @@ import type {
   OfferInquiryTarget,
   OfferRecord,
 } from './offer.js';
-
+import type { DecideInquiryResponse } from '@anico/shared-schemas';
 /** Základní údaje zvířete u nabídky v seznamu. */
 export interface OfferAnimal {
   id: string;
@@ -84,6 +84,13 @@ export interface SentInquirySource {
   animalName: string;
 }
 
+export type DecideInquiryOutcome =
+  | { kind: 'decided'; inquiry: DecideInquiryResponse }
+  | { kind: 'offer_not_found' }
+  | { kind: 'forbidden' }
+  | { kind: 'offer_not_active' }
+  | { kind: 'inquiry_not_found' }
+  | { kind: 'already_decided' };
 /** Poptávka s nabídkou (včetně vlastníka zvířete) a jménem zvířete pro kontakt (UC-10). */
 export interface InquiryContactSource {
   inquiry: InquiryRecord;
@@ -170,6 +177,13 @@ export interface SentInquiryPage extends InquiryPage<SentInquiryListSource> {
 }
 
 export interface OfferRepository {
+  decideInquiry(params: {
+    offerId: string;
+    inquiryId: string;
+    ownerUserId: string;
+    decision: 'APPROVED' | 'REJECTED';
+    decidedAt: Date;
+  }): Promise<DecideInquiryOutcome>;
   /** Nabídky zvířete a jeho vlastník; `null`, když zvíře neexistuje. */
   load(animalId: string): Promise<AnimalOffers | null>;
   /**
