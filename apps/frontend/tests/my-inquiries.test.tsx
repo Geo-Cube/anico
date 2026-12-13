@@ -95,7 +95,8 @@ describe('US-08 Moje poptávky – přijaté (WF 01)', () => {
                   expiredReason: 'OFFER_WITHDRAWN',
                 }),
               ],
-              pendingCount: 3,
+              // Mezitím rozhodnuté poptávky: počet je aktuální k této stránce.
+              pendingCount: 1,
               nextCursor: null,
             }
           : {
@@ -131,6 +132,7 @@ describe('US-08 Moje poptávky – přijaté (WF 01)', () => {
     expect(
       screen.getByRole('row', { name: /Rex z Modrého údolí/ }),
     ).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Přijaté (1 čeká)' })).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Načíst další' }),
     ).not.toBeInTheDocument();

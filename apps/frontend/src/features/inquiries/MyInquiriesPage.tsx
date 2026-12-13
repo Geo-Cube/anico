@@ -49,8 +49,9 @@ export function MyInquiriesPage() {
   const activeTab = parseTab(searchParams.get('tab'));
 
   // Počet čekajících je v záložce i při otevřených odeslaných; dotaz sdílí cache s panelem.
+  // Každá stránka nese aktuální počet za celý seznam; nejčerstvější je z poslední načtené.
   const received = useInfiniteQuery(receivedInquiriesQuery(identity.userId));
-  const pendingReceivedCount = received.data?.pages[0]?.pendingCount ?? 0;
+  const pendingReceivedCount = received.data?.pages.at(-1)?.pendingCount ?? 0;
 
   function selectTab(tab: InquiryDirection) {
     setSearchParams(tab === 'prijate' ? {} : { tab }, { replace: true });
