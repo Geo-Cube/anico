@@ -8,6 +8,7 @@ import {
 } from '@/features/auth';
 import { breedersRoutes } from '@/features/breeders';
 import { animalsRoutes } from '@/features/animals/routes';
+import { inquiriesRoutes } from '@/features/inquiries/routes';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { offersRoutes } from '@/features/offers/routes';
 import { ProfileGate } from '@/features/profile/ProfileGate';
@@ -46,6 +47,7 @@ export const routes: RouteObject[] = [
                   },
                   ...animalsRoutes,
                   ...offersRoutes,
+                  ...inquiriesRoutes,
                   {
                     path: 'administrace/chovatele',
                     element: <RequireRole roles={['admin', 'owner']} />,

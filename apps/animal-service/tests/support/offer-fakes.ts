@@ -53,7 +53,7 @@ interface StoredFakeInquiry {
   id: string;
   senderBreederId: string;
   message: string;
-  status: 'PENDING' | 'EXPIRED';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
   submittedAt: Date;
   decidedAt: Date | null;
 }
@@ -65,6 +65,10 @@ type FakeAnimal = Omit<AnimalOffers, 'active'> & { active?: boolean };
 function memoryRepository(initial: FakeAnimal[] = []) {
   const detailAnimals = new Map<string, OfferDetailAnimal>();
   const photoRecords = new Map<string, AnimalPhoto[]>();
+  const sentInquiryOrders = new Map<
+    string,
+    { senderBreederId: string; pendingIds: Set<string> }
+  >();
   const storedInquiries: {
     offerId: string;
     senderBreederId: string;
@@ -196,6 +200,154 @@ function memoryRepository(initial: FakeAnimal[] = []) {
               }
             : null;
         }
+        return null;
+      },
+    ),
+    listSentInquiries: vi.fn(async (senderBreederId, request, now) => {
+      // jako Mongo: další stránky řadí podle skupiny uložené první stránkou
+      const order = request.before
+        ? sentInquiryOrders.get(request.before.orderId)
+        : undefined;
+      if (request.before && order?.senderBreederId !== senderBreederId)
+        return null;
+      const pending = (item: StoredFakeInquiry, offer: OfferRecord) =>
+        order
+          ? order.pendingIds.has(item.id)
+          : item.status === 'PENDING' && offerStatus(offer, now) === 'ACTIVE';
+      const all = [...animals.values()].flatMap((entry) =>
+        entry.offers.flatMap((offer) => {
+          const inquiries =
+            (offer as OfferRecord & { inquiries?: StoredFakeInquiry[] })
+              .inquiries ?? [];
+          return inquiries
+            .filter((item) => item.senderBreederId === senderBreederId)
+            .map((item) => ({
+              inquiry: { ...item, offerId: offer.id },
+              offer,
+              animal: { ...animal, id: entry.animalId },
+              pending: pending(item, offer),
+            }));
+        }),
+      );
+      const sorted = all.sort(
+        (left, right) =>
+          Number(right.pending) - Number(left.pending) ||
+          right.inquiry.submittedAt.getTime() -
+            left.inquiry.submittedAt.getTime() ||
+          right.inquiry.id.localeCompare(left.inquiry.id),
+      );
+      const cursor = request.before;
+      const afterCursor = cursor
+        ? sorted.filter(
+            (item) =>
+              (cursor.pending && !item.pending) ||
+              (cursor.pending === item.pending &&
+                (item.inquiry.submittedAt.getTime() <
+                  cursor.submittedAt.getTime() ||
+                  (item.inquiry.submittedAt.getTime() ===
+                    cursor.submittedAt.getTime() &&
+                    item.inquiry.id < cursor.inquiryId))),
+          )
+        : sorted;
+      const hasMore = afterCursor.length > request.limit;
+      let orderId = request.before?.orderId ?? null;
+      if (!request.before && hasMore) {
+        orderId = (sentInquiryOrders.size + 1).toString(16).padStart(24, '0');
+        sentInquiryOrders.set(orderId, {
+          senderBreederId,
+          pendingIds: new Set(
+            all.filter((item) => item.pending).map((item) => item.inquiry.id),
+          ),
+        });
+      }
+      return {
+        items: afterCursor.slice(0, request.limit),
+        hasMore,
+        orderId,
+      };
+    }),
+    listReceivedInquiries: vi.fn(async (ownerUserId, request, now) => {
+      const all = [...animals.values()]
+        .filter((entry) => entry.ownerUserId === ownerUserId)
+        .flatMap((entry) =>
+          entry.offers.flatMap((offer) => {
+            const inquiries =
+              (offer as OfferRecord & { inquiries?: StoredFakeInquiry[] })
+                .inquiries ?? [];
+            return inquiries.map((item) => ({
+              inquiry: { ...item, offerId: offer.id },
+              offer,
+              animal: { ...animal, id: entry.animalId },
+              senderVerified: item.senderBreederId !== 'unverified',
+            }));
+          }),
+        );
+      const sorted = all.sort(
+        (left, right) =>
+          right.inquiry.submittedAt.getTime() -
+            left.inquiry.submittedAt.getTime() ||
+          right.inquiry.id.localeCompare(left.inquiry.id),
+      );
+      const cursor = request.before;
+      const afterCursor = cursor
+        ? sorted.filter(
+            (item) =>
+              item.inquiry.submittedAt.getTime() <
+                cursor.submittedAt.getTime() ||
+              (item.inquiry.submittedAt.getTime() ===
+                cursor.submittedAt.getTime() &&
+                item.inquiry.id < cursor.inquiryId),
+          )
+        : sorted;
+      return {
+        items: afterCursor.slice(0, request.limit),
+        hasMore: afterCursor.length > request.limit,
+        pendingCount: all.filter(
+          (item) =>
+            item.inquiry.status === 'PENDING' &&
+            offerStatus(item.offer, now) === 'ACTIVE',
+        ).length,
+      };
+    }),
+    findSentInquiryById: vi.fn(
+      async (inquiryId: string, senderBreederId: string) => {
+        for (const entry of animals.values())
+          for (const offer of entry.offers) {
+            const inquiries =
+              (offer as OfferRecord & { inquiries?: StoredFakeInquiry[] })
+                .inquiries ?? [];
+            const found = inquiries.find(
+              (item) =>
+                item.id === inquiryId &&
+                item.senderBreederId === senderBreederId,
+            );
+            if (found)
+              return {
+                inquiry: { ...found, offerId: offer.id },
+                offer,
+                animal: { ...animal, id: entry.animalId },
+              };
+          }
+        return null;
+      },
+    ),
+    findReceivedInquiry: vi.fn(
+      async (inquiryId: string, ownerUserId: string) => {
+        for (const entry of animals.values())
+          if (entry.ownerUserId === ownerUserId)
+            for (const offer of entry.offers) {
+              const inquiries =
+                (offer as OfferRecord & { inquiries?: StoredFakeInquiry[] })
+                  .inquiries ?? [];
+              const found = inquiries.find((item) => item.id === inquiryId);
+              if (found)
+                return {
+                  inquiry: { ...found, offerId: offer.id },
+                  offer,
+                  animal: { ...animal, id: entry.animalId },
+                  senderVerified: found.senderBreederId !== 'unverified',
+                };
+            }
         return null;
       },
     ),

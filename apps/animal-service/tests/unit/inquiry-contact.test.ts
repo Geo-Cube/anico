@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AuthorizationError } from '@anico/auth';
-import type { BreederContact, InquiryStatus } from '@anico/shared-schemas';
+import type {
+  BreederContact,
+  InquiryRecordStatus,
+} from '@anico/shared-schemas';
 import {
   inquiryCounterparty,
   type OfferRecord,
@@ -39,7 +42,7 @@ const CONTACTS: Record<string, BreederContact> = {
 
 function setup(
   options: {
-    status?: InquiryStatus;
+    status?: InquiryRecordStatus;
     offer?: Partial<OfferRecord>;
     isVerified?: (userId: string) => Promise<boolean>;
     findContact?: (breederId: string) => Promise<BreederContact | null>;

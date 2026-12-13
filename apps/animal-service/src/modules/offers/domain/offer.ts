@@ -1,5 +1,7 @@
 import type {
   InquiryCounterpartyRole,
+  InquiryExpiryReason,
+  InquiryRecordStatus,
   InquiryStatus,
   InquiryUnavailableReason,
   OfferStatus,
@@ -30,7 +32,7 @@ export interface InquiryRecord {
   offerId: string;
   senderBreederId: string;
   message: string;
-  status: InquiryStatus;
+  status: InquiryRecordStatus;
   submittedAt: Date;
   /** Čas vyřízení (`APPROVED`/`REJECTED`, US-08); jinak `null`. */
   decidedAt: Date | null;
@@ -90,10 +92,27 @@ export function offerVisibility(input: {
 export function inquiryStatus(
   stored: InquiryStatus,
   offer: OfferStatus,
-): InquiryStatus {
-  return stored === 'PENDING' && (offer === 'WITHDRAWN' || offer === 'EXPIRED')
-    ? 'EXPIRED'
-    : stored;
+): InquiryStatus;
+export function inquiryStatus(
+  stored: InquiryRecordStatus,
+  offer: OfferStatus,
+): InquiryRecordStatus;
+export function inquiryStatus(
+  stored: InquiryRecordStatus,
+  offer: OfferStatus,
+): InquiryRecordStatus {
+  return inquiryExpiryReason(stored, offer) ? 'EXPIRED' : stored;
+}
+
+/** Důvod vypršení čekající poptávky se odvozuje ze stavu nabídky; do DB se nezapisuje. */
+export function inquiryExpiryReason(
+  stored: InquiryRecordStatus,
+  offer: OfferStatus,
+): InquiryExpiryReason | null {
+  if (stored !== 'PENDING') return null;
+  if (offer === 'WITHDRAWN') return 'OFFER_WITHDRAWN';
+  if (offer === 'EXPIRED') return 'OFFER_EXPIRED';
+  return null;
 }
 
 /**

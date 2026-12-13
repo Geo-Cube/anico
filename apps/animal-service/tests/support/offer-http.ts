@@ -17,7 +17,7 @@ import { testIdentity } from '@anico/auth/testing';
 import {
   animalBreeds,
   type BreederContact,
-  type InquiryStatus,
+  type InquiryRecordStatus,
   type OfferStatus,
 } from '@anico/shared-schemas';
 import { createApp } from '../../src/app.js';
@@ -142,7 +142,7 @@ interface StoredOfferDocument {
     _id: Types.ObjectId;
     senderBreederId: string;
     message: string;
-    status: InquiryStatus;
+    status: InquiryRecordStatus;
     submittedAt: Date;
     decidedAt?: Date | null;
   }[];
@@ -415,7 +415,7 @@ export function setupOfferHttp() {
 
   const storedInquiry = (
     senderBreederId: string,
-    status: InquiryStatus,
+    status: InquiryRecordStatus,
     decidedAt: Date | null = null,
   ) => ({
     _id: new Types.ObjectId(),

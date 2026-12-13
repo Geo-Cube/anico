@@ -1,4 +1,4 @@
-import type { InquiryStatus, OfferStatus } from '@anico/shared-schemas';
+import type { InquiryRecordStatus, OfferStatus } from '@anico/shared-schemas';
 
 export interface OfferIssue {
   code: 'custom';
@@ -33,7 +33,7 @@ export class OfferError extends Error {
       issues?: OfferIssue[];
       current?: { id: string; status: OfferStatus };
       code?: ContactErrorCode;
-      status?: InquiryStatus;
+      status?: InquiryRecordStatus;
     },
   ) {
     super(message);
@@ -67,7 +67,7 @@ export const inquiryContactNotFound = () =>
   });
 
 /** Účastník neschválené poptávky se dozví jen její aktuální stav. */
-export const inquiryNotApproved = (status: InquiryStatus) =>
+export const inquiryNotApproved = (status: InquiryRecordStatus) =>
   new OfferError('CONFLICT', 'Inquiry is not approved', {
     code: 'INQUIRY_NOT_APPROVED',
     status,
@@ -77,3 +77,10 @@ export const contactUnavailable = () =>
   new OfferError('CONTACT_UNAVAILABLE', 'Contact unavailable', {
     code: 'CONTACT_UNAVAILABLE',
   });
+
+/** Uložené pořadí seznamu odeslaných vypršelo; klient načte seznam znovu od začátku. */
+export const inquiryListExpired = () =>
+  new OfferError(
+    'CONFLICT',
+    'Inquiry list cursor expired; reload the first page',
+  );
