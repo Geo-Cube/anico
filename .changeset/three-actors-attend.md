@@ -1,6 +1,5 @@
 ---
 '@anico/animal-service': minor
-'@anico/frontend': minor
 '@anico/shared-schemas': minor
 ---
 

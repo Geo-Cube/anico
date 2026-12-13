@@ -6,19 +6,19 @@ import {
   AssessmentStatusSchema,
   MAX_INQUIRY_MESSAGE_LENGTH,
   MAX_OFFER_MESSAGE_LENGTH,
-  InquiryStatusSchema,
+  InquiryRecordStatusSchema,
   RegionIdSchema,
   type Animal,
   type AnimalDocumentType,
   type AnimalPhotoSize,
   type AssessmentStatus,
+  type InquiryRecordStatus,
   type RegionId,
 } from '@anico/shared-schemas';
 import type {
   AnimalPhoto,
   PhotoContentType,
 } from '../modules/animal/domain/entity.js';
-import type { InquiryStatus } from '@anico/shared-schemas';
 
 /** Verze dokladu vnořená ve zvířeti (UC-03, ADR-0005). */
 export interface StoredDocumentVersion {
@@ -100,10 +100,12 @@ export interface StoredInquiry {
   _id: Types.ObjectId;
   senderBreederId: string;
   message: string;
-  status: InquiryStatus; // nebo 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED'
+  status: InquiryRecordStatus;
   submittedAt: Date;
+  /** Čas vyřízení (UC-09); starší poptávky pole nemají. */
   decidedAt?: Date | null;
 }
+
 export interface StoredAnimal {
   ownerUserId: string;
   name: string;
@@ -264,12 +266,11 @@ const offerSchema = new Schema<StoredOffer>(
             status: {
               type: String,
               required: true,
-              enum: InquiryStatusSchema.options,
+              enum: InquiryRecordStatusSchema.options,
             },
             submittedAt: { type: Date, required: true },
             decidedAt: { type: Date, default: null },
           },
-
           { strict: 'throw' },
         ),
       ],

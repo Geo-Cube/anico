@@ -90,6 +90,7 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
             return breederId !== unverified.userId;
           },
         },
+        contacts: { find: async () => null },
       }),
       isReady: () => true,
     });

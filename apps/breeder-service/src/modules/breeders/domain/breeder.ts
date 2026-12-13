@@ -85,6 +85,14 @@ export interface Resubmission extends BreederDetails {
   currentCertificateReference: string;
 }
 
+/** Kontakt pro účastníka schválené poptávky (UC-10): jen tato čtyři pole. */
+export interface BreederContact {
+  firstName: string;
+  lastName: string;
+  emailAddress: string;
+  breedingStationName: string;
+}
+
 //functions
 export function accountState(breeder: Breeder): AccountState {
   if (!breeder.verificationRequest) {
@@ -106,4 +114,21 @@ export function canSubmitVerificationRequest(breeder: Breeder): boolean {
  */
 export function requiresCertificate(breeder: Breeder | null): boolean {
   return breeder?.verificationRequest?.status !== 'RETURNED';
+}
+
+/**
+ * Kontakt sdílí jen ověřený chovatel s vyplněnými údaji (ty vyžaduje už podání žádosti).
+ * Číslo stanice, certifikát ani stav žádosti se nepředávají; jinak `null`.
+ */
+export function breederContact(breeder: Breeder): BreederContact | null {
+  const { firstName, lastName, emailAddress, breedingStationName } = breeder;
+  if (
+    !breeder.isVerified ||
+    firstName === null ||
+    lastName === null ||
+    emailAddress === null ||
+    breedingStationName === null
+  )
+    return null;
+  return { firstName, lastName, emailAddress, breedingStationName };
 }

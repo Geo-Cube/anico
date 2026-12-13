@@ -1,10 +1,17 @@
 import {
   MAX_INQUIRY_MESSAGE_LENGTH,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
   SentInquirySchema,
   type CreateInquiryInput,
-  type InquiryStatus,
+  type InquiryExpiryReason,
+  type InquiryRecordStatus,
+  type ReceivedInquiryDetail,
+  type SentInquiryDetail,
 } from '@anico/shared-schemas';
-import { queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { ANIMAL_API_BASE, isUnverifiedBreeder } from '@/features/animals/api';
 import { offerPath } from '@/features/offers/api';
 import { apiRequest, isApiError } from '@/shared/lib/http';
@@ -15,15 +22,94 @@ export const inquiryPath = (offerId: string) =>
 export const sentInquiryPath = (offerId: string, inquiryId: string) =>
   `${inquiryPath(offerId)}/${encodeURIComponent(inquiryId)}`;
 
-export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = {
+export const MY_INQUIRIES_PATH = '/moje-poptavky';
+
+/** Směr poptávky v adrese: záložka seznamu i segment detailu (US-08). */
+export type InquiryDirection = 'prijate' | 'odeslane';
+
+export const myInquiriesPath = (direction: InquiryDirection = 'prijate') =>
+  direction === 'prijate'
+    ? MY_INQUIRIES_PATH
+    : `${MY_INQUIRIES_PATH}?${new URLSearchParams({ tab: direction })}`;
+
+export const inquiryDetailPath = (
+  direction: InquiryDirection,
+  inquiryId: string,
+) => `${MY_INQUIRIES_PATH}/${direction}/${encodeURIComponent(inquiryId)}`;
+
+export const INQUIRY_STATUS_LABEL: Record<InquiryRecordStatus, string> = {
   PENDING: 'Čeká na vyřízení',
   APPROVED: 'Schválená',
   REJECTED: 'Zamítnutá',
   EXPIRED: 'Vypršela',
 };
 
+/** Důvod vypršení odvozuje server ze stavu nabídky (`expiredReason`, US-08). */
+export const INQUIRY_EXPIRY_REASON_LABEL: Record<InquiryExpiryReason, string> =
+  {
+    OFFER_WITHDRAWN: 'Nabídka byla stažena',
+    OFFER_EXPIRED: 'Platnost nabídky skončila',
+  };
+
 const sentInquiryUrl = (offerId: string, inquiryId?: string) =>
   `${ANIMAL_API_BASE}/offers/${encodeURIComponent(offerId)}/inquiries${inquiryId ? `/${encodeURIComponent(inquiryId)}` : ''}`;
+
+const inquiriesUrl = (direction: InquiryDirection) =>
+  `${ANIMAL_API_BASE}/inquiries/${direction === 'prijate' ? 'received' : 'sent'}`;
+
+const listUrl = (direction: InquiryDirection, before: string | null) =>
+  `${inquiriesUrl(direction)}?${new URLSearchParams({ limit: '20', ...(before ? { before } : {}) })}`;
+
+/**
+ * Přijaté poptávky k vlastním nabídkám od nejnovějších (WF 01, US-08); `pendingCount`
+ * pokrývá celý seznam. Klíče nesou ID uživatele jako `sentInquiryQuery`.
+ */
+export const receivedInquiriesQuery = (userId: string) =>
+  infiniteQueryOptions({
+    queryKey: ['inquiries', 'received-list', userId] as const,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      apiRequest(listUrl('prijate', pageParam), {
+        signal,
+        schema: ReceivedInquiryListSchema,
+      }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+
+/** Odeslané poptávky, čekající první (WF 03, US-08); pořadí stránek drží server. */
+export const sentInquiriesQuery = (userId: string) =>
+  infiniteQueryOptions({
+    queryKey: ['inquiries', 'sent-list', userId] as const,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      apiRequest(listUrl('odeslane', pageParam), {
+        signal,
+        schema: SentInquiryListSchema,
+      }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+
+/** 409 další stránky odeslaných: uložené pořadí vypršelo, seznam se načte znovu. */
+export const isInquiryCursorExpired = (error: unknown) =>
+  isApiError(error) && error.status === 409;
+
+/** Detail přijaté (WF 02, majitel nabídky) nebo odeslané poptávky; cizí i neexistující je 404. */
+export const inquiryDetailQuery = (
+  userId: string,
+  direction: InquiryDirection,
+  inquiryId: string,
+) =>
+  queryOptions({
+    queryKey: ['inquiries', 'detail', direction, userId, inquiryId] as const,
+    queryFn: ({
+      signal,
+    }): Promise<ReceivedInquiryDetail | SentInquiryDetail> => {
+      const url = `${inquiriesUrl(direction)}/${encodeURIComponent(inquiryId)}`;
+      return direction === 'prijate'
+        ? apiRequest(url, { signal, schema: ReceivedInquiryDetailSchema })
+        : apiRequest(url, { signal, schema: SentInquiryDetailSchema });
+    },
+  });
 
 /**
  * Odeslaná poptávka pro odesílatele (WF 02, UC-07). Server ji vrátí jen jejímu odesílateli

@@ -5,11 +5,12 @@ s volitelnou dobou platnosti a zprávou, vypíše své nabídky a nabídku stáh
 jednu blokující (`SCHEDULED`/`ACTIVE`) nabídku; stav se odvozuje z časů a příznaku `withdrawn`, neukládá se.
 Stažení je nevratné, nabídku nelze upravit ani smazat.
 
-- `domain`: `OfferRecord` (`withdrawn: boolean`), `InquiryRecord`, odvození stavu (`offerStatus`), pravidla
+- `domain`: `OfferRecord` (`withdrawn: boolean`), `InquiryRecord` (`decidedAt`), odvození stavu (`offerStatus`), pravidla
   platnosti (`planValidity`), viditelnost (`offerVisibility` → `VISIBLE`/`NOT_ACTIVE`/`HIDDEN`), odvozený
   stav poptávky (`inquiryStatus`: `PENDING` stažené či vypršelé nabídky je `EXPIRED`), možnost poptávky
-  (`hasPendingInquiry`, `inquiryAvailability`), `OfferError` a porty `OfferRepository`
-  (včetně `findSentInquiry`) a `BreederVerification`, bez frameworků.
+  (`hasPendingInquiry`, `inquiryAvailability`), protistrana poptávky (`inquiryCounterparty`), `OfferError`
+  a porty `OfferRepository` (včetně `findSentInquiry`, `findInquiry`), `BreederVerification`
+  a `BreederContacts`, bez frameworků.
 - `application`: jeden soubor na operaci. `offerUseCases` jednou sestaví závislosti, případy použití
   ověřují chovatele přes port a neznají Express ani Mongoose.
 - `infrastructure`: Mongoose adaptér nad `offers[]`; společný model `animals` pro zvířata, doklady
@@ -20,13 +21,27 @@ Stažení je nevratné, nabídku nelze upravit ani smazat.
   UC-07 přidává `POST /offers/:offerId/inquiries` (201 `SentInquiry`) a
   `GET /offers/:offerId/inquiries/:inquiryId` (odeslaná poptávka jen pro odesílatele, jinak 404
   `Inquiry not found`; funguje i po ukončení nabídky); kontrakt je popsán v
-  [frontend integrační příručce](../../../docs/UC-07-FRONTEND.md).
+  [frontend integrační příručce](../../../docs/UC-07-FRONTEND.md). US-08 přidává
+  `GET /inquiries/received`, `GET /inquiries/sent` a jejich detailové endpointy podle
+  účastníka; čtení stav poptávek nemění, odvozuje expiraci a nevydává kontakty ani identitu
+  protistrany. Seznamy používají kurzorové `limit`/`before`, řazení a omezení stránky
+  probíhá v MongoDB; přijaté `pendingCount` se počítá pro celou historii. První stránka
+  odeslaných s další stránkou uloží dočasné pořadí do `sentInquiryOrders` (TTL 1 h)
+  ([API kontrakt](../../../docs/US-08-API.md)).
   UC-06 přidává `GET /offers/:offerId` (detail) a `GET /offers/:offerId/photos/:photoId/file`.
   US-05 přidává `GET /offers` (vyhledávání aktivních nabídek): jedna agregace nad `animals`
   (`$lookup` do `verifiedBreeders` a `$match` jen ověřených vlastníků před `$unwind`/`$limit`,
   řazení `createdAt` + `_id` sestupně), položka nese souhrn zvířete
   a `verification` jako detail, `nextCursor` = ID poslední nabídky plné stránky
   ([návrh](../../../../../docs/design/uc-05-vyhledavani-nabidek.md)).
+  UC-10 přidává `GET /inquiries/:inquiryId/contact`: kontakt protistrany jen účastníkovi `APPROVED`
+  poptávky (odesílatel → `OFFER_OWNER`, vlastník zvířete → `REQUESTER`). Autorizace je jen v use case
+  `getInquiryContact`. Cizí i neexistující poptávka vrací stejnou 404 `INQUIRY_NOT_FOUND`, neschválená
+  409 jen se stavem. Kontakt čte `infrastructure/nats-breeder-contacts.ts` při každém požadavku
+  z breeder-service (NATS request-reply, nic se necachuje). Stav nabídky se nefiltruje a všechny
+  odpovědi mají `Cache-Control: no-store`
+  ([návrh](../../../../../docs/design/uc-10-kontakt-po-schvaleni.md),
+  [ADR-0010](../../../../../docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
 
 Detail nabídky (UC-06) čte každý ověřený chovatel (`offerVisibility`): vlastník svou nabídku v každém
 stavu (ověření vlastníka se nevolá); u cizí nabídky se nejdřív ověří vlastník přes `BreederVerification`

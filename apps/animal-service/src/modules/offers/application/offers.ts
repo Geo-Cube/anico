@@ -5,10 +5,17 @@ import type {
   BreederVerification,
   PhotoResizer,
 } from '../../animal/domain/ports.js';
-import type { OfferRepository } from '../domain/ports.js';
+import type { BreederContacts, OfferRepository } from '../domain/ports.js';
 import { createOffer } from './create-offer.js';
+import { getInquiryContact } from './get-inquiry-contact.js';
 import { getOfferDetail } from './get-offer-detail.js';
 import { getSentInquiry } from './get-sent-inquiry.js';
+import {
+  getReceivedInquiryDetail,
+  getSentInquiryDetail,
+  listReceivedInquiries,
+  listSentInquiries,
+} from './inquiries.js';
 import { listActiveOffers } from './list-active-offers.js';
 import { listMyOffers } from './list-my-offers.js';
 import { openOfferPhoto } from './open-offer-photo.js';
@@ -41,6 +48,7 @@ interface OfferDependencies {
   photos: FileStorage;
   photoVariants: FileStorage;
   resizer: PhotoResizer;
+  contacts: BreederContacts;
 }
 
 export interface OfferContext extends OfferDependencies {
@@ -100,5 +108,10 @@ export function offerUseCases(
           throw new OfferError('CONFLICT', 'Inquiry has already been decided');
       }
     },
+    inquiryContact: getInquiryContact.bind(undefined, context),
+    listReceivedInquiries: listReceivedInquiries.bind(undefined, context),
+    listSentInquiries: listSentInquiries.bind(undefined, context),
+    receivedInquiryDetail: getReceivedInquiryDetail.bind(undefined, context),
+    sentInquiryDetail: getSentInquiryDetail.bind(undefined, context),
   };
 }

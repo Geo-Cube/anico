@@ -1,4 +1,7 @@
 import type {
+  InquiryCounterpartyRole,
+  InquiryExpiryReason,
+  InquiryRecordStatus,
   InquiryStatus,
   InquiryUnavailableReason,
   OfferStatus,
@@ -29,8 +32,9 @@ export interface InquiryRecord {
   offerId: string;
   senderBreederId: string;
   message: string;
-  status: InquiryStatus;
+  status: InquiryRecordStatus;
   submittedAt: Date;
+  /** Čas vyřízení (`APPROVED`/`REJECTED`, UC-09); jinak `null`. */
   decidedAt: Date | null;
 }
 
@@ -85,15 +89,49 @@ export function offerVisibility(input: {
 
 /**
  * Platný stav poptávky: `PENDING` u stažené nebo vypršelé nabídky je `EXPIRED` (UC-04, Vypršela).
- * Odvozuje se ze stavu nabídky při čtení, nic se nepřepisuje.
+ * Vyřízená poptávka (`APPROVED`/`REJECTED`) si stav drží i po ukončení nabídky. Odvozuje se ze
+ * stavu nabídky při čtení, nic se nepřepisuje.
  */
 export function inquiryStatus(
   stored: InquiryStatus,
   offer: OfferStatus,
-): InquiryStatus {
-  return stored === 'PENDING' && (offer === 'WITHDRAWN' || offer === 'EXPIRED')
-    ? 'EXPIRED'
-    : stored;
+): InquiryStatus;
+export function inquiryStatus(
+  stored: InquiryRecordStatus,
+  offer: OfferStatus,
+): InquiryRecordStatus;
+export function inquiryStatus(
+  stored: InquiryRecordStatus,
+  offer: OfferStatus,
+): InquiryRecordStatus {
+  return inquiryExpiryReason(stored, offer) ? 'EXPIRED' : stored;
+}
+
+/** Důvod vypršení čekající poptávky se odvozuje ze stavu nabídky; do DB se nezapisuje. */
+export function inquiryExpiryReason(
+  stored: InquiryRecordStatus,
+  offer: OfferStatus,
+): InquiryExpiryReason | null {
+  if (stored !== 'PENDING') return null;
+  if (offer === 'WITHDRAWN') return 'OFFER_WITHDRAWN';
+  if (offer === 'EXPIRED') return 'OFFER_EXPIRED';
+  return null;
+}
+
+/**
+ * Protistrana poptávky z pohledu čtenáře (UC-10). Odesílatel vidí vlastníka nabídky
+ * (`OFFER_OWNER`), vlastník odesílatele (`REQUESTER`); `null` = čtenář není účastník.
+ * Jediné místo, které rozhoduje, komu se kontakt zpřístupní a čí.
+ */
+export function inquiryCounterparty(
+  participants: { senderBreederId: string; ownerUserId: string },
+  readerUserId: string,
+): { role: InquiryCounterpartyRole; userId: string } | null {
+  if (readerUserId === participants.senderBreederId)
+    return { role: 'OFFER_OWNER', userId: participants.ownerUserId };
+  if (readerUserId === participants.ownerUserId)
+    return { role: 'REQUESTER', userId: participants.senderBreederId };
+  return null;
 }
 
 /** Má čtenář k nabídce neodpovězenou (`PENDING`) poptávku? Vstupem jsou jen jeho vlastní poptávky. */

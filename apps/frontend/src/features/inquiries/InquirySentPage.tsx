@@ -1,55 +1,32 @@
-import type { InquiryStatus } from '@anico/shared-schemas';
-import { CheckCircle2, XCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, Clock, X } from 'lucide-react';
+import { CircleCheck } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { useCurrentSession } from '@/features/auth';
 import { OFFERS_PATH, regionName } from '@/features/offers/api';
-import { cn } from '@/shared/lib/cn';
+import { isApiError } from '@/shared/lib/http';
 import { formatDateTime } from '@/shared/lib/format';
 import { Alert } from '@/shared/ui/alert';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
 import { buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { chipClassName, chipTone, type ChipTone } from '@/shared/ui/chip';
 import { PageHeader } from '@/shared/ui/page-header';
 import {
   LoadingText,
   NotFoundPanel,
   QueryErrorState,
 } from '@/shared/ui/state-panel';
-import { INQUIRY_STATUS_LABEL, sentInquiryQuery } from './api';
+import { inquiryDetailPath, sentInquiryQuery } from './api';
+import { InquiryStatusBadge } from './InquiryBadges';
 
 /** History state z formuláře: poptávka byla právě odeslána (zobrazí se hláška). */
 export type InquirySentState = { sent: true };
 
-const STATUS_CHIP: Record<
-  InquiryStatus,
-  { icon: typeof Clock; tone: ChipTone }
-> = {
-  PENDING: { icon: Clock, tone: 'pending' },
-  APPROVED: { icon: CheckCircle2, tone: 'ok' },
-  REJECTED: { icon: XCircle, tone: 'bad' },
-  EXPIRED: { icon: X, tone: 'neutral' },
-};
-
-function InquiryStatusChip({ status }: { status: InquiryStatus }) {
-  const { icon: Icon, tone } = STATUS_CHIP[status];
-  return (
-    <span
-      className={cn(chipClassName, 'gap-1 text-xs font-medium', chipTone[tone])}
-    >
-      <Icon className="size-3.5" aria-hidden />
-      {INQUIRY_STATUS_LABEL[status]}
-    </span>
-  );
-}
-
 /**
  * WF 02: odeslaná poptávka pro jejího odesílatele (UC-07). Údaje se načítají z API podle
  * ID v adrese, takže stránka přežije reload i ukončení nabídky (stav pak „Vypršela“).
- * Cizí nebo neexistující poptávka je 404. Kontakty se nezobrazují.
+ * Cizí nebo neexistující poptávka je 404; rozhodnutou (409) ukáže detail odeslané
+ * poptávky v Moje poptávky (US-08). Kontakty se nezobrazují.
  */
 export function InquirySentPage() {
   const { offerId = '', inquiryId = '' } = useParams();
@@ -63,6 +40,8 @@ export function InquirySentPage() {
   const query = useQuery(sentInquiryQuery(identity.userId, offerId, inquiryId));
 
   if (query.isPending) return <LoadingText>Načítám poptávku…</LoadingText>;
+  if (isApiError(query.error) && query.error.status === 409)
+    return <Navigate replace to={inquiryDetailPath('odeslane', inquiryId)} />;
   if (query.isError)
     return (
       <QueryErrorState
@@ -115,7 +94,7 @@ export function InquirySentPage() {
             </time>
           </p>
         </div>
-        <InquiryStatusChip status={inquiry.status} />
+        <InquiryStatusBadge status={inquiry.status} />
       </Card>
       <div className="space-y-3">
         <h2 className="text-base font-semibold text-brand">Vaše zpráva</h2>

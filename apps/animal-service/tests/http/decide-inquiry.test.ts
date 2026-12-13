@@ -22,6 +22,7 @@ describe('US-09 HTTP s MongoDB', () => {
     createAnimal,
     storeOffer,
     storedOffers,
+    storedInquiry,
     withdraw,
   } = fixture;
 
@@ -190,7 +191,7 @@ describe('US-09 HTTP s MongoDB', () => {
       .expect(404);
   });
 
-  it('answers 409 when deciding an already decided inquiry or an inactive offer', async () => {
+  it('answers 409 for an already decided inquiry and 410 for an inactive offer', async () => {
     const { offerId, inquiryId } = await offerWithPendingInquiry();
 
     await decide(offerId, inquiryId)
@@ -227,6 +228,23 @@ describe('US-09 HTTP s MongoDB', () => {
       .set(auth(owner))
       .send({ decision: 'REJECTED' })
       .expect(410);
+  });
+
+  it('answers 410 and leaves inquiry PENDING for an offer withdrawn only by the legacy flag', async () => {
+    const animalId = await createAnimal();
+    const inquiry = storedInquiry(stranger.userId, 'PENDING', null);
+    const offerId = await storeOffer(animalId, {
+      withdrawn: true,
+      inquiries: [inquiry],
+    });
+
+    await decide(offerId, inquiry._id.toString())
+      .set(auth(owner))
+      .send({ decision: 'APPROVED', consent: true })
+      .expect(410);
+
+    const [stored] = await storedInquiries(animalId);
+    expect(stored).toMatchObject({ status: 'PENDING', decidedAt: null });
   });
 
   it('rejects with 410 and leaves inquiry PENDING when offer expired in MongoDB $$NOW even if application clock is earlier', async () => {
