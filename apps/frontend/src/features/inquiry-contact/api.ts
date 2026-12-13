@@ -17,7 +17,8 @@ export const directionForRole = (
 /**
  * Kontakt protistrany schválené poptávky (UC-10). O účasti a stavu rozhoduje server.
  * Klíč nese ID přihlášeného uživatele, aby jiná identita v prohlížeči nedostala cizí
- * kontakt z cache; `staleTime: 0` načte při každém zobrazení aktuální profil.
+ * kontakt z cache; `staleTime: 0` načte při každém zobrazení aktuální profil a stránka
+ * do jeho dokončení údaje z cache nezobrazí (`isFetchedAfterMount`).
  */
 export const inquiryContactQuery = (userId: string, inquiryId: string) =>
   queryOptions({

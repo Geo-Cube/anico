@@ -1,11 +1,12 @@
-import type { InquiryContact } from '@anico/shared-schemas';
+import type { InquiryContact, SentInquiryDetail } from '@anico/shared-schemas';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { inquiryContactQuery } from '@/features/inquiry-contact/api';
 import { formatDateTime } from '@/shared/lib/format';
-import { settle } from './helpers';
+import { animalId, dogBreed, offerId } from './fixtures';
+import { heldResponse, settle } from './helpers';
 import { renderApp, withoutRetry } from './render-app';
 import { server, unsubmittedAccount, useApprovedBreeder } from './server';
 
@@ -407,6 +408,69 @@ describe('UC-10 kontakt protistrany schválené poptávky', () => {
     release();
     await waitFor(() =>
       expect(screen.getByText('Karel Novák')).toBeInTheDocument(),
+    );
+  });
+
+  it('po návratu na stránku nezobrazí kontakt z cache, dokud nedorazí aktuální', async () => {
+    const user = userEvent.setup();
+    const detail: SentInquiryDetail = {
+      id: inquiryId,
+      offerId,
+      status: 'APPROVED',
+      submittedAt,
+      decidedAt,
+      expiredReason: null,
+      message: 'Hledáme krycího psa.',
+      animal: {
+        name: 'Rex z Modrého údolí',
+        species: 'dog',
+        breedId: dogBreed.id,
+      },
+      offer: {
+        id: offerId,
+        animalId,
+        regionId: 'jihomoravsky',
+        validFrom: '2026-11-01T08:00:00.000Z',
+        validTo: null,
+        status: 'ACTIVE',
+      },
+    };
+    server.use(
+      http.get(`/api/animal/inquiries/sent/${inquiryId}`, () =>
+        HttpResponse.json(detail),
+      ),
+    );
+    respondWith(ownerContact);
+    renderApp(contactPath, withoutRetry());
+    expect(await screen.findByText('karel.novak@example.cz')).toBeVisible();
+
+    const updated = heldResponse(() =>
+      HttpResponse.json({
+        ...ownerContact,
+        counterparty: {
+          ...ownerContact.counterparty,
+          emailAddress: 'karel.novy@example.cz',
+        },
+      }),
+    );
+    server.use(http.get(endpoint, updated.handler));
+    await user.click(screen.getByRole('link', { name: 'Detail poptávky' }));
+    await user.click(
+      await screen.findByRole('link', { name: 'Zobrazit kontakt' }),
+    );
+
+    expect(await screen.findByText('Načítám kontakt…')).toBeVisible();
+    expect(screen.queryByText(/karel\.novak@/)).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Kopírovat e-mail' }),
+    ).not.toBeInTheDocument();
+
+    updated.release();
+    expect(await screen.findByText('karel.novy@example.cz')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Napsat e-mail' })).toHaveAttribute(
+      'href',
+      'mailto:karel.novy@example.cz',
     );
   });
 });

@@ -179,14 +179,17 @@ function ContactView({ contact }: { contact: InquiryContact }) {
 /**
  * UC-10: kontakt protistrany schválené poptávky pro oba účastníky (WF 01 / WF 02).
  * Směr (odeslaná / přijatá) určuje `counterparty.role` z odpovědi, ne adresa.
- * Mimo 200 se nezobrazí žádné údaje poptávky ani kontaktu.
+ * Mimo 200 se nezobrazí žádné údaje poptávky ani kontaktu. Kontakt i akce se ukážou až
+ * po načtení v tomto zobrazení: údaje z cache předchozí návštěvy mohou být zastaralé
+ * a uživatel by si zkopíroval nebo začal psát na starou adresu.
  */
 export function InquiryContactPage() {
   const { inquiryId = '' } = useParams();
   const { identity } = useCurrentSession();
   const query = useQuery(inquiryContactQuery(identity.userId, inquiryId));
 
-  if (query.isPending) return <LoadingText>Načítám kontakt…</LoadingText>;
+  if (query.isPending || !query.isFetchedAfterMount)
+    return <LoadingText>Načítám kontakt…</LoadingText>;
   if (query.isError) {
     const { error } = query;
     if (isNotApproved(error))
