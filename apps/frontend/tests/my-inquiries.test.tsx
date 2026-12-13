@@ -394,6 +394,50 @@ describe('US-09 rozhodnutí o přijaté poptávce', () => {
     expect(bodies).toEqual([{ decision: 'REJECTED' }]);
   });
 
+  it('opožděné načtení detailu nepřepíše úspěšné rozhodnutí', async () => {
+    const delayed = Promise.withResolvers<void>();
+    let calls = 0;
+    let served = 0;
+    server.use(
+      http.get(`${receivedEndpoint}/${inquiryId}`, async () => {
+        if (calls++ > 0) await delayed.promise;
+        served++;
+        return HttpResponse.json(pending);
+      }),
+    );
+    decisionRequests(() => decided('REJECTED'));
+    const { client } = renderApp(
+      `/moje-poptavky/prijate/${inquiryId}`,
+      withoutRetry(),
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Zamítnout' }),
+    );
+    // Načítání detailu běží už před odesláním rozhodnutí a dokončí se až po něm.
+    void client.refetchQueries({ queryKey: ['inquiries', 'detail'] });
+    await waitFor(() => expect(calls).toBe(2));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Zamítnout poptávku',
+      }),
+    );
+    expect(await screen.findByText('Zamítnutá')).toBeVisible();
+
+    delayed.resolve();
+    await waitFor(() => expect(served).toBe(2));
+    // Dát klientovi čas zpracovat opožděnou odpověď, kdyby ji nezahodil.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByText('Zamítnutá')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Zamítnout' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Schválit poptávku' }),
+    ).not.toBeInTheDocument();
+  });
+
   it.each([
     {
       status: 409,

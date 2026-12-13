@@ -172,6 +172,9 @@ function InquiryDetailView({
     onSuccess: async ({ guard, result }) => {
       // Odpověď z relace jiného účtu nesmí měnit cache ani stránku.
       if (!guard.isCurrent()) return;
+      // Načítání detailu spuštěné před rozhodnutím by po dokončení vrátilo PENDING.
+      await client.cancelQueries({ queryKey: detailKey });
+      if (!guard.isCurrent()) return;
       client.setQueryData(detailKey, {
         ...inquiry,
         status: result.status,
