@@ -1,4 +1,9 @@
-import type { AnimalSex, AnimalSpecies, RegionId } from '@anico/shared-schemas';
+import type {
+  AnimalSex,
+  AnimalSpecies,
+  BreederContact,
+  RegionId,
+} from '@anico/shared-schemas';
 import type { DocumentVersion } from '../../documents/domain/animal-documents.js';
 import type { AnimalPhoto, ProfileValues } from '../../animal/domain/entity.js';
 import type {
@@ -77,6 +82,19 @@ export interface SentInquirySource {
   inquiry: InquiryRecord;
   offer: OfferRecord;
   animalName: string;
+}
+
+/** Poptávka s nabídkou (včetně vlastníka zvířete) a jménem zvířete pro kontakt (UC-10). */
+export interface InquiryContactSource {
+  inquiry: InquiryRecord;
+  offer: OfferRecord;
+  animalName: string;
+}
+
+/** Aktuální kontakt chovatele z breeder-service (UC-10); adaptér nic neukládá ani necachuje. */
+export interface BreederContacts {
+  /** `null`, když chovatel neexistuje nebo nemá ověřený účet; nedostupnost je výjimka. */
+  find(breederId: string): Promise<BreederContact | null>;
 }
 
 /** Poptávka s aktuálními údaji nabídky a zvířete pro seznamy a detail US-08. */
@@ -231,6 +249,12 @@ export interface OfferRepository {
     inquiryId: string,
     ownerUserId: string,
   ): Promise<ReceivedInquirySource | null>;
+  /**
+   * Poptávka `inquiryId` s nabídkou a jménem zvířete (UC-10) – jeden dotaz do DB; `null`,
+   * když neexistuje. Nefiltruje čtenáře, stav nabídky ani archivaci zvířete: účast rozhoduje
+   * `inquiryCounterparty` v use case a kontakt platí i po ukončení nabídky.
+   */
+  findInquiry(inquiryId: string): Promise<InquiryContactSource | null>;
   /**
    * Jeden podmíněný zápis: aktivní cizí nabídka, bez PENDING poptávky stejného odesílatele.
    * `false` znamená duplicitní/inaktivní stav nebo změnu vlastníka/nabídky.

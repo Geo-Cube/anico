@@ -255,6 +255,17 @@ export {
 } from './breeder-verification.js';
 
 export {
+  BREEDER_CONTACT_QUEUE,
+  BREEDER_CONTACT_SUBJECT,
+  BreederContactReplySchema,
+  BreederContactRequestSchema,
+  BreederContactSchema,
+  type BreederContact,
+  type BreederContactReply,
+  type BreederContactRequest,
+} from './breeder-contact.js';
+
+export {
   AnimalSpeciesSchema,
   AnimalSexSchema,
   AnimalIdSchema,
@@ -329,6 +340,8 @@ export {
   CreateInquirySchema,
   InquirySchema,
   SentInquirySchema,
+  InquiryCounterpartyRoleSchema,
+  InquiryContactSchema,
   ReceivedInquiryListItemSchema,
   ReceivedInquiryListSchema,
   SentInquiryListItemSchema,
@@ -357,6 +370,8 @@ export {
   type CreateInquiryInput,
   type Inquiry,
   type SentInquiry,
+  type InquiryCounterpartyRole,
+  type InquiryContact,
   type ReceivedInquiryListItem,
   type ReceivedInquiryList,
   type SentInquiryListItem,

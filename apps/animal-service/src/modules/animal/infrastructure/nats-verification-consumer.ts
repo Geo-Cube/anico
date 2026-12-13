@@ -36,6 +36,20 @@ export const verificationBrokerCredentialsSchema = z.strictObject({
 export type VerificationBrokerCredentials = z.infer<
   typeof verificationBrokerCredentialsSchema
 >;
+
+/** Přihlašovací údaje účtu `animal-consumer` ze souboru `ANIMAL_VERIFICATION_BROKER_FILE`. */
+export async function readVerificationBrokerCredentials(
+  file: string,
+): Promise<VerificationBrokerCredentials> {
+  try {
+    return verificationBrokerCredentialsSchema.parse(
+      JSON.parse(await readFile(file, 'utf8')),
+    );
+  } catch {
+    throw new Error('Invalid animal verification broker credentials file');
+  }
+}
+
 interface Logger {
   warn(message: string): void;
   error(message: string): void;
@@ -158,13 +172,8 @@ export async function configuredVerificationConsumer(options: {
     );
     return { isReady: () => true, close: async () => undefined };
   }
-  let credentials: VerificationBrokerCredentials;
-  try {
-    credentials = verificationBrokerCredentialsSchema.parse(
-      JSON.parse(await readFile(options.file, 'utf8')),
-    );
-  } catch {
-    throw new Error('Invalid animal verification broker credentials file');
-  }
-  return natsVerificationConsumer({ ...options, credentials });
+  return natsVerificationConsumer({
+    ...options,
+    credentials: await readVerificationBrokerCredentials(options.file),
+  });
 }

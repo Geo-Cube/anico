@@ -1,5 +1,7 @@
 import type {
   AnimalDocumentType,
+  BreederContact,
+  InquiryCounterpartyRole,
   InquiryExpiryReason,
   InquiryRecordStatus,
   InquiryStatus,
@@ -39,6 +41,15 @@ export interface SentInquiryView {
   status: InquiryStatus;
   animalName: string;
   regionId: OfferRecord['regionId'];
+}
+
+/** Kontakt protistrany schválené poptávky (UC-10); `contact` je aktuální profil z breeder-service. */
+export interface InquiryContactView {
+  inquiry: InquiryRecord;
+  status: 'APPROVED';
+  offer: OfferRecord;
+  animalName: string;
+  counterparty: { role: InquiryCounterpartyRole; contact: BreederContact };
 }
 
 /** Poptávka ve čtení US-08 s aktuálním stavem nabídky a odvozenou expirací. */

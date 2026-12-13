@@ -2,7 +2,7 @@ import type { Identity } from '@anico/auth';
 import type { CreateInquiryInput } from '@anico/shared-schemas';
 import { OfferError, offerNotFound } from '../domain/errors.js';
 import { offerStatus, type InquiryRecord } from '../domain/offer.js';
-import { ownerVerified } from './owner-verification.js';
+import { breederVerified } from './breeder-verification.js';
 import type { SentInquiryView } from './views.js';
 import type { OfferContext } from './offers.js';
 
@@ -27,7 +27,7 @@ export async function submitInquiry(
       current: { id: target.offer.id, status },
     });
 
-  if (!(await ownerVerified(context, target.ownerUserId)))
+  if (!(await breederVerified(context, target.ownerUserId)))
     throw new OfferError('NOT_VERIFIED', 'Offer owner is not verified');
 
   const inquiry: InquiryRecord = {
@@ -37,6 +37,7 @@ export async function submitInquiry(
     message: input.message,
     status: 'PENDING',
     submittedAt: now,
+    decidedAt: null,
   };
   if (await repository.appendInquiry(target, inquiry, identity.userId, now)) {
     return {

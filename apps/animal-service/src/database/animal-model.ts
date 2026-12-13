@@ -102,6 +102,7 @@ export interface StoredInquiry {
   message: string;
   status: InquiryRecordStatus;
   submittedAt: Date;
+  /** Čas vyřízení (UC-09); starší poptávky pole nemají. */
   decidedAt?: Date | null;
 }
 

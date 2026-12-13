@@ -1,4 +1,5 @@
 import type {
+  InquiryCounterpartyRole,
   InquiryExpiryReason,
   InquiryRecordStatus,
   InquiryStatus,
@@ -33,7 +34,8 @@ export interface InquiryRecord {
   message: string;
   status: InquiryRecordStatus;
   submittedAt: Date;
-  decidedAt?: Date | null;
+  /** Čas vyřízení (`APPROVED`/`REJECTED`, UC-09); jinak `null`. */
+  decidedAt: Date | null;
 }
 
 /** Kontext nabídky potřebný k odeslání poptávky; příjemce se odvozuje z vlastnictví zvířete. */
@@ -84,7 +86,8 @@ export function offerVisibility(input: {
 
 /**
  * Platný stav poptávky: `PENDING` u stažené nebo vypršelé nabídky je `EXPIRED` (UC-04, Vypršela).
- * Odvozuje se ze stavu nabídky při čtení, nic se nepřepisuje.
+ * Vyřízená poptávka (`APPROVED`/`REJECTED`) si stav drží i po ukončení nabídky. Odvozuje se ze
+ * stavu nabídky při čtení, nic se nepřepisuje.
  */
 export function inquiryStatus(
   stored: InquiryStatus,
@@ -109,6 +112,22 @@ export function inquiryExpiryReason(
   if (stored !== 'PENDING') return null;
   if (offer === 'WITHDRAWN') return 'OFFER_WITHDRAWN';
   if (offer === 'EXPIRED') return 'OFFER_EXPIRED';
+  return null;
+}
+
+/**
+ * Protistrana poptávky z pohledu čtenáře (UC-10). Odesílatel vidí vlastníka nabídky
+ * (`OFFER_OWNER`), vlastník odesílatele (`REQUESTER`); `null` = čtenář není účastník.
+ * Jediné místo, které rozhoduje, komu se kontakt zpřístupní a čí.
+ */
+export function inquiryCounterparty(
+  participants: { senderBreederId: string; ownerUserId: string },
+  readerUserId: string,
+): { role: InquiryCounterpartyRole; userId: string } | null {
+  if (readerUserId === participants.senderBreederId)
+    return { role: 'OFFER_OWNER', userId: participants.ownerUserId };
+  if (readerUserId === participants.ownerUserId)
+    return { role: 'REQUESTER', userId: participants.senderBreederId };
   return null;
 }
 

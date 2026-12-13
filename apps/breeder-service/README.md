@@ -131,6 +131,12 @@ Publisher se zapíná pouze přes `BREEDER_VERIFICATION_BROKER_FILE` (JSON soubo
 Server musí být `nats://anico-dev-events:4222`, uživatel `breeder-publisher`, heslo 64 hex znaků.
 Bez konfigurace zůstávají události `pending` a start služby vypíše jediné varování. Payload ani přihlašovací údaje
 se nelogují. Při ukončení se dokončí rozpracovaná publikace před zavřením databáze.
+Stejný soubor zapíná i odpovídání na dotaz animal-service na kontakt chovatele (UC-10,
+[ADR-0010](../../docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md)). Služba odebírá
+`anico.dev.breeder.contact.get.v1` ve frontě `breeder-contacts`, při každém dotazu čte uložený profil
+a vrací jen jméno, příjmení, e-mail a název stanice ověřeného chovatele. Číslo stanice ani nic jiného se
+nevrací. Odpovídání nemá HTTP rozhraní a neovlivňuje readiness. Bez souboru se nespustí a kontakt
+v animal-service vrací 503.
 Nové migrace odstraňují zrušený příznak stanice a doplňují pending události dosud ověřeným chovatelům
 (čas ověření z `verificationRequest.reviewedAt`) včetně indexu pro claim. Migrace
 `20261201120000-breeder-verified-event-v2` znovu zařadí každému schválenému chovateli bez události verze 2

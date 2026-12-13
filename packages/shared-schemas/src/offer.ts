@@ -9,6 +9,7 @@ import {
   animalBreeds,
 } from './animal.js';
 import { AnimalDocumentTypeSchema } from './animal-document.js';
+import { BreederContactSchema } from './breeder-contact.js';
 
 const regionIds = regionCatalog.regions.map((region) => region.id) as [
   string,
@@ -83,6 +84,37 @@ export const SentInquirySchema = z.strictObject({
   submittedAt: z.iso.datetime(),
 });
 export type SentInquiry = z.infer<typeof SentInquirySchema>;
+
+/** Role protistrany v kontaktu (UC-10): vlastník nabídky, nebo odesílatel poptávky. */
+export const InquiryCounterpartyRoleSchema = z.enum([
+  'OFFER_OWNER',
+  'REQUESTER',
+]);
+export type InquiryCounterpartyRole = z.infer<
+  typeof InquiryCounterpartyRoleSchema
+>;
+
+/**
+ * Kontakt protistrany schválené poptávky (UC-10, `GET /inquiries/{inquiryId}/contact`).
+ * Jen pro účastníky a jen ve stavu `APPROVED`. Kontakt je aktuální profil z breeder-service,
+ * nic se nekopíruje do poptávky ani necachuje. Whitelist: žádné ID protistrany, číslo stanice,
+ * telefon ani adresa. `decidedAt` zapisuje vyřízení poptávky (UC-09).
+ */
+export const InquiryContactSchema = z.strictObject({
+  inquiry: z.strictObject({
+    id: InquiryIdSchema,
+    status: z.literal('APPROVED'),
+    submittedAt: z.iso.datetime(),
+    decidedAt: z.iso.datetime().nullable(),
+  }),
+  offer: z.strictObject({ id: OfferIdSchema, regionId: RegionIdSchema }),
+  animal: z.strictObject({ name: z.string() }),
+  counterparty: z.strictObject({
+    role: InquiryCounterpartyRoleSchema,
+    ...BreederContactSchema.shape,
+  }),
+});
+export type InquiryContact = z.infer<typeof InquiryContactSchema>;
 
 const InquiryAnimalSummarySchema = z.strictObject({
   name: z.string(),

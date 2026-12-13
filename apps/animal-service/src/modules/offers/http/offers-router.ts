@@ -1,8 +1,9 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import {
   AnimalPhotoIdSchema,
   CreateInquirySchema,
   CreateOfferSchema,
+  InquiryContactSchema,
   InquiryIdSchema,
   ReceivedInquiryListQuerySchema,
   SentInquiryListQuerySchema,
@@ -15,6 +16,7 @@ import {
   ReceivedInquiryDetailSchema,
   ReceivedInquiryListSchema,
   SentInquirySchema,
+  type InquiryContact,
   SentInquiryDetailSchema,
   SentInquiryListSchema,
   type Offer,
@@ -23,6 +25,7 @@ import {
 } from '@anico/shared-schemas';
 import { offerUseCases } from '../application/offers.js';
 import type {
+  InquiryContactView,
   OfferDetailView,
   OfferView,
   InquiryView,
@@ -36,7 +39,8 @@ import type {
   BreederVerification,
   PhotoResizer,
 } from '../../animal/domain/ports.js';
-import type { OfferRepository } from '../domain/ports.js';
+import type { BreederContacts, OfferRepository } from '../domain/ports.js';
+import { invalidInquiryId } from '../domain/errors.js';
 import {
   PhotoFileQuerySchema,
   contract,
@@ -77,6 +81,45 @@ function toSentInquiryDto({
     regionId,
   };
 }
+
+/**
+ * Kontakt protistrany (UC-10): whitelist pole po poli. ID protistrany, číslo stanice, telefon,
+ * adresa ani zpráva poptávky se do odpovědi nedostanou ani po rozšíření profilu či záznamu.
+ */
+function toContactDto({
+  inquiry,
+  status,
+  offer,
+  animalName,
+  counterparty,
+}: InquiryContactView): InquiryContact {
+  return {
+    inquiry: {
+      id: inquiry.id,
+      status,
+      submittedAt: inquiry.submittedAt.toISOString(),
+      decidedAt: inquiry.decidedAt?.toISOString() ?? null,
+    },
+    offer: { id: offer.id, regionId: offer.regionId },
+    animal: { name: animalName },
+    counterparty: {
+      role: counterparty.role,
+      firstName: counterparty.contact.firstName,
+      lastName: counterparty.contact.lastName,
+      emailAddress: counterparty.contact.emailAddress,
+      breedingStationName: counterparty.contact.breedingStationName,
+    },
+  };
+}
+
+/** Cesta kontaktu protistrany (UC-10). */
+export const INQUIRY_CONTACT_PATH = '/inquiries/:inquiryId/contact';
+
+/** Osobní údaje: `app.ts` nastaví `no-store` na každou odpověď této cesty, i na 401 před routou. */
+export const noStore: RequestHandler = (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+};
 
 /**
  * Whitelist: DTO detailu se skládá pole po poli, nikdy rozbalením entity. Pole, která
@@ -203,6 +246,7 @@ export function OffersRouter(dependencies: {
   photoVariants: FileStorage;
   resizer: PhotoResizer;
   verification: BreederVerification;
+  contacts: BreederContacts;
   newId: () => string;
   now?: () => Date;
 }) {
@@ -360,6 +404,17 @@ export function OffersRouter(dependencies: {
     const inquiryId = InquiryIdSchema.parse(req.params.inquiryId).toLowerCase();
     const sent = await offers.sentInquiry(req.auth, offerIdOf(req), inquiryId);
     res.json(contract(SentInquirySchema, toSentInquiryDto(sent)));
+  });
+
+  // jen účastník schválené poptávky; ID se čte až po ověření účtu (403 má přednost před 400),
+  // čtení se nelogují a kontakt nikdy
+  router.get(INQUIRY_CONTACT_PATH, async (req, res) => {
+    const view = await offers.inquiryContact(req.auth, () => {
+      const parsed = InquiryIdSchema.safeParse(req.params.inquiryId);
+      if (!parsed.success) throw invalidInquiryId();
+      return parsed.data.toLowerCase();
+    });
+    res.json(contract(InquiryContactSchema, toContactDto(view)));
   });
 
   return router;

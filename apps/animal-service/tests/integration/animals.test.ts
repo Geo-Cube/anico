@@ -162,6 +162,7 @@ describe('UC-02 animal profiles and photographs over HTTP', () => {
             return breederId !== unverified.userId;
           },
         },
+        contacts: { find: async () => null },
       }),
       isReady: () => true,
     });

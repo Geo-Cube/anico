@@ -22,7 +22,10 @@ Samotný frontend proti týmovému API: `npm run dev:frontend`. Backend s osobn�
 `breeder-service` na portu 3003 s vlastní osobní DB a izolovaný lokální NATS
 JetStream broker na náhodném loopback portu. Dočasné JSON soubory s broker
 přístupem předá přes `BREEDER_VERIFICATION_BROKER_FILE` a
-`ANIMAL_VERIFICATION_BROKER_FILE`. Vyžaduje DB oprávnění pro obě služby;
+`ANIMAL_VERIFICATION_BROKER_FILE`. Stejné soubory slouží i dotazu na kontakt
+protistrany (UC-10, [ADR-0010](../../docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md));
+bez `ANIMAL_VERIFICATION_BROKER_FILE` vrací `GET /inquiries/:inquiryId/contact` 503.
+Vyžaduje DB oprávnění pro obě služby;
 Ctrl+C ukončí procesy i broker a uklidí dočasné soubory.
 Frontendové `/api/breeder` zůstává na společném devu.
 

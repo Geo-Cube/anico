@@ -8,6 +8,7 @@ import { mongooseAnimalRepository } from './animal/infrastructure/mongoose-repos
 import { sharpPhotoResizer } from './animal/infrastructure/sharp-photo-resizer.js';
 import { DocumentsRouter } from './documents/http/documents-router.js';
 import { mongooseDocumentsRepository } from './documents/infrastructure/mongoose-documents-repository.js';
+import type { BreederContacts } from './offers/domain/ports.js';
 import { OffersRouter } from './offers/http/offers-router.js';
 import { mongooseOffersRepository } from './offers/infrastructure/mongoose-offers-repository.js';
 // anico:module-imports
@@ -15,7 +16,12 @@ import { mongooseOffersRepository } from './offers/infrastructure/mongoose-offer
 // Composition root: framework/database adapters are connected here, outside domain/use cases.
 export function createModules(
   connection: Connection,
-  dependencies: { logger: WarnLogger; verification: BreederVerification },
+  dependencies: {
+    logger: WarnLogger;
+    verification: BreederVerification;
+    /** Aktuální kontakty chovatelů z breeder-service (UC-10). */
+    contacts: BreederContacts;
+  },
 ) {
   const router = Router();
   const documentFiles = gridFsFileStorage(connection, 'animalDocuments');
@@ -54,6 +60,7 @@ export function createModules(
       photoVariants,
       resizer,
       verification: dependencies.verification,
+      contacts: dependencies.contacts,
       newId,
     }),
   );
