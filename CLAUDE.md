@@ -28,7 +28,7 @@ Platforma pro bezpečné propojování ověřených chovatelů (psi, koně). MVP
 - Tajemství nikdy do gitu (`npm run secrets:check`). `.env*` nečti ani needituj. Žádné `db:remote:*`/reset/unlock bez výslovného pokynu.
 - Úspěšně provedené migrace neupravuj, přidej novou.
 - Bezpečnost: identita z přihlášení (`current-breeder.ts`), nikdy `breeder_id`/`is_verified`/`reviewed_by` z těla požadavku; autorizace při každém čtení i zápisu včetně souborů.
-- Nerozšiřuj rozsah o US-08–US-09 (vyřízení poptávek). US-04 (nabídky), US-05 (vyhledávání `GET /offers`), US-06 (detail nabídky), UC-07 (odeslání poptávky) a UC-10 (kontakt protistrany `GET /inquiries/:inquiryId/contact`, [ADR-0010](docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md)) žijí v `animal-service` (modul `offers`, [ADR-0008](docs/adr/0008-nabidky-vnorene-ve-zvireti.md)).
+- Nerozšiřuj rozsah o UC-09 (vyřízení poptávek). US-04 (nabídky), US-05 (vyhledávání `GET /offers`), US-06 (detail nabídky), UC-07 (odeslání poptávky), US-08 (čtení poptávek) a UC-10 (kontakt protistrany `GET /inquiries/:inquiryId/contact`, [ADR-0010](docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md)) žijí v `animal-service` (modul `offers`, [ADR-0008](docs/adr/0008-nabidky-vnorene-ve-zvireti.md)).
 
 ## Tým agentů (`.claude/agents`)
 

@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   ClipboardCheck,
+  Inbox,
   Megaphone,
   Search,
   UserRound,
@@ -77,6 +78,10 @@ export function DashboardPage() {
         </Shortcut>
         <Shortcut to="/ucet" icon={<UserRound />} title="Můj účet">
           Profil a propojená přihlášení Google a Microsoft.
+        </Shortcut>
+        <Shortcut to="/moje-poptavky" icon={<Inbox />} title="Moje poptávky">
+          Přehled přijatých poptávek k vašim nabídkám a vašich odeslaných
+          reakcí.
         </Shortcut>
         {canAdminister(session) && (
           <Shortcut

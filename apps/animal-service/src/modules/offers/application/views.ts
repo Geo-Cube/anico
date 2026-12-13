@@ -2,6 +2,8 @@ import type {
   AnimalDocumentType,
   BreederContact,
   InquiryCounterpartyRole,
+  InquiryExpiryReason,
+  InquiryRecordStatus,
   InquiryStatus,
   InquiryUnavailableReason,
   OfferStatus,
@@ -14,8 +16,12 @@ import {
 } from '../domain/offer.js';
 import type {
   ActiveOfferSource,
+  InquiryListSource,
+  InquirySource,
   OfferAnimal,
   OfferDetailAnimal,
+  ReceivedInquiryListSource,
+  ReceivedInquirySource,
 } from '../domain/ports.js';
 
 /** Nabídka s odvozeným stavem k jednomu okamžiku `now` operace. */
@@ -44,6 +50,32 @@ export interface InquiryContactView {
   offer: OfferRecord;
   animalName: string;
   counterparty: { role: InquiryCounterpartyRole; contact: BreederContact };
+}
+
+/** Poptávka ve čtení US-08 s aktuálním stavem nabídky a odvozenou expirací. */
+export interface InquiryView {
+  source: InquiryListSource;
+  status: InquiryRecordStatus;
+  offerStatus: OfferStatus;
+  expiredReason: InquiryExpiryReason | null;
+}
+
+export interface ReceivedInquiryView extends InquiryView {
+  source: ReceivedInquiryListSource;
+}
+
+export interface InquiryDetailView extends Omit<InquiryView, 'source'> {
+  source: InquirySource;
+}
+
+export interface ReceivedInquiryDetailView extends InquiryDetailView {
+  source: ReceivedInquirySource;
+}
+
+export interface ReceivedInquiryListView {
+  items: ReceivedInquiryView[];
+  pendingCount: number;
+  nextCursor: string | null;
 }
 
 /** Detail cizí nebo vlastní nabídky (UC-06); bez dokladů, poptávek a údajů o vlastníkovi mimo `offer`. */

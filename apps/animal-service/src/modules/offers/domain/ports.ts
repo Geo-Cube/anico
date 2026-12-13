@@ -11,7 +11,7 @@ import type {
   OfferInquiryTarget,
   OfferRecord,
 } from './offer.js';
-
+import type { DecideInquiryResponse } from '@anico/shared-schemas';
 /** Základní údaje zvířete u nabídky v seznamu. */
 export interface OfferAnimal {
   id: string;
@@ -84,6 +84,13 @@ export interface SentInquirySource {
   animalName: string;
 }
 
+export type DecideInquiryOutcome =
+  | { kind: 'decided'; inquiry: DecideInquiryResponse }
+  | { kind: 'offer_not_found' }
+  | { kind: 'forbidden' }
+  | { kind: 'offer_not_active' }
+  | { kind: 'inquiry_not_found' }
+  | { kind: 'already_decided' };
 /** Poptávka s nabídkou (včetně vlastníka zvířete) a jménem zvířete pro kontakt (UC-10). */
 export interface InquiryContactSource {
   inquiry: InquiryRecord;
@@ -97,7 +104,86 @@ export interface BreederContacts {
   find(breederId: string): Promise<BreederContact | null>;
 }
 
+/** Poptávka s aktuálními údaji nabídky a zvířete pro seznamy a detail US-08. */
+export interface InquirySource {
+  inquiry: InquiryRecord;
+  offer: OfferRecord;
+  animal: OfferAnimal;
+}
+
+/** Poptávka přijatá vlastníkem nabídky; `senderVerified` je stav aktuální projekce. */
+export interface ReceivedInquirySource extends InquirySource {
+  senderVerified: boolean;
+}
+
+/** Seznamová projekce poptávky: neobsahuje zprávu ani nepotřebná data nabídky. */
+export interface InquiryListSource {
+  inquiry: Pick<InquiryRecord, 'id' | 'offerId' | 'status' | 'submittedAt'>;
+  offer: Pick<
+    OfferRecord,
+    | 'id'
+    | 'animalId'
+    | 'ownerUserId'
+    | 'regionId'
+    | 'validFrom'
+    | 'validTo'
+    | 'withdrawn'
+  >;
+  animal: OfferAnimal;
+}
+
+export interface ReceivedInquiryListSource extends InquiryListSource {
+  senderVerified: boolean;
+}
+
+/** `pending`: skupina položky v pořadí seznamu (čekající se řadí první). */
+export interface SentInquiryListSource extends InquiryListSource {
+  pending: boolean;
+}
+
+/** Pozice za poslední položkou stránky řazené `submittedAt` a ID sestupně. */
+export interface InquiryListCursor {
+  inquiryId: string;
+  submittedAt: Date;
+}
+
+export interface InquiryListRequest {
+  limit: number;
+  before?: InquiryListCursor | undefined;
+}
+
+/**
+ * Pozice v seznamu odeslaných: `orderId` odkazuje na rozdělení na čekající a ostatní
+ * uložené první stránkou, `pending` je skupina poslední vrácené položky.
+ */
+export interface SentInquiryListCursor extends InquiryListCursor {
+  orderId: string;
+  pending: boolean;
+}
+
+export interface SentInquiryListRequest {
+  limit: number;
+  before?: SentInquiryListCursor | undefined;
+}
+
+export interface InquiryPage<T> {
+  items: T[];
+  hasMore: boolean;
+}
+
+/** `orderId`: uložené pořadí pro další stránky; `null`, když další stránka není. */
+export interface SentInquiryPage extends InquiryPage<SentInquiryListSource> {
+  orderId: string | null;
+}
+
 export interface OfferRepository {
+  decideInquiry(params: {
+    offerId: string;
+    inquiryId: string;
+    ownerUserId: string;
+    decision: 'APPROVED' | 'REJECTED';
+    decidedAt: Date;
+  }): Promise<DecideInquiryOutcome>;
   /** Nabídky zvířete a jeho vlastník; `null`, když zvíře neexistuje. */
   load(animalId: string): Promise<AnimalOffers | null>;
   /**
@@ -146,6 +232,37 @@ export interface OfferRepository {
     inquiryId: string,
     senderBreederId: string,
   ): Promise<SentInquirySource | null>;
+  /**
+   * Jedna stránka odeslaných poptávek; výběr, řazení a omezení probíhá v MongoDB. První
+   * stránka rozdělí poptávky podle stavu k `now` a má-li seznam další stránku, uloží
+   * rozdělení na omezenou dobu (`orderId`). Další stránky řadí podle uloženého rozdělení,
+   * takže změna stavu během procházení poptávku nezopakuje ani nevynechá. `null`: uložené
+   * pořadí neexistuje, vypršelo, nebo patří jinému odesílateli.
+   */
+  listSentInquiries(
+    senderBreederId: string,
+    request: SentInquiryListRequest,
+    now: Date,
+  ): Promise<SentInquiryPage | null>;
+  /**
+   * Jedna stránka přijatých poptávek; `pendingCount` počítá všechny čekající záznamy,
+   * zatímco projekce ověření se načítá pouze pro položky stránky.
+   */
+  listReceivedInquiries(
+    ownerUserId: string,
+    request: InquiryListRequest,
+    now: Date,
+  ): Promise<InquiryPage<ReceivedInquiryListSource> & { pendingCount: number }>;
+  /** Detail poptávky jen jejímu odesílateli; `null` zahrnuje cizí záznam. */
+  findSentInquiryById(
+    inquiryId: string,
+    senderBreederId: string,
+  ): Promise<InquirySource | null>;
+  /** Detail poptávky jen vlastníkovi nabídky; `null` zahrnuje cizí záznam. */
+  findReceivedInquiry(
+    inquiryId: string,
+    ownerUserId: string,
+  ): Promise<ReceivedInquirySource | null>;
   /**
    * Poptávka `inquiryId` s nabídkou a jménem zvířete (UC-10) – jeden dotaz do DB; `null`,
    * když neexistuje. Nefiltruje čtenáře, stav nabídky ani archivaci zvířete: účast rozhoduje

@@ -6,14 +6,14 @@ import {
   AssessmentStatusSchema,
   MAX_INQUIRY_MESSAGE_LENGTH,
   MAX_OFFER_MESSAGE_LENGTH,
-  InquiryStatusSchema,
+  InquiryRecordStatusSchema,
   RegionIdSchema,
   type Animal,
   type AnimalDocumentType,
   type AnimalPhotoSize,
   type AssessmentStatus,
+  type InquiryRecordStatus,
   type RegionId,
-  type InquiryStatus,
 } from '@anico/shared-schemas';
 import type {
   AnimalPhoto,
@@ -100,9 +100,9 @@ export interface StoredInquiry {
   _id: Types.ObjectId;
   senderBreederId: string;
   message: string;
-  status: InquiryStatus;
+  status: InquiryRecordStatus;
   submittedAt: Date;
-  /** Čas vyřízení (US-08); poptávky z doby před UC-10 pole nemají. */
+  /** Čas vyřízení (UC-09); starší poptávky pole nemají. */
   decidedAt?: Date | null;
 }
 
@@ -266,7 +266,7 @@ const offerSchema = new Schema<StoredOffer>(
             status: {
               type: String,
               required: true,
-              enum: InquiryStatusSchema.options,
+              enum: InquiryRecordStatusSchema.options,
             },
             submittedAt: { type: Date, required: true },
             decidedAt: { type: Date, default: null },

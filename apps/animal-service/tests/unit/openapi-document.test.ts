@@ -87,6 +87,8 @@ describe('OpenAPI document of animal-service', () => {
       ...routesOf(
         OffersRouter({
           repository: {
+            decideInquiry: () =>
+              Promise.resolve({ kind: 'offer_not_found' as const }),
             findActive: () => Promise.resolve([]),
             load: unused,
             append: unused,
@@ -99,6 +101,10 @@ describe('OpenAPI document of animal-service', () => {
             findPhoto: unused,
             findSentInquiry: unused,
             findInquiry: unused,
+            listSentInquiries: unused,
+            listReceivedInquiries: unused,
+            findSentInquiryById: unused,
+            findReceivedInquiry: unused,
           },
           photos: files,
           photoVariants: files,

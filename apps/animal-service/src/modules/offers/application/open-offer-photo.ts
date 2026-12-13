@@ -3,7 +3,7 @@ import type { AnimalPhotoSize } from '@anico/shared-schemas';
 import { openStoredPhoto } from '../../animal/application/photo-files.js';
 import { OfferError, offerNotFound } from '../domain/errors.js';
 import { offerStatus, offerVisibility } from '../domain/offer.js';
-import { ownerVerified } from './owner-verification.js';
+import { breederVerified } from './breeder-verification.js';
 import type { OfferContext } from './offers.js';
 
 /**
@@ -30,7 +30,7 @@ export async function openOfferPhoto(
     status: offerStatus(found.offer, now),
     isOwner,
     ownerVerified:
-      isOwner || (await ownerVerified(context, found.offer.ownerUserId)),
+      isOwner || (await breederVerified(context, found.offer.ownerUserId)),
   });
   if (visibility !== 'VISIBLE') throw offerNotFound();
   if (!found.photo) throw new OfferError('NOT_FOUND', 'Photo not found');

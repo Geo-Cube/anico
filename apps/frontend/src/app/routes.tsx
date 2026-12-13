@@ -8,6 +8,7 @@ import {
 } from '@/features/auth';
 import { breedersRoutes } from '@/features/breeders';
 import { animalsRoutes } from '@/features/animals/routes';
+import { inquiriesRoutes } from '@/features/inquiries/routes';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { inquiryContactRoutes } from '@/features/inquiry-contact/routes';
 import { offersRoutes } from '@/features/offers/routes';
@@ -47,6 +48,7 @@ export const routes: RouteObject[] = [
                   },
                   ...animalsRoutes,
                   ...offersRoutes,
+                  ...inquiriesRoutes,
                   ...inquiryContactRoutes,
                   {
                     path: 'administrace/chovatele',

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   InquiryContactSchema,
   type BreederContact,
-  type InquiryStatus,
+  type InquiryRecordStatus,
 } from '@anico/shared-schemas';
 import {
   setupOfferHttp,
@@ -56,7 +56,7 @@ describe('UC-10 GET /inquiries/:inquiryId/contact (HTTP s MongoDB)', () => {
 
   /** Nabídka vlastníka `owner` s poptávkou chovatele `stranger` v daném stavu. */
   async function inquiryWith(
-    status: InquiryStatus,
+    status: InquiryRecordStatus,
     offer: Partial<StoredOfferDocument> = {},
   ) {
     contactBook.set(owner.userId, OWNER_CONTACT);
