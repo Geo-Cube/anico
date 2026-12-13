@@ -5,6 +5,8 @@ import { startStack } from '../stack/start-stack.ts';
 export default async function globalSetup() {
   const stack = await startStack({
     logDir: join(import.meta.dirname, '..', 'stack-logs'),
+    // Všechny prohlížeče jdou z 127.0.0.1 do jednoho bucketu; limit sám testuje auth-service.
+    authRateLimitPerMinute: 1000,
   });
   Object.assign(process.env, {
     E2E_BASE_URL: stack.baseUrl,

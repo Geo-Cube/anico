@@ -1,7 +1,6 @@
 import { expect, test } from './support/fixtures.ts';
 import {
   createAnimal,
-  createTestBreeder,
   decideVerificationRequest,
   submitVerificationRequest,
   unique,
@@ -11,8 +10,12 @@ import {
 test.describe('UC-02 Zvířata', () => {
   test('správa zvířat se odemkne až po doručení ověření a chovatel založí zvíře', async ({
     signIn,
+    seedBreeder,
   }) => {
-    const breeder = await createTestBreeder(await signIn('owner'), 'Zvířecí');
+    const breeder = await seedBreeder({
+      familyName: 'Zvířecí',
+      verified: false,
+    });
     const admin = await signIn('admin');
     const { page } = breeder;
 

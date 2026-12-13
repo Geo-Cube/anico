@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Request, RequestHandler, Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -63,6 +65,46 @@ export function storedFileHeaders(
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cache-Control': 'private, no-store',
   };
+}
+
+/**
+ * Přeruš spojení při předčasném konci streamu. GridFS může při chybějícím
+ * posledním chunku skončit bez chyby; Content-Length samo tuto chybu neloguje.
+ */
+export async function sendStoredFile(
+  req: Request,
+  res: Response,
+  stream: Readable,
+  size: number,
+) {
+  let remaining = size;
+  try {
+    await pipeline(
+      stream,
+      async function* (chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
+          remaining -= chunk.length;
+          if (remaining < 0)
+            throw new Error('Stored file exceeds its declared size');
+          yield chunk;
+        }
+        if (remaining !== 0)
+          throw new Error('Stored file ended before its declared size');
+      },
+      res,
+    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ERR_STREAM_PREMATURE_CLOSE'
+    )
+      return;
+    req.log.error(
+      { expectedBytes: size, remainingBytes: remaining },
+      'Stored file download failed',
+    );
+  }
 }
 
 /**

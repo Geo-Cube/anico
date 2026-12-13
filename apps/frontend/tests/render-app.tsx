@@ -1,11 +1,18 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import {
+  createMemoryRouter,
+  RouterProvider,
+  type InitialEntry,
+} from 'react-router';
 import { createQueryClient } from '@/app/query-client';
 import { routes } from '@/app/routes';
 
-/** Celá aplikace v paměťovém routeru nad danou cestou. */
-export function renderApp(path = '/', client = createQueryClient()) {
+/** Celá aplikace v paměťovém routeru nad danou cestou (nebo místem se `state`). */
+export function renderApp(
+  path: InitialEntry = '/',
+  client = createQueryClient(),
+) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <QueryClientProvider client={client}>

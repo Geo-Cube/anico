@@ -213,6 +213,10 @@ jen `/health`, `/ready`, `/internal/verify`. JWKS není výjimka: vyčerpaný
 veřejný klient jej už nenačte, interní backend s odlišným socketem má vlastní
 bucket (ověřeno HTTP boundary testem, nikoli zátěží v nasazení).
 
+`AUTH_RATE_LIMIT_PER_MINUTE` limit mění (celé číslo 1–10000, výchozí 120). V produkci
+(`NODE_ENV=production`) ho lze jen snížit; vyšší hodnota zastaví start služby. Zvyšuje ho
+jen lokální E2E stack, kde všechny prohlížeče sdílí jednu IP (`e2e/README.md`).
+
 `AUTH_TRUSTED_PROXY_CIDRS` je explicitní čárkami oddělený seznam IPv4/IPv6
 CIDR. Bez konfigurace je prázdný: klienta určuje socket, nikoli hlavička.
 `AUTH_TRUSTED_PROXY_CIDRS_FILE` načte tentýž seznam ze souboru při startu a
@@ -277,21 +281,21 @@ Init načte Google a případné Microsoft Client ID/secret z ignorovaného `app
 a uloží je do šifrovaného `devAuthCredentials`. Neúplné credentials odmítne;
 poskytovatele při vynechání lokálních hodnot neodebere. Existující DB heslo, gateway key
 a podpisový klíč zachová. Google hodnoty se nedávají do sdílených Coolify proměnných.
-Runtime mounty dostává pouze auth-service; frontend ani breeding je nemají.
+Runtime mounty dostává pouze auth-service; frontend ani ostatní backendy je nemají.
 Samotná příprava secrets stávající release nepřepíná.
 Aktuální `deploy:dev-auth` aplikuj až po zeleném CI a code owner review, před
 merge do dev. CI před změnou aplikací vyžaduje verzi runtime gateway 3;
 chybějící nebo stará konfigurace ponechá dosavadní release běžet.
 
 Při prvním rolloutu CI po schválení a merge do `dev` sestavilo, publikovalo a nasadilo tři images
-stejného commitu: frontend, breeding-service a auth-service. Dnes nasazuje pět images včetně
+stejného commitu včetně auth-service. Dnes nasazuje čtyři images: frontend, auth-service,
 animal-service a breeder-service ([dev nasazení](DEV-NASAZENI.md)). Gateway chrání aplikační API,
 backend navíc ověřuje JWT. Health/readiness zůstávají explicitně veřejné.
 Nová auth route dovoluje pouze vyjmenované veřejné endpointy, ne `/internal/verify`.
 
-Po prvním úspěšném rolloutu se všechny tři `image-reference` artifacts stáhly do adresářů
-`frontend`, `breeding-service`, `auth-service` a zaregistrovaly jako recovery základ
-(současný release má pět adresářů):
+`bootstrapRelease` se registruje ze stažených `image-reference` artifacts aktuálního releasu
+v adresářích `frontend`, `auth-service`, `animal-service` a `breeder-service` (všechny čtyři
+jsou povinné):
 
 ```bash
 npm run init:dev-auth -w @anico/infrastructure -- --release-directory /ABSOLUTNI/CESTA/K/ARTIFAKTUM --revision COMMIT_SHA

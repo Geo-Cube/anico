@@ -2,6 +2,8 @@
  * breeder-service → animal-service přes NATS: schválení žádosti v breeder-service zapíše
  * událost do outboxu, skutečný dispatcher a publisher ji pošlou do nats-serveru
  * s konfigurací dev sběrnice a skutečný consumer animal-service odemkne chovatele.
+ * Publisher posílá verzi 2 (se jménem); starší verze 1 ve streamu zůstávají a migrace
+ * breeder-service je doplní novou událostí verze 2.
  * Strany zvlášť testují `verification-publisher.test.ts` a `verification-consumer.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -19,6 +21,7 @@ import {
   myAccountQuery,
   submitVerificationRequest,
 } from '@/features/verification/api';
+import { loadMigrations } from '../../apps/breeder-service/src/database/registry.js';
 import { verificationDispatcher } from '../../apps/breeder-service/src/modules/breeders/application/verification-dispatcher.js';
 import { configuredVerificationPublisher } from '../../apps/breeder-service/src/modules/breeders/infrastructure/nats-verification-publisher.js';
 import { mongoVerificationOutbox } from '../../apps/breeder-service/src/modules/breeders/infrastructure/verification-outbox.js';
@@ -74,8 +77,33 @@ afterAll(async () => {
   await stack?.close();
 });
 
-describe('breeder.verified v1 mezi breeder-service a animal-service', () => {
-  it('schválení odemkne chovatele v animal-service; opakované doručení projekci nemění', async () => {
+const approve = async (name: string, firstName: string, lastName: string) => {
+  const admin = await stack.login(`${name}-admin`, { role: 'admin' });
+  const breeder = await stack.login(name);
+  await run(myAccountQuery);
+  const submitted = await submitVerificationRequest(
+    {
+      firstName,
+      lastName,
+      emailAddress: `${name}@example.test`,
+      breedingStationName: 'Stanice',
+      breedingStationNumber: '42',
+    },
+    new File([PDF], 'osvědčení.pdf', { type: 'application/pdf' }),
+    (await currentSession()).csrfToken,
+  );
+  stack.use(admin);
+  const approved = await decideRequest(
+    submitted.verificationRequest!.id,
+    { decision: 'APPROVED', revision: 1 },
+    (await currentSession()).csrfToken,
+  );
+  stack.use(breeder);
+  return { breeder, approved };
+};
+
+describe('breeder.verified mezi breeder-service a animal-service', () => {
+  it('schválení (v2) odemkne chovatele v animal-service a předá jméno; opakované doručení projekci nemění', async () => {
     const admin = await stack.login('schvalovatelka', { role: 'admin' });
     const breeder = await stack.login('cekatelka');
     await run(myAccountQuery);
@@ -119,11 +147,13 @@ describe('breeder.verified v1 mezi breeder-service a animal-service', () => {
       );
       expect(stored?.subject).toBe(BREEDER_VERIFIED_SUBJECT);
       const event = BreederVerifiedEventSchema.parse(stored!.json());
+      expect(event.schemaVersion).toBe(2);
       expect(event.data).toEqual({
         breederId: breeder.userId,
         verifiedAt: approved.reviewedAt,
+        firstName: 'Jana',
+        lastName: 'Čekatelka',
       });
-
       // animal-service: konfigurace jako server.ts (ANIMAL_VERIFICATION_BROKER_FILE)
       consumer = await configuredVerificationConsumer({
         file: broker.files.animalConsumer,
@@ -143,6 +173,8 @@ describe('breeder.verified v1 mezi breeder-service a animal-service', () => {
       expect(projected).toMatchObject({
         eventId: event.eventId,
         verifiedAt: new Date(event.data.verifiedAt),
+        firstName: 'Jana',
+        lastName: 'Čekatelka',
       });
 
       // ztracené potvrzení v outboxu: dispatcher pošle tutéž událost znovu, JetStream ji deduplikuje
@@ -176,6 +208,74 @@ describe('breeder.verified v1 mezi breeder-service a animal-service', () => {
       });
       expect(await projection(breeder.userId)).toEqual([projected]);
       expect(await unlocked()).toBe(true);
+    } finally {
+      await dispatcher.stop();
+    }
+  });
+
+  it('projekce z události v1 dostane jméno z doplňující v2 migrace breeder-service', async () => {
+    const { breeder } = await approve('puvodni', 'Petr', 'Původní');
+    const breeders = stack.connections.breeder.db!.collection('breeders');
+    // chovatel schválený před zavedením v2: v outboxu je událost verze 1
+    await breeders.updateOne(
+      { breederId: breeder.userId },
+      {
+        $set: { 'verificationEvent.event.schemaVersion': 1 },
+        $unset: {
+          'verificationEvent.event.data.firstName': '',
+          'verificationEvent.event.data.lastName': '',
+        },
+      },
+    );
+    const publisher = configuredVerificationPublisher({
+      BREEDER_VERIFICATION_BROKER_FILE: broker.files.breederPublisher,
+    });
+    if (!publisher) throw new Error('Publisher disabled');
+    const dispatcher = verificationDispatcher({
+      outbox: mongoVerificationOutbox(stack.connections.breeder),
+      publisher,
+      logger,
+    });
+    consumer ??= await configuredVerificationConsumer({
+      file: broker.files.animalConsumer,
+      project: stack.animal.verification.project,
+      logger,
+    });
+    try {
+      const delivered = (
+        await broker.manager.streams.info(BREEDER_VERIFIED_STREAM)
+      ).state.messages;
+      expect(await dispatcher.once()).toBe(true);
+      await vi.waitFor(() => consumerSettled(delivered + 1), {
+        timeout: 15_000,
+        interval: 100,
+      });
+      const [legacy, ...others] = await projection(breeder.userId);
+      expect(others).toEqual([]);
+      expect(legacy).not.toHaveProperty('firstName');
+      expect(await unlocked()).toBe(true);
+
+      const migration = (await loadMigrations()).find(
+        (item) => item.id === '20261201120000-breeder-verified-event-v2',
+      )!;
+      await migration.up(stack.connections.breeder);
+      expect(await dispatcher.once()).toBe(true);
+      await vi.waitFor(() => consumerSettled(delivered + 2), {
+        timeout: 15_000,
+        interval: 100,
+      });
+      const upgraded = (await breeders.findOne({ breederId: breeder.userId }))!
+        .verificationEvent;
+      expect(upgraded.event.schemaVersion).toBe(2);
+      expect(upgraded.id).not.toBe(legacy!.eventId);
+      // původní okamžik ověření i událost, která chovatele odemkla, zůstávají
+      expect(await projection(breeder.userId)).toEqual([
+        { ...legacy, firstName: 'Petr', lastName: 'Původní' },
+      ]);
+
+      // opakovaná migrace nic nového nezařadí
+      await migration.up(stack.connections.breeder);
+      expect(await dispatcher.once()).toBe(false);
     } finally {
       await dispatcher.stop();
     }

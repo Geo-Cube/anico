@@ -4,7 +4,7 @@ import type {
   DocumentAnimal,
 } from '@anico/shared-schemas';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Images, TriangleAlert } from 'lucide-react';
+import { Images } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutlet, useParams } from 'react-router';
 import { breedLabel, sexLabel, speciesLabel } from '@/features/animals/api';
@@ -13,6 +13,7 @@ import { ApproveRequestDialog } from '@/features/review/ApproveRequestDialog';
 import type { DecisionNoticeState } from '@/features/review/decision-notice';
 import { RejectRequestDialog } from '@/features/review/RejectRequestDialog';
 import { apiErrorText } from '@/shared/lib/error-text';
+import { formatCalendarDate, formatWeightKg } from '@/shared/lib/format';
 import { Alert } from '@/shared/ui/alert';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
 import { Button, buttonVariants } from '@/shared/ui/button';
@@ -83,6 +84,21 @@ export function DocumentReviewDetail() {
     />
   );
 }
+
+/** Data zvířete pro kontrolu shody s dokladem; nevyplněné volitelné údaje jsou `null`. */
+const animalFacts = (animal: DocumentAnimal) => [
+  {
+    label: 'Datum narození',
+    value: animal.birthDate ? formatCalendarDate(animal.birthDate) : null,
+  },
+  { label: 'Barva', value: animal.coatColor },
+  {
+    label: 'Hmotnost',
+    value: animal.weightKg === null ? null : formatWeightKg(animal.weightKg),
+  },
+  { label: 'Město', value: animal.city },
+  { label: 'Číslo průkazu původu', value: animal.pedigreeNumber },
+];
 
 function ReviewPanel({
   target,
@@ -195,18 +211,41 @@ function ReviewPanel({
             </p>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            {animalFacts(animal).map(({ label, value }) => (
+              <div key={label} className="contents">
+                <dt className="font-semibold">{label}</dt>
+                <dd>
+                  {value ?? (
+                    <span className="text-muted-foreground">Neuvedeno</span>
+                  )}
+                </dd>
+              </div>
+            ))}
             <dt className="font-semibold">Číslo čipu</dt>
             <dd>
-              {animal.microchipNumber ?? (
-                <span className="inline-flex items-start gap-1.5 text-warning">
-                  <TriangleAlert className="mt-0.5 size-4" aria-hidden />
-                  Neuvedeno – bez čísla čipu nelze doklad ověřit.
-                </span>
+              {animal.microchipNumber ? (
+                <>
+                  {animal.microchipNumber}
+                  <span className="block text-xs text-muted-foreground">
+                    {animal.species === 'dog'
+                      ? 'Shodu lze ověřit na cmku.cz.'
+                      : 'Shodu lze ověřit v ústřední evidenci koní.'}
+                  </span>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Neuvedeno</span>
               )}
             </dd>
-            <dt className="font-semibold">Vlastník (ID účtu)</dt>
+            <dt className="font-semibold">Chovatel</dt>
             <dd>
-              <code className="break-all">{animal.ownerUserId}</code>
+              {animal.owner ? (
+                `${animal.owner.firstName} ${animal.owner.lastName}`
+              ) : (
+                <span className="text-muted-foreground">Neznámý chovatel</span>
+              )}
+              <span className="block text-xs text-muted-foreground">
+                ID účtu: <code className="break-all">{animal.ownerUserId}</code>
+              </span>
             </dd>
           </dl>
           <Link

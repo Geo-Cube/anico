@@ -1540,8 +1540,8 @@ Systém uloží poptávku s nabídkou, oběma účastníky, zprávou, časem a s
 
 Systém při každém čtení a zápisu ověří přihlášení, schválení účtu a oprávnění k danému záznamu. Po odhlášení vyžádá nové přihlášení. Při chybě nic částečně neuloží.
 Zobrazí krátkou zprávu a umožní operaci zopakovat. Chybové a prázdné stavy používají stejné obrazovky.
-Na vlastní nabídku nelze reagovat. Další reakce stejného zájemce je možná až po vyřízení předchozí poptávky a jen u stále aktivní nabídky. Způsob vyřízení se doplní v US-08
-až US-10. Při stažení nebo konci platnosti nabídky její PENDING poptávky vyprší s odpovídajícím důvodem podle UC-04. Záznamy se nesmažou.
+Na vlastní nabídku nelze reagovat. Další reakce stejného zájemce je možná až po vyřízení předchozí poptávky a jen u stále aktivní nabídky. Seznam a detail poptávek řeší US-08;
+vyřízení a zpřístupnění kontaktů navazuje v US-09–US-10. Při stažení nebo konci platnosti nabídky její PENDING poptávky vyprší s odpovídajícím důvodem podle UC-04. Záznamy se nesmažou.
 
 #### Mockups & Wireframes
 

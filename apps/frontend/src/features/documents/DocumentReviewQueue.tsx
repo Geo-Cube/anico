@@ -66,6 +66,7 @@ export function DocumentReviewQueue() {
           <DataTable
             columns={[
               'Zvíře',
+              'Chovatel',
               'Číslo čipu',
               'Typ dokladu',
               'Odesláno',
@@ -74,7 +75,7 @@ export function DocumentReviewQueue() {
                 Akce
               </span>,
             ]}
-            minWidthClassName="min-w-[820px]"
+            minWidthClassName="min-w-[960px]"
             empty={
               query.data.items.length === 0
                 ? 'Žádné doklady nečekají na posouzení.'
@@ -90,8 +91,22 @@ export function DocumentReviewQueue() {
                   </span>
                 </th>
                 <td className={tdClassName}>
+                  {animal.owner ? (
+                    `${animal.owner.firstName} ${animal.owner.lastName}`
+                  ) : (
+                    <>
+                      <span className="text-muted-foreground">
+                        Neznámý chovatel
+                      </span>
+                      <code className="block text-xs break-all text-muted-foreground">
+                        {animal.ownerUserId}
+                      </code>
+                    </>
+                  )}
+                </td>
+                <td className={tdClassName}>
                   {animal.microchipNumber ?? (
-                    <span className="text-warning">Neuvedeno</span>
+                    <span className="text-muted-foreground">Neuvedeno</span>
                   )}
                 </td>
                 <td className={tdClassName}>

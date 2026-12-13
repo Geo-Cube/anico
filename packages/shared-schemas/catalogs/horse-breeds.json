@@ -1,5 +1,6 @@
 {
   "species": "horse",
+  "speciesName": "Kůň",
   "breeds": [
     {
       "id": "akhal-teke",

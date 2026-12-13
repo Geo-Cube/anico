@@ -18,9 +18,9 @@ function passwords() {
   let counter = 0;
   return () => (++counter).toString(16).padStart(64, '0');
 }
-test('every developer and deployed dev app receive separate accounts and databases', () => {
+test('every developer and deployed service receive separate accounts and databases', () => {
   const result = reconcileDatabaseCredentials(members, undefined, passwords());
-  assert.equal(result.app.database, 'anico_breeding');
+  assert.ok(!('app' in result));
   assert.deepEqual(
     result.developers.map((member) => member.database),
     ['anico_breeding_example_one', 'anico_breeding_example_two'],
@@ -28,10 +28,10 @@ test('every developer and deployed dev app receive separate accounts and databas
   assert.equal(
     new Set([
       result.root.password,
-      result.app.password,
+      ...Object.values(result.services ?? {}).map((value) => value.password),
       ...result.developers.map((member) => member.password),
     ]).size,
-    4,
+    5,
   );
 });
 test('repeated provisioning preserves passwords and database identifiers', () => {
@@ -42,6 +42,26 @@ test('repeated provisioning preserves passwords and database identifiers', () =>
     }),
     first,
   );
+});
+test('stored credentials with the retired app account are read and reconciled into the current shape', () => {
+  const current = reconcileDatabaseCredentials(members, undefined, passwords());
+  const stored = {
+    ...current,
+    app: {
+      username: 'anico_dev_app',
+      database: 'anico_breeding',
+      password: 'f'.repeat(64),
+    },
+  };
+  assert.deepEqual(databaseCredentialsSchema.parse(stored), current);
+  assert.throws(() =>
+    databaseCredentialsSchema.parse({ ...current, unexpected: {} }),
+  );
+  const next = reconcileDatabaseCredentials(members, stored, () => {
+    throw new Error('Must not regenerate passwords');
+  });
+  assert.deepEqual(next, current);
+  assert.ok(!('app' in next));
 });
 test('removed developers are deactivated without deleting their data definitions', () => {
   const first = reconcileDatabaseCredentials(members, undefined, passwords());
@@ -69,8 +89,8 @@ test('existing credentials gain separate deployed service accounts without rotat
     (++counter).toString(16).padStart(64, '0'),
   );
   assert.deepEqual(
-    { root: next.root, app: next.app, developers: next.developers },
-    { root: legacy.root, app: legacy.app, developers: legacy.developers },
+    { root: next.root, developers: next.developers },
+    { root: legacy.root, developers: legacy.developers },
   );
   assert.equal(next.services?.['animal-service']?.database, 'anico_animal');
   assert.equal(
@@ -80,7 +100,6 @@ test('existing credentials gain separate deployed service accounts without rotat
   const accounts = databaseProvisioningAccounts(next, [
     'animal-service',
     'breeder-service',
-    'breeding-service',
   ]);
   const animal = accounts.find(
     (item) => item.username === 'anico_animal_dev_app',
@@ -97,43 +116,43 @@ test('existing credentials gain separate deployed service accounts without rotat
   assert.throws(() => databaseCredentialsSchema.parse(moved));
 });
 
-test('one stable account receives only its own service databases; app permissions stay unchanged', () => {
+test('one stable account receives its login database and only its own service databases', () => {
   const credentials = reconcileDatabaseCredentials(
     members,
     undefined,
     passwords(),
   );
   const accounts = databaseProvisioningAccounts(credentials, [
-    'breeding-service',
     'auth-service',
+    'animal-service',
   ]);
-  assert.deepEqual(accounts[0]?.databases, ['anico_breeding']);
-  assert.deepEqual(accounts[1]?.databases, [
+  assert.deepEqual(accounts[0]?.databases, [
+    'anico_animal_example_one',
     'anico_auth_example_one',
     'anico_breeding_example_one',
   ]);
-  assert.deepEqual(accounts[2]?.databases, [
+  assert.deepEqual(accounts[1]?.databases, [
+    'anico_animal_example_two',
     'anico_auth_example_two',
     'anico_breeding_example_two',
   ]);
-  assert.equal(accounts[1]?.database, credentials.developers[0]?.database);
-  assert.equal(accounts[1]?.password, credentials.developers[0]?.password);
-  assert.equal(accounts[1]?.username, credentials.developers[0]?.username);
-  assert.ok(!('email' in accounts[1]!));
-  assert.throws(() =>
-    databaseProvisioningAccounts(credentials, ['auth-service']),
+  assert.equal(accounts[0]?.database, credentials.developers[0]?.database);
+  assert.equal(accounts[0]?.password, credentials.developers[0]?.password);
+  assert.equal(accounts[0]?.username, credentials.developers[0]?.username);
+  assert.ok(!('email' in accounts[0]!));
+  assert.deepEqual(
+    accounts.slice(2).map((item) => item.databases),
+    [['anico_animal'], ['anico_breeder']],
   );
+  assert.throws(() => databaseProvisioningAccounts(credentials, []));
   assert.throws(() =>
     databaseProvisioningAccounts(credentials, [
-      'breeding-service',
+      'auth-service',
       '../admin-service',
     ]),
   );
   assert.throws(() =>
-    databaseProvisioningAccounts(credentials, [
-      'breeding-service',
-      'breeding-service',
-    ]),
+    databaseProvisioningAccounts(credentials, ['auth-service', 'auth-service']),
   );
 });
 
@@ -141,7 +160,7 @@ test('provisioning discovers MongoDB service manifests, excluding frontend and t
   const root = mkdtempSync(join(tmpdir(), 'anico-service-discovery-'));
   try {
     for (const name of [
-      'breeding-service',
+      'animal-service',
       'auth-service',
       'frontend',
       '.anico-scaffold-test',
@@ -159,18 +178,18 @@ test('provisioning discovers MongoDB service manifests, excluding frontend and t
       );
     }
     assert.deepEqual(discoverDatabaseServices(root), [
+      'animal-service',
       'auth-service',
-      'breeding-service',
     ]);
     mkdirSync(join(root, 'infrastructure'));
     writeFileSync(
       join(root, 'infrastructure/dev-database-services.json'),
-      JSON.stringify(['animal-service', 'auth-service', 'breeding-service']),
+      JSON.stringify(['auth-service', 'breeder-service']),
     );
     assert.deepEqual(discoverDatabaseServices(root), [
       'animal-service',
       'auth-service',
-      'breeding-service',
+      'breeder-service',
     ]);
     writeFileSync(
       join(root, 'apps/auth-service/package.json'),

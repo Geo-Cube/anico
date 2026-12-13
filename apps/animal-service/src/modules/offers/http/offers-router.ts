@@ -1,38 +1,55 @@
-import { pipeline } from 'node:stream/promises';
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import {
   AnimalPhotoIdSchema,
   CreateInquirySchema,
   CreateOfferSchema,
+  InquiryContactSchema,
+  InquiryIdSchema,
+  ReceivedInquiryListQuerySchema,
+  SentInquiryListQuerySchema,
   ListOffersQuerySchema,
   MyOfferListSchema,
   OfferDetailSchema,
   OfferIdSchema,
   OfferListSchema,
   OfferSchema,
-  SubmitInquiryResponseSchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
+  SentInquirySchema,
+  type InquiryContact,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
   type Offer,
   type OfferDetail,
+  type SentInquiry,
 } from '@anico/shared-schemas';
-import {
-  offerUseCases,
-  type OfferDetailView,
-  type OfferView,
-} from '../application/offers.js';
+import { offerUseCases } from '../application/offers.js';
+import type {
+  InquiryContactView,
+  OfferDetailView,
+  OfferView,
+  InquiryView,
+  InquiryDetailView,
+  ReceivedInquiryView,
+  ReceivedInquiryDetailView,
+  SentInquiryView,
+} from '../application/views.js';
 import type { FileStorage } from '../../../files/file-storage.js';
 import type {
   BreederVerification,
   PhotoResizer,
-} from '../../animal/domain/entity.js';
-import type { OfferRepository } from '../domain/ports.js';
+} from '../../animal/domain/ports.js';
+import type { BreederContacts, OfferRepository } from '../domain/ports.js';
+import { invalidInquiryId } from '../domain/errors.js';
 import {
   PhotoFileQuerySchema,
   contract,
+  sendStoredFile,
   storedFileHeaders,
 } from '../../../http/files.js';
 import { readJsonBody } from '../../../http/json-body.js';
 
-/** Odpověď nese jen veřejná pole; `createdBy`/`withdrawnBy` a vlastník službu neopouštějí. */
+/** Odpověď nese jen veřejná pole; `createdBy` a vlastník službu neopouštějí. */
 function toDto({ offer, status, canWithdraw }: OfferView): Offer {
   return {
     id: offer.id,
@@ -44,9 +61,65 @@ function toDto({ offer, status, canWithdraw }: OfferView): Offer {
     status,
     canWithdraw,
     createdAt: offer.createdAt.toISOString(),
-    withdrawnAt: offer.withdrawnAt?.toISOString() ?? null,
   };
 }
+
+/** Poptávka pro odesílatele: bez `senderBreederId`, vlastníka a kontaktů. */
+function toSentInquiryDto({
+  inquiry,
+  status,
+  animalName,
+  regionId,
+}: SentInquiryView): SentInquiry {
+  return {
+    id: inquiry.id,
+    offerId: inquiry.offerId,
+    message: inquiry.message,
+    status,
+    submittedAt: inquiry.submittedAt.toISOString(),
+    animalName,
+    regionId,
+  };
+}
+
+/**
+ * Kontakt protistrany (UC-10): whitelist pole po poli. ID protistrany, číslo stanice, telefon,
+ * adresa ani zpráva poptávky se do odpovědi nedostanou ani po rozšíření profilu či záznamu.
+ */
+function toContactDto({
+  inquiry,
+  status,
+  offer,
+  animalName,
+  counterparty,
+}: InquiryContactView): InquiryContact {
+  return {
+    inquiry: {
+      id: inquiry.id,
+      status,
+      submittedAt: inquiry.submittedAt.toISOString(),
+      decidedAt: inquiry.decidedAt?.toISOString() ?? null,
+    },
+    offer: { id: offer.id, regionId: offer.regionId },
+    animal: { name: animalName },
+    counterparty: {
+      role: counterparty.role,
+      firstName: counterparty.contact.firstName,
+      lastName: counterparty.contact.lastName,
+      emailAddress: counterparty.contact.emailAddress,
+      breedingStationName: counterparty.contact.breedingStationName,
+    },
+  };
+}
+
+/** Cesta kontaktu protistrany (UC-10). */
+export const INQUIRY_CONTACT_PATH = '/inquiries/:inquiryId/contact';
+
+/** Osobní údaje: `app.ts` nastaví `no-store` na každou odpověď této cesty, i na 401 před routou. */
+export const noStore: RequestHandler = (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+};
 
 /**
  * Whitelist: DTO detailu se skládá pole po poli, nikdy rozbalením entity. Pole, která
@@ -100,6 +173,72 @@ const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png' } as const;
 /** ID nabídky malými písmeny: schéma přijímá hex v obou velikostech, uložená ID jsou malá. */
 const offerIdOf = (req: Request) =>
   OfferIdSchema.parse(req.params.offerId).toLowerCase();
+const inquiryIdOf = (req: Request) =>
+  InquiryIdSchema.parse(req.params.inquiryId).toLowerCase();
+
+function toInquiryAnimalDto(animal: InquiryView['source']['animal']) {
+  return {
+    name: animal.name,
+    species: animal.species,
+    breedId: animal.breedId,
+  };
+}
+
+function toInquiryOfferDto(view: InquiryView | InquiryDetailView) {
+  const { offer, animal } = view.source;
+  return {
+    id: offer.id,
+    animalId: animal.id,
+    regionId: offer.regionId,
+    validFrom: offer.validFrom.toISOString(),
+    validTo: offer.validTo?.toISOString() ?? null,
+    status: view.offerStatus,
+  };
+}
+
+function toInquiryListFields(view: InquiryView) {
+  return {
+    id: view.source.inquiry.id,
+    offerId: view.source.offer.id,
+    status: view.status,
+    submittedAt: view.source.inquiry.submittedAt.toISOString(),
+    expiredReason: view.expiredReason,
+  };
+}
+
+function toSentInquiryListItem(view: InquiryView) {
+  return {
+    ...toInquiryListFields(view),
+    animal: toInquiryAnimalDto(view.source.animal),
+    regionId: view.source.offer.regionId,
+  };
+}
+
+function toReceivedInquiryListItem(view: ReceivedInquiryView) {
+  return {
+    ...toInquiryListFields(view),
+    animalName: view.source.animal.name,
+    regionId: view.source.offer.regionId,
+    senderVerified: view.source.senderVerified,
+  };
+}
+
+function toInquiryDetailFields(view: InquiryDetailView) {
+  return {
+    ...toInquiryListFields(view),
+    message: view.source.inquiry.message,
+    decidedAt: view.source.inquiry.decidedAt?.toISOString() ?? null,
+    animal: toInquiryAnimalDto(view.source.animal),
+    offer: toInquiryOfferDto(view),
+  };
+}
+
+function toReceivedInquiryDetail(view: ReceivedInquiryDetailView) {
+  return {
+    ...toInquiryDetailFields(view),
+    senderVerified: view.source.senderVerified,
+  };
+}
 
 export function OffersRouter(dependencies: {
   repository: OfferRepository;
@@ -107,6 +246,7 @@ export function OffersRouter(dependencies: {
   photoVariants: FileStorage;
   resizer: PhotoResizer;
   verification: BreederVerification;
+  contacts: BreederContacts;
   newId: () => string;
   now?: () => Date;
 }) {
@@ -162,6 +302,41 @@ export function OffersRouter(dependencies: {
     );
   });
 
+  router.get('/inquiries/received', async (req, res) => {
+    const query = ReceivedInquiryListQuerySchema.parse(req.query);
+    const result = await offers.listReceivedInquiries(req.auth, query);
+    res.json(
+      contract(ReceivedInquiryListSchema, {
+        items: result.items.map(toReceivedInquiryListItem),
+        pendingCount: result.pendingCount,
+        nextCursor: result.nextCursor,
+      }),
+    );
+  });
+
+  router.get('/inquiries/sent', async (req, res) => {
+    const query = SentInquiryListQuerySchema.parse(req.query);
+    const result = await offers.listSentInquiries(req.auth, query);
+    res.json(
+      contract(SentInquiryListSchema, {
+        items: result.items.map(toSentInquiryListItem),
+        nextCursor: result.nextCursor,
+      }),
+    );
+  });
+
+  router.get('/inquiries/received/:inquiryId', async (req, res) => {
+    const view = await offers.receivedInquiryDetail(req.auth, inquiryIdOf(req));
+    res.json(
+      contract(ReceivedInquiryDetailSchema, toReceivedInquiryDetail(view)),
+    );
+  });
+
+  router.get('/inquiries/sent/:inquiryId', async (req, res) => {
+    const view = await offers.sentInquiryDetail(req.auth, inquiryIdOf(req));
+    res.json(contract(SentInquiryDetailSchema, toInquiryDetailFields(view)));
+  });
+
   // čtení se nelogují (jako ostatní GET routy)
   router.get('/offers/:offerId', async (req, res) => {
     const view = await offers.detail(req.auth, offerIdOf(req));
@@ -184,12 +359,7 @@ export function OffersRouter(dependencies: {
         'inline',
       ),
     );
-    try {
-      await pipeline(opened.stream, res);
-    } catch {
-      // hlavičky už odešly: status nelze změnit, jen ukončit spojení
-      res.destroy();
-    }
+    await sendStoredFile(req, res, opened.stream, opened.size);
   });
 
   // tělo se nečte: stažení nemá jiné vstupy než ID v cestě
@@ -224,17 +394,27 @@ export function OffersRouter(dependencies: {
       },
       'Inquiry created',
     );
-    res.status(201).json(
-      contract(SubmitInquiryResponseSchema, {
-        id: submitted.inquiry.id,
-        offerId: submitted.inquiry.offerId,
-        message: submitted.inquiry.message,
-        status: submitted.inquiry.status,
-        submittedAt: submitted.inquiry.submittedAt.toISOString(),
-        animalName: submitted.animalName,
-        regionId: submitted.regionId,
-      }),
-    );
+    res
+      .status(201)
+      .json(contract(SentInquirySchema, toSentInquiryDto(submitted)));
+  });
+
+  // jen odesílatel; cizí i neexistující poptávka je 404 (čtení se nelogují)
+  router.get('/offers/:offerId/inquiries/:inquiryId', async (req, res) => {
+    const inquiryId = InquiryIdSchema.parse(req.params.inquiryId).toLowerCase();
+    const sent = await offers.sentInquiry(req.auth, offerIdOf(req), inquiryId);
+    res.json(contract(SentInquirySchema, toSentInquiryDto(sent)));
+  });
+
+  // jen účastník schválené poptávky; ID se čte až po ověření účtu (403 má přednost před 400),
+  // čtení se nelogují a kontakt nikdy
+  router.get(INQUIRY_CONTACT_PATH, async (req, res) => {
+    const view = await offers.inquiryContact(req.auth, () => {
+      const parsed = InquiryIdSchema.safeParse(req.params.inquiryId);
+      if (!parsed.success) throw invalidInquiryId();
+      return parsed.data.toLowerCase();
+    });
+    res.json(contract(InquiryContactSchema, toContactDto(view)));
   });
 
   return router;

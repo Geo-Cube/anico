@@ -1,17 +1,14 @@
 import { expect, test } from './support/fixtures.ts';
 import { pdfFile } from './support/files.ts';
-import { createAnimal, unique, verifiedBreeder } from './support/flows.ts';
+import { createAnimal, unique } from './support/flows.ts';
 
 test.describe('UC-03 Doklady zvířat', () => {
   test('administrátor posoudí doklady a chovatel vidí schválení i důvod zamítnutí', async ({
     signIn,
+    seedBreeder,
   }) => {
     const admin = await signIn('admin');
-    const breeder = await verifiedBreeder(
-      await signIn('owner'),
-      admin,
-      'Dokladová',
-    );
+    const breeder = await seedBreeder({ familyName: 'Dokladová' });
     const { page } = breeder;
     const name = `Rex ${unique()}`;
     await createAnimal(breeder, name);

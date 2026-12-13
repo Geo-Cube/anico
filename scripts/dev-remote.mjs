@@ -110,12 +110,12 @@ try {
     service: selectedService,
     frontend,
   } = remoteArguments(process.argv.slice(2));
-  if (!selectedService && !check && !command)
+  if (!selectedService)
     throw new Error(
-      'Choose a service: npm run dev:backend -- --service animal, or npm run dev:fullstack -- --service animal',
+      'Choose a service: npm run dev:backend -- --service animal, npm run dev:fullstack -- --service animal, or add --service animal to --check and --db commands',
     );
   databaseTask = command !== undefined;
-  const name = selectedService ?? 'breeding-service';
+  const name = selectedService;
   const serviceDirectory = join(root, 'apps', name);
   const services =
     !check && !command

@@ -11,21 +11,21 @@ Vstupy: [návrh UC-06](uc-06-detail-nabidky.md), [testovací plán UC-06](../qa/
 PR #52 přidal `apps/frontend/src/features/animals/AnimalOfferPage.tsx` a routu `/nabidky/:offerId`. Stránka zobrazuje
 natvrdo zapsaná ukázková data (`mockOfferDetail`), `offerId` z adresy nepoužije a s backendem z PR #57 se rozchází:
 
-| Oblast            | PR #52                                                                       | Kontrakt na `dev` (`OfferDetailSchema`, návrh UC-06)                                                              |
-| ----------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Data              | `mockOfferDetail`                                                            | `GET /api/animal/offers/:offerId`                                                                                 |
-| Názvy polí        | `offer_id`, `animal_id`, `valid_from`, `valid_to`, `approved_document_types` | `id`, `animalId`, `validFrom`, `validTo`, `verification.documentTypes`                                            |
-| Kraj              | text `region`                                                                | `regionId` z `catalogs/regions.json`, název přes `regions()`                                                      |
-| Zvíře             | hotové texty `species`/`breed`/`sex`, pole `color`, `chipNumber`             | hodnoty `species`/`breedId`/`sex`, pole `coatColor`, `microchipNumber`                                            |
-| Stav nabídky      | `is_active`, `is_own_offer`                                                  | `status` (4 stavy), `canSendInquiry`, `inquiryUnavailableReason` (`OWN_OFFER` / `NOT_ACTIVE` / `INQUIRY_PENDING`) |
-| Ověření           | odvozeno z délky seznamu; typy jako české texty                              | `verification.verified`; typy `PEDIGREE`… → `DOCUMENT_TYPE_LABEL`                                                 |
-| Fotky             | `fileName`, `previewUrl`, `thumbnailUrl`, `originalUrl` (Unsplash)           | jen `{ id, isPrimary }`; URL `/api/animal/offers/{offerId}/photos/{photoId}/file?size=thumbnail\|preview`         |
-| Plná velikost     | odkaz na originál                                                            | originál se cizím chovatelům nevrací (EXIF, GPS); nejvýše `preview` 1920 px                                       |
-| Název souboru     | v `alt` a `aria-label`                                                       | nesmí se zobrazit, může obsahovat osobní údaje (návrh UC-06 §6)                                                   |
-| Neaktivní nabídka | žlutá hláška                                                                 | cizí čtenář dostane 404 → „Nabídka není dostupná nebo již není aktivní“ (R10); vlastník vidí všechny stavy        |
-| Chyby, načítání   | žádné                                                                        | 400 / 403 / 404 / 503, načítání                                                                                   |
-| Navigace          | `/nabidky` a `/nabidky/:id/poptavka`                                         | ani jedna routa ve frontendu neexistuje (seznam = US-05, poptávka = UC-07 frontend)                               |
-| Testy             | žádné                                                                        | —                                                                                                                 |
+| Oblast            | PR #52                                                                       | Kontrakt na `dev` (`OfferDetailSchema`, návrh UC-06)                                                                          |
+| ----------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Data              | `mockOfferDetail`                                                            | `GET /api/animal/offers/:offerId`                                                                                             |
+| Názvy polí        | `offer_id`, `animal_id`, `valid_from`, `valid_to`, `approved_document_types` | `id`, `animalId`, `validFrom`, `validTo`, `verification.documentTypes`                                                        |
+| Kraj              | text `region`                                                                | `regionId` z `catalogs/regions.json`, název přes `regions()`                                                                  |
+| Zvíře             | hotové texty `species`/`breed`/`sex`, pole `color`, `chipNumber`             | hodnoty `species`/`breedId`/`sex`, pole `coatColor`, `microchipNumber`                                                        |
+| Stav nabídky      | `is_active`, `is_own_offer`                                                  | `status` (4 stavy), `canSendInquiry`, `inquiryUnavailableReason` (`OWN_OFFER` / `INQUIRY_PENDING`); ukončená cizí nabídka 410 |
+| Ověření           | odvozeno z délky seznamu; typy jako české texty                              | `verification.verified`; typy `PEDIGREE`… → `DOCUMENT_TYPE_LABEL`                                                             |
+| Fotky             | `fileName`, `previewUrl`, `thumbnailUrl`, `originalUrl` (Unsplash)           | jen `{ id, isPrimary }`; URL `/api/animal/offers/{offerId}/photos/{photoId}/file?size=thumbnail\|preview`                     |
+| Plná velikost     | odkaz na originál                                                            | originál se cizím chovatelům nevrací (EXIF, GPS); nejvýše `preview` 1920 px                                                   |
+| Název souboru     | v `alt` a `aria-label`                                                       | nesmí se zobrazit, může obsahovat osobní údaje (návrh UC-06 §6)                                                               |
+| Neaktivní nabídka | žlutá hláška                                                                 | cizí čtenář dostane 404 → „Nabídka není dostupná nebo již není aktivní“ (R10); vlastník vidí všechny stavy                    |
+| Chyby, načítání   | žádné                                                                        | 400 / 403 / 404 / 503, načítání                                                                                               |
+| Navigace          | `/nabidky` a `/nabidky/:id/poptavka`                                         | ani jedna routa ve frontendu neexistuje (seznam = US-05, poptávka = UC-07 frontend)                                           |
+| Testy             | žádné                                                                        | —                                                                                                                             |
 
 Navíc stránka kopíruje kód, který už ve frontendu existuje (galerie, formátování, popisky, varování). Audit celého
 frontendu našel podobné duplicity i jinde; jsou v kap. 2.
@@ -211,7 +211,7 @@ OfferDetailSchema`.
 - data z kontraktu se zobrazí (kraj, plemeno, popisky, hmotnost, typy dokladů);
 - `validTo: null` → „Bez omezení“;
 - `<img>` míří na `/api/animal/offers/{id}/photos/{photoId}/file?size=thumbnail|preview`, nikdy bez `size`;
-- `OWN_OFFER`, `INQUIRY_PENDING`, `NOT_ACTIVE`: tlačítko poptávky chybí a zobrazí se správná hláška;
+- `OWN_OFFER`, `INQUIRY_PENDING`: tlačítko poptávky chybí a zobrazí se správná hláška; ukončená cizí nabídka (410): „Nabídka již není aktivní“;
 - 404 → hláška R10; 503 → nabídka opakování;
 - odpověď s polem navíc (např. `fileName` u fotky) kontrakt odmítne → stav výpadku, ne vykreslení cizích dat.
 

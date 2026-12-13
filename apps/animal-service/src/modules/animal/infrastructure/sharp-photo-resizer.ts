@@ -4,7 +4,7 @@ import {
   type AnimalPhotoSize,
 } from '@anico/shared-schemas';
 import sharp from 'sharp';
-import type { PhotoResizer } from '../domain/entity.js';
+import type { PhotoResizer } from '../domain/ports.js';
 
 /** Ochrana před „dekompresní bombou“: víc pixelů než 100 Mpx (např. 12 000 × 8 000) se odmítne. */
 const MAX_INPUT_PIXELS = 100_000_000;

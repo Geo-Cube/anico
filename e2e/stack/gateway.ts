@@ -12,13 +12,12 @@ import { extname, join, resolve, sep } from 'node:path';
 /**
  * Lokální náhrada Traefiku z dev nasazení. Věrně kopíruje:
  * - routery a priority z `scripts/dev-deployment.mjs` (auth whitelist 200,
- *   health/ready domén 190, domény 180, ostatní `/api` 100, frontend 10),
+ *   health/ready domén 190, domény 180, frontend 10),
  * - middleware `anico-session` z `infrastructure/scripts/prepare-dev-auth.mjs`
  *   (`anico-gateway-proof` → forwardAuth `anico-session-check` →
  *   `anico-gateway-clear`) a následný `stripprefix`,
- * - nginx frontendu (`apps/frontend/nginx.conf`, SPA fallback).
- * Odchylka: breeding-service (router `/api` s prioritou 100) E2E nespouští,
- * proto zbylé `/api/*` vrací 404.
+ * - nginx frontendu (`apps/frontend/nginx.conf`: SPA fallback, `/api` a
+ *   neznámé `/api/*` vrací 404 JSON `{"error":"Not found"}`, nikoli index.html).
  */
 
 export interface GatewayUpstreams {
@@ -308,6 +307,7 @@ export async function startGateway(options: {
       });
       return;
     }
+    // nginx frontendu: `/api` bez routeru domény nedostane SPA index.html.
     if (path === '/api' || path.startsWith('/api/')) {
       json(res, 404, { error: 'Not found' });
       return;

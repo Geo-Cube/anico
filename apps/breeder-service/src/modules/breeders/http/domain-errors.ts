@@ -3,7 +3,6 @@ import {
   BreederNotFoundError,
   CertificateRequiredError,
   InvalidCertificateError,
-  InvalidDecisionError,
   VerificationAlreadyDecidedError,
   VerificationAlreadySubmittedError,
   VerificationRequestNotFoundError,
@@ -61,10 +60,6 @@ export function domainErrorResponder(files: FileStorage) {
       res
         .status(415)
         .json({ error: 'Certificate must be a PDF, JPEG or PNG file' });
-      return true;
-    }
-    if (error instanceof InvalidDecisionError) {
-      res.status(400).json({ error: error.message });
       return true;
     }
     return false;

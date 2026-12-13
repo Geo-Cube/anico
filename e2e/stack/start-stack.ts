@@ -30,6 +30,12 @@ export interface StartStackOptions {
   logLevel?: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
   /** Limit čekání na `/ready` všech služeb v ms (výchozí 60 s). */
   readyTimeoutMs?: number;
+  /**
+   * Limit auth na klienta za minutu. Bez volby platí produkční výchozí 120
+   * (zátěžová sonda limitu na něm stojí); E2E sada si ho zvyšuje, protože
+   * všechny prohlížeče sdílí jednu IP.
+   */
+  authRateLimitPerMinute?: number;
 }
 
 export interface Stack {
@@ -282,6 +288,13 @@ export async function startStack(options: StartStackOptions = {}) {
           AUTH_SIGNING_KEY_FILE: signingKeyFile,
           AUTH_GATEWAY_KEY_FILE: gatewayKeyFile,
           AUTH_TEST_ACCOUNTS_ENABLED: 'true',
+          ...(options.authRateLimitPerMinute
+            ? {
+                AUTH_RATE_LIMIT_PER_MINUTE: String(
+                  options.authRateLimitPerMinute,
+                ),
+              }
+            : {}),
         },
         options.logDir,
       ),

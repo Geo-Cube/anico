@@ -56,7 +56,7 @@ describe('stav ověření chovatele', () => {
     respondWith(reviewedAccount('PENDING'));
     renderApp(path);
     const heading = await screen.findByRole('heading', {
-      name: 'Účet neověřen',
+      name: 'K posouzení',
     });
     expect(heading.parentElement).toHaveClass('border-destructive');
     expect(
@@ -88,7 +88,13 @@ describe('stav ověření chovatele', () => {
     );
     renderApp();
     expect(await screen.findByText('Důvod: Doklad není platný.')).toBeVisible();
-    expect(screen.getByText('Žádost o ověření byla zamítnuta.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Žádost o ověření byla zamítnuta. Zamítnutí je konečné a další žádost už podat nelze.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Žádost podána')).toBeVisible();
+    expect(screen.queryByText('Naposledy odesláno')).not.toBeInTheDocument();
     const date = screen.getByText(
       new Date('2026-02-03T12:00:00.000Z').toLocaleDateString('cs-CZ'),
     );
@@ -117,7 +123,9 @@ describe('stav ověření chovatele', () => {
       ),
     );
     const router = renderApp();
-    const heading = await screen.findByRole('heading', { name: 'Účet ověřen' });
+    const heading = await screen.findByRole('heading', {
+      name: 'Účet ověřený',
+    });
     expect(heading.parentElement).toHaveClass('border-accent-foreground');
     await userEvent.click(screen.getByRole('link', { name: 'Pokračovat' }));
     await waitFor(() =>
@@ -139,8 +147,8 @@ describe('stav ověření chovatele', () => {
     renderApp();
     await screen.findByRole('heading', { name: 'Vítejte, Jana Nováková' });
     expect(handler).not.toHaveBeenCalled();
-    expect(screen.queryByText('Účet neověřen')).not.toBeInTheDocument();
-    expect(screen.queryByText('Účet ověřen')).not.toBeInTheDocument();
+    expect(screen.queryByText('Zatím neověřený')).not.toBeInTheDocument();
+    expect(screen.queryByText('Účet ověřený')).not.toBeInTheDocument();
   });
 
   it('během načítání oznamuje stav', async () => {
@@ -154,7 +162,7 @@ describe('stav ověření chovatele', () => {
     expect(
       await screen.findByText('Načítám stav ověření účtu…'),
     ).toHaveAttribute('role', 'status');
-    await screen.findByRole('heading', { name: 'Účet neověřen' });
+    await screen.findByRole('heading', { name: 'Zatím neověřený' });
   });
 
   it('při chybě nabídne opakování a po něm načte stav', async () => {
@@ -171,7 +179,7 @@ describe('stav ověření chovatele', () => {
     respondWith(reviewedAccount('APPROVED'));
     await userEvent.click(screen.getByRole('button', { name: 'Zkusit znovu' }));
     expect(
-      await screen.findByRole('heading', { name: 'Účet ověřen' }),
+      await screen.findByRole('heading', { name: 'Účet ověřený' }),
     ).toBeVisible();
   });
 
@@ -185,20 +193,20 @@ describe('stav ověření chovatele', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'K zobrazení stavu ověření účtu nemáte oprávnění.',
     );
-    expect(screen.queryByText('Účet neověřen')).not.toBeInTheDocument();
+    expect(screen.queryByText('Zatím neověřený')).not.toBeInTheDocument();
   });
 
   it('po návratu do okna načte nové rozhodnutí', async () => {
     respondWith(reviewedAccount('PENDING'));
     renderApp();
-    await screen.findByRole('heading', { name: 'Účet neověřen' });
+    await screen.findByRole('heading', { name: 'K posouzení' });
     respondWith(reviewedAccount('APPROVED'));
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
     expect(
-      await screen.findByRole('heading', { name: 'Účet ověřen' }),
+      await screen.findByRole('heading', { name: 'Účet ověřený' }),
     ).toBeVisible();
     act(() => focusManager.setFocused(undefined));
   });

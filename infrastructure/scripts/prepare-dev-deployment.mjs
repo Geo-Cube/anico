@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import {
   configuration,
   secret,
@@ -8,6 +9,7 @@ import {
 import {
   composeForRelease,
   deployment,
+  validateRelease,
 } from '../../scripts/dev-deployment.mjs';
 import {
   databaseCredentialsSchema,
@@ -26,48 +28,29 @@ try {
     credentials = { token: randomBytes(32).toString('hex') };
     setSecret('devDeploymentCredentials', credentials);
   }
-  let revision = '50a85b8fca9a428514d43b0115a292c58c2b86b8';
-  let references = [
-    {
-      service: 'frontend',
-      image: 'ghcr.io/geo-cube/anico-frontend',
-      digest:
-        'sha256:27f6a24c7a44c84eacb794bd33be1bb5115784e0959d46056fce6cea037bd166',
-      revision,
-    },
-    {
-      service: 'breeding-service',
-      image: 'ghcr.io/geo-cube/anico-breeding-service',
-      digest:
-        'sha256:149793af12c389ce090ff5615f014f044a3ca4d45e1790762f627e3e834b813c',
-      revision,
-    },
-  ];
-  const auth = secret('devAuthCredentials', true);
-  if (auth) {
-    if (!auth.bootstrapRelease)
-      throw new Error(
-        'Register a verified three-image bootstrap release first',
-      );
-    revision = auth.bootstrapRelease.revision;
-    references = auth.bootstrapRelease.references;
+  const release = secret('devAuthCredentials', true)?.bootstrapRelease;
+  try {
+    validateRelease(release?.references, release?.revision);
+  } catch {
+    // Obecná chyba níže skrývá detaily; tento pokyn neobsahuje žádné tajné hodnoty.
+    console.error(
+      'Register a verified four-image bootstrap release: npm run init:dev-auth -w @anico/infrastructure -- --release-directory <dir> --revision <sha>',
+    );
+    throw new Error('Missing bootstrap release');
   }
   privateFile(
     new URL('../../.pulumi/dev-deployment/input.json', import.meta.url),
     JSON.stringify({
       ...deployment,
       ...credentials,
-      compose: composeForRelease(references, revision, { legacy: !auth }),
+      compose: composeForRelease(release.references, release.revision),
     }),
   );
-  const uri = secret('applicationVariables').dev?.MONGODB_URI;
-  if (typeof uri !== 'string' || !uri.startsWith('mongodb://anico_dev_app:'))
-    throw new Error('Missing isolated dev app database URI');
-  privateFile(
-    new URL('../../.pulumi/dev-deployment/mongodb-uri', import.meta.url),
-    uri + '\n',
-  );
-  // Vlastní DB účty animal-service a breeder-service (pětisložkový release z CI).
+  // Vyřazené sdílené URI nenechávej ležet v lokálních privátních vstupech.
+  rmSync(new URL('../../.pulumi/dev-deployment/mongodb-uri', import.meta.url), {
+    force: true,
+  });
+  // Vlastní DB účty animal-service a breeder-service.
   const services =
     databaseCredentialsSchema.parse(secret('devDatabaseCredentials'))
       .services ?? {};

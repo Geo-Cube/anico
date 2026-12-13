@@ -18,7 +18,7 @@ V Coolify nemusíš zakládat projekt, nastavovat domény ani ručně měnit pro
 Týmový dev používá společnou DB. Lokální `dev:frontend` volá jeho API;
 `dev:backend -- --service animal` používá osobní DB. `dev:fullstack -- --service animal`
 přepne jen animal API na lokální službu s osobní DB, ostatní API zůstanou na devu.
-Jméno služby a její lokální port určuje workspace; breeding má port 3000.
+Jméno služby a její lokální port určuje workspace; `--service` je povinný.
 [Lokální přihlášení](LOKALNI-PRIHLASENI.md), odpovídající auth-service i gateway runtime 3 jsou nasazené a ověřené. Při obnově musí zůstat kompatibilní verze klienta, serveru a gateway.
 GitHub Access řeší týmový vstup, nikoli oprávnění uživatele k chráněnému API.
 
@@ -32,18 +32,17 @@ GitHub Access řeší týmový vstup, nikoli oprávnění uživatele k chráněn
 | Cloudflare + Traefik | HTTPS, GitHub Access a směrování `/` / `/api`       |
 | Pulumi + Ansible     | Obnovitelný předpis cloudu a serveru                |
 
-Images jsou veřejné `ghcr.io/geo-cube/anico-frontend`, `ghcr.io/geo-cube/anico-breeding-service`,
+Images jsou veřejné `ghcr.io/geo-cube/anico-frontend`,
 `ghcr.io/geo-cube/anico-auth-service`, `ghcr.io/geo-cube/anico-animal-service` a
 `ghcr.io/geo-cube/anico-breeder-service`. Nasazujeme digesty z CI artifactů
 `image-reference-SLUZBA-COMMIT`, všechny ze stejného commitu. Secrets se do images nedávají.
-Nasazená sestava obsahuje frontend a backendy breeding, auth, animal (`/api/animal`) a breeder
+Nasazená sestava obsahuje frontend a backendy auth, animal (`/api/animal`) a breeder
 (`/api/breeder`). Google i Microsoft login/logout
 jsou ověřené. Volitelné propojení účtů je nasazené; vlastník své účty ponechává oddělené.
 Postupy jsou v [auth návodu](AUTENTIZACE.md), přehled v [aktuálním stavu](STAV-PROJEKTU.md). Novou
 mikroservisu generátor automaticky nepřidá do publish ani nasazení; správce musí
-doplnit image, runtime proměnné, DB účet a API routu. Historické breeding API je
-pod `/api/health`, `/api/ready`, `/api/breeding-plans`; nové prefixy
-`/api/NAZEV_SLUZBY` potřebují odpovídající cloudové routování.
+doplnit image, runtime proměnné, DB účet a API routu. Prefix `/api/NAZEV_SLUZBY`
+potřebuje odpovídající cloudové routování; neznámé `/api/...` vrací 404.
 
 **Pouze správce:** [nastavení devu a rollback](DEV-NASAZENI.md),
 [obnova infrastruktury](../infrastructure/RECOVERY.md).

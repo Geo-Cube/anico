@@ -24,8 +24,13 @@ import {
   DecideAnimalDocumentSchema,
   DocumentReviewListSchema,
   DocumentReviewSchema,
+  InquiryContactSchema,
+  InquiryCounterpartyRoleSchema,
   InquiryUnavailableReasonSchema,
-  ListOffersQuerySchema,
+  InquiryExpiryReasonSchema,
+  InquiryRecordStatusSchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
   MAX_DOCUMENTS_PER_SUBMISSION,
   MAX_PHOTOS_PER_ANIMAL,
   MyOfferListSchema,
@@ -37,7 +42,10 @@ import {
   OfferListSchema,
   OfferStatusSchema,
   RegionIdSchema,
-  SubmitInquiryResponseSchema,
+  SentInquirySchema,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
+  InquiryIdSchema,
   ServiceHealthResponseSchema,
   UpdateAnimalSchema,
 } from '@anico/shared-schemas';
@@ -92,6 +100,32 @@ const OfferConflictSchema = z.strictObject({
   current: z
     .strictObject({ id: OfferIdSchema, status: OfferStatusSchema })
     .optional(),
+});
+const OfferNotActiveSchema = z.strictObject({
+  error: z.literal('Offer is no longer active'),
+  code: z.literal('OFFER_NOT_ACTIVE'),
+});
+/** UC-10: chyby kontaktu nesou strojový `code`. */
+const InquiryContactErrorSchema = z.strictObject({
+  error: z.enum([
+    'Breeder is not verified',
+    'Invalid inquiry id',
+    'Inquiry not found',
+    'Contact unavailable',
+  ]),
+  code: z.enum([
+    'ACCOUNT_NOT_VERIFIED',
+    'INVALID_INQUIRY_ID',
+    'INQUIRY_NOT_FOUND',
+    'CONTACT_UNAVAILABLE',
+  ]),
+});
+const InquiryNotApprovedSchema = z.strictObject({
+  error: z.literal('Inquiry is not approved'),
+  code: z.literal('INQUIRY_NOT_APPROVED'),
+  status: InquiryRecordStatusSchema.exclude(['APPROVED']).describe(
+    'Aktuální (odvozený) stav poptávky; jiná data poptávky odpověď nenese.',
+  ),
 });
 const SubmitAnimalDocumentsFormSchema = z.strictObject({
   documentTypes: z
@@ -169,10 +203,22 @@ const components = [
   ['OfferListItem', OfferListItemSchema],
   ['OfferList', OfferListSchema],
   ['InquiryUnavailableReason', InquiryUnavailableReasonSchema],
+  ['InquiryRecordStatus', InquiryRecordStatusSchema],
+  ['InquiryExpiryReason', InquiryExpiryReasonSchema],
   ['OfferDetail', OfferDetailSchema],
   ['OfferConflict', OfferConflictSchema],
   ['CreateInquiry', CreateInquirySchema],
-  ['SubmitInquiryResponse', SubmitInquiryResponseSchema],
+  ['InquiryId', InquiryIdSchema],
+  ['SentInquiry', SentInquirySchema],
+  ['InquiryCounterpartyRole', InquiryCounterpartyRoleSchema],
+  ['InquiryContact', InquiryContactSchema],
+  ['InquiryContactError', InquiryContactErrorSchema],
+  ['InquiryNotApproved', InquiryNotApprovedSchema],
+  ['ReceivedInquiryList', ReceivedInquiryListSchema],
+  ['SentInquiryList', SentInquiryListSchema],
+  ['ReceivedInquiryDetail', ReceivedInquiryDetailSchema],
+  ['SentInquiryDetail', SentInquiryDetailSchema],
+  ['OfferNotActive', OfferNotActiveSchema],
   ['ServiceHealthResponse', ServiceHealthResponseSchema],
   ['Error', ErrorSchema],
   ['ValidationError', ValidationErrorSchema],
@@ -237,10 +283,17 @@ const responses = {
     'Nabídka neexistuje, nebo patří jinému chovateli – `{"error":"Offer not found"}`.',
   ),
   OfferVisibilityNotFound: errorResponse(
-    'Nabídka neexistuje, nebo ji čtenář nesmí vidět (cizí nabídka, která není `ACTIVE`) – `{"error":"Offer not found"}`.',
+    'Nabídka neexistuje, nebo ji čtenář nesmí vidět (cizí `SCHEDULED` nabídka nebo nabídka vlastníka, který není ověřený chovatel) – `{"error":"Offer not found"}`.',
+  ),
+  OfferNotActive: errorResponse(
+    'Cizí nabídka ověřeného vlastníka skončila (`EXPIRED` nebo `WITHDRAWN`); odpověď nenese žádná data nabídky ani zvířete a poptávku nelze odeslat – `{"error":"Offer is no longer active","code":"OFFER_NOT_ACTIVE"}`.',
+    ref('OfferNotActive'),
   ),
   OfferPhotoNotFound: errorResponse(
-    'Nabídka neexistuje, nebo ji čtenář nesmí vidět (`{"error":"Offer not found"}`), případně nabídnuté zvíře takovou fotografii nemá (`{"error":"Photo not found"}`).',
+    'Nabídka neexistuje, nebo ji čtenář nesmí vidět – cizí nabídka, která není `ACTIVE`, nebo nabídka neověřeného vlastníka (`{"error":"Offer not found"}`), případně nabídnuté zvíře takovou fotografii nemá (`{"error":"Photo not found"}`).',
+  ),
+  InquiryNotFound: errorResponse(
+    'Poptávka neexistuje nebo ji čtenář nesmí zobrazit – `{"error":"Inquiry not found"}`.',
   ),
   PayloadTooLarge: errorResponse(
     `Soubor je větší než ${MAX_MIB} MiB, nebo JSON tělo překračuje limit – \`{"error":"Payload too large"}\`. Nic se neuloží.`,
@@ -275,6 +328,13 @@ const photoIdParameter = {
   required: true,
   description: 'ID fotografie.',
   schema: ref('AnimalPhotoId'),
+};
+const inquiryIdParameter = {
+  name: 'inquiryId',
+  in: 'path',
+  required: true,
+  description: 'ID poptávky.',
+  schema: ref('InquiryId'),
 };
 const animalBody = (jsonSchema: ComponentName, formSchema: ComponentName) => ({
   required: true,
@@ -319,11 +379,21 @@ const breederRead = {
 const readAccess =
   'Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje.';
 const photoReadAccess =
-  'Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`) bez ověření a vlastnictví, ale jen u zvířete s aspoň jedním dokladem (jinak 404, ADR-0008).';
+  'Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`) bez ověření a vlastnictví, ale jen u zvířete s aspoň jedním dokladem (jinak 404, ADR-0009).';
 const conflict = (description: string) =>
   errorResponse(description, ref('AnimalDocumentConflict'));
 const offerConflict = (description: string) =>
   errorResponse(description, ref('OfferConflict'));
+const noStore = {
+  'Cache-Control': {
+    description: 'Vždy `no-store`: odpověď nesmí zůstat v žádné cache.',
+    schema: { type: 'string', const: 'no-store' },
+  },
+};
+const contactError = (description: string, schema: JsonObject) => ({
+  ...errorResponse(description, schema),
+  headers: noStore,
+});
 
 /** OpenAPI 3.1 dokument animal-service (UC-02 zvířata a fotografie, UC-03 doklady) ze sdílených Zod schémat. */
 export function openApiDocument(): JsonObject {
@@ -341,7 +411,9 @@ export function openApiDocument(): JsonObject {
         '',
         'Operace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.',
         '',
-        'Nabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů a stažení, neukládá se. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE`.',
+        'Nabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat.',
+        '',
+        'Kontakt protistrany (UC-10) dostane jen účastník schválené (`APPROVED`) poptávky: odesílatel kontakt vlastníka nabídky, vlastník kontakt odesílatele. Kontakt je aktuální profil z breeder-service, nic se nekopíruje ani necachuje.',
       ].join('\n'),
     },
     servers: [
@@ -364,7 +436,7 @@ export function openApiDocument(): JsonObject {
       {
         name: 'offers',
         description:
-          'Nabídky vlastních zvířat (US-04) a jejich detail (UC-06).',
+          'Nabídky vlastních zvířat (US-04), jejich detail (UC-06), poptávky (UC-07) a kontakt po schválení poptávky (UC-10).',
       },
       { name: 'health', description: 'Stav služby (veřejné).' },
     ],
@@ -441,6 +513,16 @@ export function openApiDocument(): JsonObject {
               { type: 'string', minLength: 1, maxLength: 160 },
             ),
             queryParameter('sex', 'Filtr pohlaví.', ref('AnimalSex')),
+            queryParameter(
+              'documentsState',
+              'Filtr odvozeného stavu dokladů (stejný údaj jako `documentsState` zvířete).',
+              ref('AnimalDocumentsState'),
+            ),
+            queryParameter(
+              'archived',
+              '`true` vrátí jen archivovaná zvířata; bez parametru (nebo `false`) jen aktivní.',
+              { type: 'string', enum: ['true', 'false'] },
+            ),
             queryParameter('limit', 'Velikost stránky.', {
               type: 'integer',
               minimum: 1,
@@ -514,7 +596,7 @@ export function openApiDocument(): JsonObject {
             },
             ...breederRead,
             '409': errorResponse(
-              'Zvíře se opakovaně souběžně měnilo – `{"error":"Animal changed concurrently; retry"}`. Nic se neuložilo.',
+              'Zvíře se opakovaně souběžně měnilo – `{"error":"Animal changed concurrently; retry"}`, nebo je archivované – `{"error":"Animal is archived"}`. Nic se neuložilo.',
             ),
             '413': responseRef('PayloadTooLarge'),
             '415': responseRef('PhotoUnsupportedMediaType'),
@@ -525,9 +607,46 @@ export function openApiDocument(): JsonObject {
           operationId: 'deleteAnimal',
           summary: 'Odstranit zvíře',
           description:
-            'Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina.',
+            'Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina. Zvíře s jakoukoli nabídkou (i staženou nebo prošlou) odstranit nelze.',
           responses: {
             '204': { description: 'Zvíře odstraněno.' },
+            ...breederRead,
+            '409': errorResponse(
+              'Zvíře má nabídku (i staženou nebo prošlou) – `{"error":"Animal has offers"}`. Nic se nesmazalo.',
+            ),
+          },
+        },
+      },
+      '/animals/{animalId}/archive': {
+        parameters: [animalIdParameter],
+        post: {
+          tags: ['animals'],
+          operationId: 'archiveAnimal',
+          summary: 'Archivovat zvíře',
+          description:
+            'Jen vlastník zvířete s ověřeným účtem. Jedním zápisem nastaví `active: false` a stáhne aktivní nebo naplánovanou nabídku zvířete; její nevyřízené poptávky tím vyprší. Archivované zvíře je jen pro čtení: úprava profilu a fotografií, nová nabídka, nové doklady ani doplnění zamítnutého dokladu nejsou možné (409 `Animal is archived`). Čekající doklady zůstávají k posouzení. Opakované volání vrátí zvíře beze změny.',
+          responses: {
+            '200': {
+              description: 'Archivované zvíře.',
+              content: json(ref('Animal')),
+            },
+            ...breederRead,
+          },
+        },
+      },
+      '/animals/{animalId}/restore': {
+        parameters: [animalIdParameter],
+        post: {
+          tags: ['animals'],
+          operationId: 'restoreAnimal',
+          summary: 'Obnovit archivované zvíře',
+          description:
+            'Jen vlastník zvířete s ověřeným účtem. Nastaví `active: true`; stažené nabídky se neobnovují. Opakované volání vrátí zvíře beze změny.',
+          responses: {
+            '200': {
+              description: 'Obnovené (aktivní) zvíře.',
+              content: json(ref('Animal')),
+            },
             ...breederRead,
           },
         },
@@ -604,7 +723,7 @@ export function openApiDocument(): JsonObject {
             },
             ...breederRead,
             '409': conflict(
-              'Doklady zvířete se opakovaně souběžně měnily – `Documents changed concurrently; retry`. Nic se neuložilo.',
+              'Doklady zvířete se opakovaně souběžně měnily – `Documents changed concurrently; retry`, nebo je zvíře archivované – `Animal is archived`. Nic se neuložilo.',
             ),
             '413': responseRef('PayloadTooLarge'),
             '415': responseRef('UnsupportedMediaType'),
@@ -630,7 +749,7 @@ export function openApiDocument(): JsonObject {
           tags: ['documents'],
           operationId: 'getAnimalDocumentHistory',
           summary: 'Historie verzí dokladu',
-          description: `${readAccess} Všechny verze řady, do které \`documentId\` patří, nejstarší první.`,
+          description: `${readAccess} Všechny verze řady, do které \`documentId\` patří, nejstarší první. Posuzovatel dostane u zvířete i \`owner\` (jméno chovatele z projekce ověřených chovatelů, \`null\`, když ho projekce nezná); vlastníkovi se \`owner\` nevrací.`,
           responses: {
             '200': {
               description: 'Verze řady.',
@@ -696,7 +815,7 @@ export function openApiDocument(): JsonObject {
             },
             ...breederRead,
             '409': conflict(
-              '`Only a rejected document can be replaced`, `Document version was already replaced`, nebo `Documents changed concurrently; retry`.',
+              '`Only a rejected document can be replaced`, `Document version was already replaced`, `Documents changed concurrently; retry`, nebo `Animal is archived` (archivované zvíře).',
             ),
             '413': responseRef('PayloadTooLarge'),
             '415': responseRef('UnsupportedMediaType'),
@@ -740,7 +859,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'listDocumentReviews',
           summary: 'Fronta dokladů k posouzení',
           description:
-            'Vyžaduje roli `admin` nebo `owner`. Jen aktuální verze `PENDING`, nejdéle čekající první, nejvýše 500 položek, včetně údajů o zvířeti.',
+            'Vyžaduje roli `admin` nebo `owner`. Jen aktuální verze `PENDING`, nejdéle čekající první, nejvýše 500 položek, včetně údajů o zvířeti a jména chovatele (`animal.owner`, `null`, když ho projekce ověřených chovatelů nezná).',
           responses: {
             '200': {
               description: 'Doklady k posouzení.',
@@ -758,7 +877,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'listActiveOffers',
           summary: 'Vyhledat aktivní nabídky',
           description:
-            'Ověřený chovatel (US-05). Vrací pouze aktivní nabídky (`ACTIVE` k okamžiku požadavku) s volitelným filtrováním podle druhu, plemene (vyžaduje odpovídající `species`), kraje a pohlaví. Stránkování přes kurzor `before=nextCursor`.',
+            'Ověřený chovatel (US-05). Vrací pouze aktivní nabídky (`ACTIVE` k okamžiku požadavku) vlastníků, kteří jsou ověření chovatelé (projekce `verifiedBreeders`, filtr v databázi před stránkováním), s volitelným filtrováním podle druhu, plemene (vyžaduje odpovídající `species`), kraje a pohlaví. Stránkování přes kurzor `before=nextCursor`.',
           parameters: [
             queryParameter('species', 'Filtr druhu.', ref('AnimalSpecies')),
             queryParameter(
@@ -812,7 +931,7 @@ export function openApiDocument(): JsonObject {
             '403': responseRef('BreederForbidden'),
             '404': responseRef('AnimalNotFound'),
             '409': offerConflict(
-              '`Animal already has an active offer` – `current` je blokující nabídka (chybí jen při opakovaném souběhu zápisu).',
+              '`Animal already has an active offer` – `current` je blokující nabídka (chybí jen při opakovaném souběhu zápisu); `Animal is archived` – zvíře je archivované (bez `current`).',
             ),
             '413': errorResponse(
               'Tělo přesahuje limit – `{"error":"Payload too large"}`.',
@@ -841,6 +960,119 @@ export function openApiDocument(): JsonObject {
           },
         },
       },
+      '/inquiries/received': {
+        get: {
+          tags: ['offers'],
+          operationId: 'listReceivedInquiries',
+          summary: 'Přijaté poptávky',
+          description:
+            'Stránkovaný seznam poptávek k nabídkám přihlášeného ověřeného chovatele; řadí se od nejnovějších. `pendingCount` zahrnuje všechny čekající poptávky bez ohledu na stránku. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+          parameters: [
+            queryParameter('limit', 'Velikost stránky (1–100, výchozí 20).', {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+            }),
+            queryParameter(
+              'before',
+              'Kurzor `nextCursor` z předchozí stránky.',
+              { type: 'string' },
+            ),
+          ],
+          responses: {
+            '200': {
+              description: 'Přijaté poptávky.',
+              content: json(ref('ReceivedInquiryList')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/sent': {
+        get: {
+          tags: ['offers'],
+          operationId: 'listSentInquiries',
+          summary: 'Odeslané poptávky',
+          description:
+            'Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Rozdělení na čekající a ostatní určuje první stránka a kurzor na ně odkazuje (platí 1 hodinu), takže vypršení, stažení ani rozhodnutí během procházení poptávku mezi stránkami nepřesune ani nezopakuje; zobrazený stav odpovídá času požadavku. Vypršený kurzor vrací `409`, seznam se pak načte znovu od první stránky. Řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+          parameters: [
+            queryParameter('limit', 'Velikost stránky (1–100, výchozí 20).', {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+            }),
+            queryParameter(
+              'before',
+              'Kurzor `nextCursor` z předchozí stránky.',
+              { type: 'string' },
+            ),
+          ],
+          responses: {
+            '200': {
+              description: 'Odeslané poptávky.',
+              content: json(ref('SentInquiryList')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '409': errorResponse(
+              'Kurzor vypršel nebo nepatří přihlášenému chovateli – `{"error":"Inquiry list cursor expired; reload the first page"}`. Seznam se načte znovu bez `before`.',
+            ),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/received/{inquiryId}': {
+        parameters: [inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getReceivedInquiry',
+          summary: 'Detail přijaté poptávky',
+          description:
+            'Detail dostupný pouze vlastníkovi nabídky. Odesílatel je popsán jen hodnotou `senderVerified`; osobní údaje ani kontakty se nevrací. Čtení stav nemění.',
+          responses: {
+            '200': {
+              description: 'Detail přijaté poptávky.',
+              content: json(ref('ReceivedInquiryDetail')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '404': responseRef('InquiryNotFound'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/sent/{inquiryId}': {
+        parameters: [inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getSentInquiryDetail',
+          summary: 'Detail odeslané poptávky',
+          description:
+            'Detail dostupný pouze odesílateli. Obsahuje aktuální údaje zvířete a nabídky, nikoli kontakty protistrany. Čtení stav nemění.',
+          responses: {
+            '200': {
+              description: 'Detail odeslané poptávky.',
+              content: json(ref('SentInquiryDetail')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '404': responseRef('InquiryNotFound'),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
       '/offers/{offerId}': {
         parameters: [offerIdParameter],
         get: {
@@ -848,7 +1080,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'getOfferDetail',
           summary: 'Detail nabídky',
           description:
-            'Ověřený chovatel (UC-06). Vlastník vidí svou nabídku v každém stavu, ostatní jen `ACTIVE`; jinak je odpověď `404` stejná jako u neexistující nabídky. Údaje zvířete jsou aktuální (ne snapshot) včetně čipu a čísla průkazu původu. `verification` říká, zda má zvíře alespoň jednu aktuální schválenou verzi dokladu, a uvádí jejich typy; soubory dokladů, poptávky, vlastník ani kontakty se nevracejí. Fotografie nesou jen `id` a `isPrimary` v pořadí zvířete; URL skládá klient jako `/offers/{offerId}/photos/{photoId}/file` (s `?size=thumbnail|preview`). `canSendInquiry` je pravda u `ACTIVE` cizí nabídky, ke které čtenář nemá `PENDING` poptávku; jinak `inquiryUnavailableReason` říká proč (priorita `OWN_OFFER`, `NOT_ACTIVE`, `INQUIRY_PENDING`).',
+            'Ověřený chovatel (UC-06). Vlastník vidí svou nabídku v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka. Cizí ukončená (`EXPIRED`, `WITHDRAWN`) nabídka ověřeného vlastníka vrací `410` s kódem `OFFER_NOT_ACTIVE` bez dat nabídky i zvířete; cizí `SCHEDULED` nabídka a nabídka neověřeného vlastníka jsou `404` stejně jako neexistující nabídka. Údaje zvířete jsou aktuální (ne snapshot) včetně čipu a čísla průkazu původu. `verification` říká, zda má zvíře alespoň jednu aktuální schválenou verzi dokladu, a uvádí jejich typy; soubory dokladů, poptávky, vlastník ani kontakty se nevracejí. Fotografie nesou jen `id` a `isPrimary` v pořadí zvířete; URL skládá klient jako `/offers/{offerId}/photos/{photoId}/file` (s `?size=thumbnail|preview`). `canSendInquiry` je pravda u cizí nabídky, ke které čtenář nemá `PENDING` poptávku; jinak `inquiryUnavailableReason` říká proč (priorita `OWN_OFFER`, `INQUIRY_PENDING`).',
           responses: {
             '200': {
               description: 'Detail nabídky.',
@@ -858,6 +1090,7 @@ export function openApiDocument(): JsonObject {
             '401': responseRef('Unauthorized'),
             '403': responseRef('BreederForbidden'),
             '404': responseRef('OfferVisibilityNotFound'),
+            '410': responseRef('OfferNotActive'),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
           },
@@ -870,7 +1103,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'getOfferPhotoFile',
           summary: 'Soubor fotografie nabídky',
           description:
-            'Ověřený chovatel; viditelnost stejná jako u detailu nabídky (vlastník vždy, ostatní jen `ACTIVE`) a ověřuje se při každém požadavku. Vždy JPEG zmenšenina bez metadat (EXIF, poloha GPS), bez `size` `preview`; originál ani jeho rozlišení se nevrací (vlastník ho čte přes `GET /animals/{animalId}/photos/{photoId}/file`). Název souboru v `Content-Disposition` je neutrální (`{photoId}.jpg`), původní název vlastníka se neprozrazuje.',
+            'Ověřený chovatel; viditelnost se ověřuje při každém požadavku: vlastník vždy, ostatní jen u `ACTIVE` nabídky ověřeného vlastníka (fotografie ukončené cizí nabídky jsou `404`, ne `410`). Vždy JPEG zmenšenina bez metadat (EXIF, poloha GPS), bez `size` `preview`; originál ani jeho rozlišení se nevrací (vlastník ho čte přes `GET /animals/{animalId}/photos/{photoId}/file`). Název souboru v `Content-Disposition` je neutrální (`{photoId}.jpg`), původní název vlastníka se neprozrazuje.',
           parameters: [
             queryParameter(
               'size',
@@ -938,7 +1171,7 @@ export function openApiDocument(): JsonObject {
           responses: {
             '201': {
               description: 'Poptávka vytvořená ve stavu PENDING.',
-              content: json(ref('SubmitInquiryResponse')),
+              content: json(ref('SentInquiry')),
             },
             '400': responseRef('BadRequest'),
             '401': responseRef('Unauthorized'),
@@ -952,6 +1185,71 @@ export function openApiDocument(): JsonObject {
             ),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/offers/{offerId}/inquiries/{inquiryId}': {
+        parameters: [offerIdParameter, inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getSentInquiry',
+          summary: 'Odeslaná poptávka (pro odesílatele)',
+          description:
+            'Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Po rozhodnutí použije odesílatel `GET /inquiries/sent/{inquiryId}`.',
+          responses: {
+            '200': {
+              description:
+                'Odeslaná poptávka s nabídkou (jméno zvířete, kraj).',
+              content: json(ref('SentInquiry')),
+            },
+            '400': responseRef('BadRequest'),
+            '401': responseRef('Unauthorized'),
+            '403': responseRef('BreederForbidden'),
+            '404': responseRef('InquiryNotFound'),
+            '409': errorResponse(
+              'Poptávka již byla rozhodnuta; pro zobrazení výsledku použijte `GET /inquiries/sent/{inquiryId}`.',
+            ),
+            '500': responseRef('InternalError'),
+            '503': responseRef('VerificationUnavailable'),
+          },
+        },
+      },
+      '/inquiries/{inquiryId}/contact': {
+        parameters: [inquiryIdParameter],
+        get: {
+          tags: ['offers'],
+          operationId: 'getInquiryContact',
+          summary: 'Kontakt protistrany schválené poptávky',
+          description:
+            'Účastník schválené poptávky (UC-10) dostane kontakt protistrany: odesílatel kontakt vlastníka nabídky (`role: OFFER_OWNER`), vlastník zvířete kontakt odesílatele (`role: REQUESTER`). Kontrola v pořadí 401 → 403 neověřený účet → 400 neplatné ID → 404 (poptávka neexistuje, nebo čtenář není účastník; obě odpovědi jsou totožné) → 409 neschválená poptávka (jen aktuální stav). Kontakt se čte při každém požadavku z aktuálního profilu v breeder-service; stav nabídky se nefiltruje, kontakt funguje i po ukončení nabídky nebo archivaci zvířete. Odpověď obsahuje jen jméno, příjmení, e-mail a název stanice; ID protistrany, číslo stanice, telefon ani adresu ne. Každá odpověď včetně 401 a 500 má `Cache-Control: no-store`. Operace nic nezapisuje.',
+          responses: {
+            '200': {
+              description: 'Kontakt protistrany schválené poptávky.',
+              headers: noStore,
+              content: json(ref('InquiryContact')),
+            },
+            '400': contactError(
+              'Neplatné ID poptávky – `{"error":"Invalid inquiry id","code":"INVALID_INQUIRY_ID"}`.',
+              ref('InquiryContactError'),
+            ),
+            '401': responseRef('Unauthorized'),
+            '403': contactError(
+              'Účet čtenáře není ověřený – `{"error":"Breeder is not verified","code":"ACCOUNT_NOT_VERIFIED"}`.',
+              ref('InquiryContactError'),
+            ),
+            '404': contactError(
+              'Poptávka neexistuje, nebo čtenář není její odesílatel ani vlastník zvířete; odpověď je v obou případech stejná – `{"error":"Inquiry not found","code":"INQUIRY_NOT_FOUND"}`.',
+              ref('InquiryContactError'),
+            ),
+            '409': contactError(
+              'Poptávka není schválená (`PENDING`, `REJECTED` nebo `EXPIRED`) – `{"error":"Inquiry is not approved","code":"INQUIRY_NOT_APPROVED","status":"PENDING"}`.',
+              ref('InquiryNotApproved'),
+            ),
+            '500': responseRef('InternalError'),
+            '503': contactError(
+              'Ověření čtenáře nelze zjistit (`{"error":"Breeder verification unavailable"}`), nebo breeder-service kontakt nevrátila (`{"error":"Contact unavailable","code":"CONTACT_UNAVAILABLE"}`).',
+              { oneOf: [ref('Error'), ref('InquiryContactError')] },
+            ),
           },
         },
       },

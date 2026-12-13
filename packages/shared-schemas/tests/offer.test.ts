@@ -1,14 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import regionCatalog from '../catalogs/regions.json' with { type: 'json' };
 import {
+  CreateInquirySchema,
   CreateOfferSchema,
+  InquiryExpiryReasonSchema,
+  InquiryRecordStatusSchema,
+  InquirySchema,
   InquiryUnavailableReasonSchema,
+  ListOffersQuerySchema,
   MAX_OFFER_MESSAGE_LENGTH,
   MyOfferListSchema,
   OfferDetailSchema,
+  OfferListSchema,
   OfferSchema,
   OfferStatusSchema,
+  SentInquirySchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
+  InquiryIdSchema,
+  ReceivedInquiryListQuerySchema,
+  SentInquiryListQuerySchema,
   RegionIdSchema,
+  animalBreeds,
   regions,
 } from '../src/index.js';
 
@@ -24,7 +39,6 @@ const offer = {
   status: 'ACTIVE',
   canWithdraw: true,
   createdAt: '2026-11-19T10:00:00.000Z',
-  withdrawnAt: null,
 };
 
 describe('UC04-VAL-2 katalog krajů a RegionIdSchema', () => {
@@ -234,6 +248,19 @@ describe('response schemas', () => {
     expect(OfferSchema.safeParse({ ...offer, withdrawnBy: 'u1' }).success).toBe(
       false,
     );
+    expect(OfferSchema.safeParse({ ...offer, withdrawnAt: null }).success).toBe(
+      false,
+    );
+    expect(OfferSchema.safeParse({ ...offer, withdrawn: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('InquiryIdSchema accepts exactly 24 hex characters in any case', () => {
+    expect(InquiryIdSchema.safeParse('c'.repeat(24)).success).toBe(true);
+    expect(InquiryIdSchema.safeParse('C'.repeat(24)).success).toBe(true);
+    for (const id of ['', 'xyz', 'g'.repeat(24), 'c'.repeat(25)])
+      expect(InquiryIdSchema.safeParse(id).success).toBe(false);
   });
 
   it('OfferStatusSchema is exactly the four statuses', () => {
@@ -266,10 +293,9 @@ describe('response schemas', () => {
 });
 
 describe('UC06-SEC-2 InquiryUnavailableReasonSchema', () => {
-  it('is exactly the three reasons in priority order', () => {
+  it('is exactly the two reasons in priority order', () => {
     expect(InquiryUnavailableReasonSchema.options).toEqual([
       'OWN_OFFER',
-      'NOT_ACTIVE',
       'INQUIRY_PENDING',
     ]);
   });
@@ -511,5 +537,294 @@ describe('UC06-SEC-2 OfferDetailSchema', () => {
         verification: { verified: false, documentTypes: [] },
       }),
     ).toBe(true);
+  });
+});
+
+describe('UC05-VAL ListOffersQuerySchema', () => {
+  const dogBreed = animalBreeds('dog')[0]!.id;
+  const parses = (value: unknown) =>
+    ListOffersQuerySchema.safeParse(value).success;
+
+  it('UC05-VAL-3 defaults to 20 items and coerces the limit from the query string', () => {
+    expect(ListOffersQuerySchema.parse({})).toEqual({ limit: 20 });
+    expect(ListOffersQuerySchema.parse({ limit: '1' }).limit).toBe(1);
+    expect(ListOffersQuerySchema.parse({ limit: '100' }).limit).toBe(100);
+  });
+
+  it.each(['0', '101', '1.5', 'abc', '', '-1'])('rejects limit %j', (limit) => {
+    expect(parses({ limit })).toBe(false);
+  });
+
+  it('UC05-VAL-3 accepts every filter together and a cursor of 24 hex characters', () => {
+    expect(
+      ListOffersQuerySchema.parse({
+        species: 'dog',
+        breedId: dogBreed,
+        regionId: 'praha',
+        sex: 'female',
+        before: 'b'.repeat(24),
+      }),
+    ).toEqual({
+      species: 'dog',
+      breedId: dogBreed,
+      regionId: 'praha',
+      sex: 'female',
+      before: 'b'.repeat(24),
+      limit: 20,
+    });
+  });
+
+  it('accepts a breed only together with its own species', () => {
+    expect(parses({ breedId: dogBreed })).toBe(false);
+    expect(parses({ species: 'horse', breedId: dogBreed })).toBe(false);
+    expect(parses({ species: 'dog', breedId: 'neexistujici-plemeno' })).toBe(
+      false,
+    );
+    expect(parses({ species: 'dog', breedId: dogBreed })).toBe(true);
+  });
+
+  it('rejects unknown values, unknown keys, arrays and operator objects', () => {
+    for (const value of [
+      { species: 'cat' },
+      { sex: 'unknown' },
+      { regionId: 'mars' },
+      { before: 'not-an-id' },
+      { before: 'b'.repeat(23) },
+      { ownerUserId: 'someone' },
+      { species: ['dog', 'horse'] },
+      { regionId: { $ne: 'praha' } },
+    ])
+      expect(parses(value), JSON.stringify(value)).toBe(false);
+  });
+});
+
+describe('UC05-SEC-2 OfferListSchema', () => {
+  const item = {
+    id: 'b'.repeat(24),
+    animalId,
+    regionId: 'praha',
+    validFrom: '2026-11-19T10:00:00.000Z',
+    validTo: null,
+    message: null,
+    animal: {
+      name: 'Luna',
+      species: 'dog',
+      breedId: 'aljassky-malamut',
+      sex: 'female',
+      birthDate: null,
+      city: null,
+      primaryPhotoId: 'c'.repeat(24),
+    },
+    verification: { verified: true, documentTypes: ['PEDIGREE'] },
+  };
+  const parses = (value: unknown) => OfferListSchema.safeParse(value).success;
+
+  it('accepts a page with or without a next cursor', () => {
+    expect(OfferListSchema.parse({ items: [item], nextCursor: null })).toEqual({
+      items: [item],
+      nextCursor: null,
+    });
+    expect(parses({ items: [], nextCursor: 'b'.repeat(24) })).toBe(true);
+    expect(parses({ items: [item] })).toBe(false);
+  });
+
+  it('rejects fields outside the contract on every level', () => {
+    expect(
+      parses({ items: [{ ...item, ownerUserId: 'x' }], nextCursor: null }),
+    ).toBe(false);
+    expect(
+      parses({ items: [{ ...item, status: 'ACTIVE' }], nextCursor: null }),
+    ).toBe(false);
+    expect(
+      parses({
+        items: [{ ...item, animal: { ...item.animal, microchipNumber: '1' } }],
+        nextCursor: null,
+      }),
+    ).toBe(false);
+    expect(
+      parses({
+        items: [
+          {
+            ...item,
+            verification: { ...item.verification, documents: [] },
+          },
+        ],
+        nextCursor: null,
+      }),
+    ).toBe(false);
+    expect(parses({ items: [item], nextCursor: null, total: 1 })).toBe(false);
+  });
+
+  it('rejects verified that contradicts documentTypes', () => {
+    expect(
+      parses({
+        items: [
+          { ...item, verification: { verified: true, documentTypes: [] } },
+        ],
+        nextCursor: null,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('UC07-SCH kontrakt poptávky', () => {
+  it('UC07-SCH-1 ořízne zprávu před kontrolou hranice délky', () => {
+    const message = 'x'.repeat(1000);
+    expect(CreateInquirySchema.parse({ message: ` ${message} ` })).toEqual({
+      message,
+    });
+    expect(CreateInquirySchema.parse({ message: ' x ' })).toEqual({
+      message: 'x',
+    });
+  });
+
+  it.each([
+    {},
+    { message: null },
+    { message: 42 },
+    { message: '  ' },
+    { message: 'x'.repeat(1001) },
+    { message: 'Platná zpráva', senderBreederId: 'someone-else' },
+  ])('UC07-SCH-2 odmítne neplatný vstup %#', (input) => {
+    expect(CreateInquirySchema.safeParse(input).success).toBe(false);
+  });
+
+  const inquiry = {
+    id: 'c'.repeat(24),
+    offerId: offer.id,
+    message: 'Mám zájem',
+    submittedAt: '2026-11-19T10:00:00.000Z',
+  };
+  const response = { ...inquiry, animalName: 'Luna', regionId: 'praha' };
+
+  it.each(['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED'])(
+    'US08-SCH-1 přijme stav poptávky %s',
+    (status) => {
+      const internal = { ...inquiry, status, senderBreederId: 'sender' };
+      expect(InquirySchema.parse(internal)).toEqual(internal);
+      expect(InquiryRecordStatusSchema.parse(status)).toBe(status);
+    },
+  );
+
+  it.each(['PENDING', 'EXPIRED'])('UC07-SCH-3 přijme stav %s', (status) => {
+    expect(SentInquirySchema.parse({ ...response, status })).toEqual({
+      ...response,
+      status,
+    });
+  });
+
+  it('US08-SCH-2 validates list and detail contracts without contact fields', () => {
+    const listItem = {
+      id: inquiry.id,
+      offerId: offer.id,
+      status: 'PENDING',
+      submittedAt: inquiry.submittedAt,
+      expiredReason: null,
+      animal: { name: 'Luna', species: 'dog', breedId: 'test-breed' },
+      regionId: 'praha',
+    };
+    const detail = {
+      id: listItem.id,
+      offerId: listItem.offerId,
+      status: listItem.status,
+      submittedAt: listItem.submittedAt,
+      expiredReason: listItem.expiredReason,
+      message: 'Mám zájem',
+      decidedAt: null,
+      animal: listItem.animal,
+      offer: {
+        id: offer.id,
+        animalId,
+        regionId: 'praha',
+        validFrom: offer.validFrom,
+        validTo: null,
+        status: 'ACTIVE',
+      },
+    };
+    expect(
+      SentInquiryListSchema.parse({ items: [listItem], nextCursor: null }),
+    ).toEqual({
+      items: [listItem],
+      nextCursor: null,
+    });
+    expect(
+      ReceivedInquiryListSchema.parse({
+        items: [
+          {
+            id: listItem.id,
+            offerId: listItem.offerId,
+            status: listItem.status,
+            submittedAt: listItem.submittedAt,
+            expiredReason: listItem.expiredReason,
+            animalName: 'Luna',
+            regionId: 'praha',
+            senderVerified: true,
+          },
+        ],
+        pendingCount: 1,
+        nextCursor: null,
+      }),
+    ).toMatchObject({ pendingCount: 1 });
+    expect(SentInquiryDetailSchema.parse(detail)).toEqual(detail);
+    expect(
+      ReceivedInquiryDetailSchema.parse({
+        ...detail,
+        senderVerified: true,
+      }),
+    ).not.toHaveProperty('senderBreederId');
+    expect(InquiryExpiryReasonSchema.parse('OFFER_WITHDRAWN')).toBe(
+      'OFFER_WITHDRAWN',
+    );
+    expect(InquiryExpiryReasonSchema.safeParse('UNKNOWN').success).toBe(false);
+    expect(
+      ReceivedInquiryDetailSchema.safeParse({
+        ...detail,
+        senderBreederId: 'private-sender',
+        senderVerified: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('US08-SCH accepts bounded cursor pagination and rejects malformed cursors', () => {
+    const timestamp = Date.now().toString(36);
+    const received = `${timestamp}.${'a'.repeat(24)}`;
+    const sent = `${'b'.repeat(24)}.1.${received}`;
+    for (const [schema, cursor, other] of [
+      [ReceivedInquiryListQuerySchema, received, sent],
+      [SentInquiryListQuerySchema, sent, received],
+    ] as const) {
+      expect(schema.parse({}).limit).toBe(20);
+      expect(schema.parse({ limit: '50', before: cursor })).toEqual({
+        limit: 50,
+        before: cursor,
+      });
+      expect(schema.safeParse({ limit: 101 }).success).toBe(false);
+      // kurzor druhého seznamu ani čas mimo rozsah Date neprojde
+      expect(schema.safeParse({ before: other }).success).toBe(false);
+      expect(
+        schema.safeParse({
+          before: cursor.replace(timestamp, 'z'.repeat(11)),
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('UC07-SCH-4 odmítne neznámý stav, kraj, vadné ID a identitu v odpovědi', () => {
+    const valid = { ...response, status: 'PENDING' };
+    for (const overrides of [
+      { status: 'ACCEPTED' },
+      { regionId: 'mimo-katalog' },
+      { id: 'invalid' },
+      { offerId: 'g'.repeat(24) },
+      { senderBreederId: 'sender' },
+      { submittedAt: '2026-11-19' },
+    ]) {
+      expect(
+        SentInquirySchema.safeParse({ ...valid, ...overrides }).success,
+      ).toBe(false);
+    }
+    expect(
+      InquirySchema.safeParse({ ...inquiry, status: 'PENDING' }).success,
+    ).toBe(false);
   });
 });

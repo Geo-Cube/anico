@@ -124,6 +124,17 @@ describe('registration dispatcher', () => {
     await dispatcher.stop();
   });
 
+  it('publishes a stored event whose email is longer than 254 characters', async () => {
+    const { dispatcher, outbox, publisher, claim } = setup();
+    (claim.event as { data: { email: string | null } }).data.email =
+      `${'x'.repeat(255)}@example.test`;
+    outbox.claim.mockResolvedValueOnce(claim);
+    expect(await dispatcher.once()).toBe(true);
+    expect(publisher.publish).toHaveBeenCalledOnce();
+    expect(outbox.published).toHaveBeenCalledWith(claim, now);
+    expect(outbox.invalid).not.toHaveBeenCalled();
+  });
+
   it('stop wakes an idle pause immediately and closes the publisher', async () => {
     const { dispatcher, outbox, publisher } = setup();
     dispatcher.start();
@@ -172,7 +183,7 @@ describe('registration dispatcher', () => {
       if (kind === 'contract') claim.event = { ...event, type: 'other' };
       if (kind === 'eventId') claim.eventId = randomUUID();
       if (kind === 'userId') claim.userId = randomUUID();
-      // Schéma délku e-mailu neomezuje; zachytí ho až limit velikosti zprávy.
+      // Schéma délku e-mailu neomezuje (starší účty); zachytí ho až limit velikosti zprávy.
       if (kind === 'size') {
         event.data.email = `${'x'.repeat(16384)}@a.cz`;
         expect(UserRegisteredEventSchema.safeParse(event).success).toBe(true);

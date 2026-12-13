@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useParams } from 'react-router';
+import { animalQuery } from '@/features/animals/api';
 import { Card } from '@/shared/ui/card';
 import { PageHeader } from '@/shared/ui/page-header';
 import { InlineQueryError, LoadingText } from '@/shared/ui/state-panel';
@@ -23,6 +24,7 @@ export function DetailBackLink({ animalId }: { animalId: string }) {
 export function DocumentHistoryPage() {
   const { animalId = '', documentId = '' } = useParams();
   const query = useQuery(historyQuery(animalId, documentId));
+  const animal = useQuery(animalQuery(animalId));
   return (
     <section className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-4">
@@ -49,9 +51,12 @@ export function DocumentHistoryPage() {
         <Card className="rounded-2xl p-6">
           <VersionHistory
             versions={query.data.versions}
-            replaceTo={(version) =>
-              `/zvirata/${animalId}/doklady/${version.id}/doplnit`
-            }
+            {...(animal.data?.active
+              ? {
+                  replaceTo: (version) =>
+                    `/zvirata/${animalId}/doklady/${version.id}/doplnit`,
+                }
+              : {})}
           />
         </Card>
       )}

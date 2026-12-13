@@ -181,7 +181,7 @@ describe('zvířata (AnimalSchema, AnimalListSchema, katalog plemen)', () => {
       expect(response.headers.get('content-type')).toMatch(/^image\//);
     }
 
-    // náhled při posouzení dokladu (ADR-0008): posuzovatel čte fotografie jen zvířete
+    // náhled při posouzení dokladu (ADR-0009): posuzovatel čte fotografie jen zvířete
     // s doklady, profil ne
     await asAdmin();
     expect((await failure(run(animalPhotosQuery(changed.id)))).status).toBe(

@@ -49,7 +49,7 @@ vždy znovu.
 
 ## Úspěšná odpověď
 
-Status je `201`, tělo je ve tvaru `SubmitInquiryResponseSchema`:
+Status je `201`, tělo je ve tvaru `SentInquirySchema` (typ `SentInquiry`):
 
 ```json
 {
@@ -77,16 +77,33 @@ Vlastnosti:
 Odpověď už neobsahuje identitu odesílatele ani kontaktní údaje. Tyto údaje frontend
 nesmí očekávat ani zobrazovat po odeslání.
 
-## Potvrzovací obrazovka
+## Odeslaná poptávka (potvrzovací obrazovka)
 
-Po `201` zobrazit:
+Odesílatel čte svou poptávku přes:
 
-- zavíratelné potvrzení „Poptávka byla odeslána“;
+```text
+GET /api/animal/offers/{offerId}/inquiries/{inquiryId}
+```
+
+- `200` `SentInquirySchema` jen tehdy, když je přihlášený chovatel odesílatelem a poptávka patří
+  k `offerId`; jinak (i pro vlastníka nabídky) `404 { "error": "Inquiry not found" }`;
+- neplatné ID (ne 24 hex) → `400`, neověřený čtenář `403`, výpadek projekce `503`;
+- `status` je odvozený: `PENDING`, u stažené nebo vypršelé nabídky `EXPIRED`; endpoint funguje
+  i po ukončení nabídky.
+
+Frontend zobrazuje potvrzení na `/nabidky/{offerId}/poptavka/{inquiryId}` (nadpis „Odeslaná poptávka“)
+a data načítá z tohoto API (dotaz `sentInquiryQuery`, klíč
+`['inquiries', 'sent', userId, offerId, inquiryId]`), takže stránka přežije reload. Po `201` formulář
+odpovědí jen předvyplní cache a naviguje se stavem `{ sent: true }`; jen s ním se zobrazí
+alert „Poptávka byla odeslána.“. Stránka ukazuje:
+
 - souhrn nabídky s `animalName` a českým názvem kraje;
 - odeslanou `message`;
-- stav `PENDING` a datum/čas `submittedAt`;
-- informaci, že odeslání kontakty zatím nezpřístupnilo;
+- stav „Čeká na vyřízení“ / „Vypršela“ a datum/čas `submittedAt`;
+- informaci, že odeslání kontakty zatím nezpřístupnilo (kontakty se nezobrazují);
 - akci „Zpět na nabídky“.
+
+`404` → „Poptávka není dostupná“ („Poptávka neexistuje nebo k ní nemáte přístup.“).
 
 Český název kraje získat přes existující katalog z
 `@anico/shared-schemas`/`regions()`, nikoli vložením samostatného číselníku do
@@ -161,6 +178,13 @@ Není dostupná nabídka. Cizí i neexistující nabídka může být zobrazena 
 
 Pro vlastní nabídku se také vrátí `404`; frontend ji má přesto již z UI skrývat.
 
+### `410` při načtení detailu
+
+Formulář před zobrazením načítá detail nabídky (`GET /offers/{offerId}`). Cizí ukončená
+nabídka vrátí `410 { "error": "Offer is no longer active", "code": "OFFER_NOT_ACTIVE" }`;
+formulář se nezobrazí a místo něj panel „Nabídka již není aktivní“ („Poptávku k této nabídce
+již nelze odeslat.“) s akcí „Zpět na nabídky“.
+
 ### `409`
 
 Možné zprávy:
@@ -227,9 +251,10 @@ pro velikost těla může být zachycena globálně.
 
 Detail nabídky je `GET /offers/{offerId}` (v gateway `/api/animal/offers/{offerId}`) a nese
 `canSendInquiry` s `inquiryUnavailableReason`. Frontend zobrazí formulář jen při
-`canSendInquiry === true`. Server ho počítá z podmínek UC-07: nabídka je `ACTIVE`, je cizí
-a čtenář k ní nemá `PENDING` poptávku (detail navíc čte jen ověřený chovatel). Jinak frontend
-podle `inquiryUnavailableReason` vysvětlí proč (`OWN_OFFER`, `NOT_ACTIVE`, `INQUIRY_PENDING`).
+`canSendInquiry === true`. Cizí nabídku detail vrátí jen `ACTIVE` (ukončená `410`, viz výše),
+server tedy počítá jen to, že je cizí a čtenář k ní nemá `PENDING` poptávku (detail navíc čte jen
+ověřený chovatel). Jinak frontend podle `inquiryUnavailableReason` vysvětlí proč (`OWN_OFFER`,
+`INQUIRY_PENDING`).
 
 I při `canSendInquiry === true` může server vrátit `409`, protože nabídka může v době
 odeslání skončit nebo být stažena.
@@ -240,25 +265,26 @@ Frontend má používat exporty z `@anico/shared-schemas`:
 
 - `CreateInquirySchema`;
 - `CreateInquiryInput`;
-- `SubmitInquiryResponseSchema`;
-- `SubmitInquiryResponse`;
+- `SentInquirySchema`;
+- `SentInquiry`;
 - `InquiryStatusSchema`;
 - `InquiryStatus`;
 - `RegionIdSchema`;
 - `regions()`.
 
 Zdrojový OpenAPI artefakt je
-`apps/animal-service/openapi.json`, cesta `submitInquiry` a komponenty
-`CreateInquiry`/`SubmitInquiryResponse`.
+`apps/animal-service/openapi.json`, cesty `submitInquiry` a `getSentInquiry`, komponenty
+`CreateInquiry`/`SentInquiry`/`InquiryId` a `OfferNotActive` (410 detailu).
 
 ## Zásah mimo tento use case
 
 UC-07 neimplementuje:
 
-- seznam odeslaných poptávkou;
+- seznam odeslaných poptávek (jednotlivá poptávka se čte jen přes potvrzovací endpoint výše);
 - vyřízení přijaté poptávky;
 - schválení nebo zamítnutí poptávky;
 - zpřístupnění nebo zobrazení kontaktů;
 - změnu a expirační poznámku poptávky.
 
-Tyto části budou v US-08 až US-10. Po odeslání kontakty frontend neukazuje.
+Tyto části budou v US-08 až US-10 (obrazovky přijatých poptávek majitele patří do US-08). Po odeslání
+kontakty frontend neukazuje.

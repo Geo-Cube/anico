@@ -22,7 +22,10 @@ Samotný frontend proti týmovému API: `npm run dev:frontend`. Backend s osobn�
 `breeder-service` na portu 3003 s vlastní osobní DB a izolovaný lokální NATS
 JetStream broker na náhodném loopback portu. Dočasné JSON soubory s broker
 přístupem předá přes `BREEDER_VERIFICATION_BROKER_FILE` a
-`ANIMAL_VERIFICATION_BROKER_FILE`. Vyžaduje DB oprávnění pro obě služby;
+`ANIMAL_VERIFICATION_BROKER_FILE`. Stejné soubory slouží i dotazu na kontakt
+protistrany (UC-10, [ADR-0010](../../docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md));
+bez `ANIMAL_VERIFICATION_BROKER_FILE` vrací `GET /inquiries/:inquiryId/contact` 503.
+Vyžaduje DB oprávnění pro obě služby;
 Ctrl+C ukončí procesy i broker a uklidí dočasné soubory.
 Frontendové `/api/breeder` zůstává na společném devu.
 
@@ -126,7 +129,7 @@ identitu pro požadavky z UI doplňuje gateway, ne autorizační dialog Swaggeru
 | `GET /animals/:animalId`                      | Detail vlastního zvířete                                                 |
 | `PATCH /animals/:animalId`                    | Změní profil i fotografie jedním zápisem                                 |
 | `DELETE /animals/:animalId`                   | Odstraní zvíře, fotografie i všechny verze dokladů se soubory, vrací 204 |
-| `GET /animals/:animalId/photos`               | Fotografie v pořadí galerie; vlastník, nebo posuzovatel (ADR-0008)       |
+| `GET /animals/:animalId/photos`               | Fotografie v pořadí galerie; vlastník, nebo posuzovatel (ADR-0009)       |
 | `GET /animals/:animalId/photos/:photoId/file` | Soubor fotografie (`inline`, `nosniff`, `sandbox` CSP); totéž oprávnění  |
 
 ### Doklady zvířat (UC-03)
@@ -149,18 +152,19 @@ Pouze endpoint `/versions` nahradí aktuální `REJECTED` verzi jedním nástupc
 Původní soubor a rozhodnutí zůstávají v historii této řady. Seznam a fronta pracují s aktuálními verzemi
 všech řad; odvozený stav má prioritu `PENDING` > `APPROVED` > `REJECTED`, bez dokladů `NOT_SUBMITTED`.
 
-### Nabídky zvířat (US-04)
+### Nabídky zvířat (US-04, US-05, US-06, UC-07)
 
 Modul [`offers`](src/modules/offers/README.md); nabídky jsou pole `offers[]` v dokumentu zvířete.
 
-| Metoda a cesta ve službě                    | Co dělá                                                                                                                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /offers`                              | JSON `animalId`, `regionId`, volitelně `validFrom`, `validTo`, `message`; 201                                                                                           |
-| `GET /offers/mine`                          | Všechny nabídky chovatele se zvířetem; aktivní a naplánované nahoře                                                                                                     |
-| `GET /offers/:offerId`                      | Detail nabídky (UC-06) pro ověřeného chovatele: vlastník vidí každý stav, cizí jen `ACTIVE`, jinak 404; nese `canSendInquiry`                                           |
-| `GET /offers/:offerId/photos/:photoId/file` | JPEG zmenšenina fotografie nabídky bez metadat (`?size=thumbnail\|preview`, výchozí `preview`, nikdy originál), stejná viditelnost jako detail, neutrální název souboru |
-| `POST /offers/:offerId/withdraw`            | Stáhne blokující nabídku (bez těla, nevratné), vrací 200 s `WITHDRAWN` nabídkou                                                                                         |
-| `POST /offers/:offerId/inquiries`           | JSON `message`; poptávka ověřeného chovatele k aktivní cizí nabídce, 201 (UC-07)                                                                                        |
+| Metoda a cesta ve službě                    | Co dělá                                                                                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /offers`                              | JSON `animalId`, `regionId`, volitelně `validFrom`, `validTo`, `message`; 201                                                                                                                    |
+| `GET /offers/mine`                          | Všechny nabídky chovatele se zvířetem; aktivní a naplánované nahoře                                                                                                                              |
+| `GET /offers`                               | Aktivní nabídky (US-05); filtry `species`, `breedId` (jen se shodným `species`, jinak 400), `regionId`, `sex`; `limit` 1–100 (výchozí 20), kurzor `before` = `nextCursor`; od nejnovější nabídky |
+| `GET /offers/:offerId`                      | Detail nabídky (UC-06) pro ověřeného chovatele: vlastník vidí každý stav, cizí jen `ACTIVE`, jinak 404; nese `canSendInquiry`                                                                    |
+| `GET /offers/:offerId/photos/:photoId/file` | JPEG zmenšenina fotografie nabídky bez metadat (`?size=thumbnail\|preview`, výchozí `preview`, nikdy originál), stejná viditelnost jako detail, neutrální název souboru                          |
+| `POST /offers/:offerId/withdraw`            | Stáhne blokující nabídku (bez těla, nevratné), vrací 200 s `WITHDRAWN` nabídkou                                                                                                                  |
+| `POST /offers/:offerId/inquiries`           | JSON `message`; poptávka ověřeného chovatele k aktivní cizí nabídce, 201 (UC-07)                                                                                                                 |
 
 Zvíře má nejvýše jednu blokující (`SCHEDULED` / `ACTIVE`) nabídku, jinak 409 s `current`.
 Stav se odvozuje z časů a stažení. Stažení neblokující nabídky je 409, cizí nebo neexistující
@@ -174,7 +178,7 @@ schválení), při chybě čtení DB 503. Výpadek brokeru nepřeruší použív
 projekce; consumer se znovu připojuje na pozadí. Breeder HTTP API se nevolá.
 Cizí nebo neexistující zvíře, fotografie či doklad je 404; chybějící role 403.
 Posuzovatel (`admin` | `owner`) čte a rozhoduje o dokladech bez vlastnictví
-i ověření a čte fotografie zvířete s doklady ([ADR-0008](../../docs/adr/0008-posuzovatel-cte-fotografie-zvirete.md));
+i ověření a čte fotografie zvířete s doklady ([ADR-0009](../../docs/adr/0009-posuzovatel-cte-fotografie-zvirete.md));
 ke správě cizích zvířat oprávnění nemá.
 
 Z lokálního frontendu používej prefix **`/api/animal`**, například
@@ -211,11 +215,15 @@ ani soubory nezmění. Systémová pole nelze měnit přes body/query.
 
 Služba odebírá `breeder.verified` z NATS JetStream durable pull consumerem
 a idempotentně ukládá projekci `verifiedBreeders`. Zprávu potvrdí až po zápisu;
-neplatnou ukončí (`term`), při chybě DB žádá nové doručení (`nak`).
+neplatnou ukončí (`term`), při chybě DB žádá nové doručení (`nak`). Verze 1 jen založí
+záznam (`$setOnInsert`), verze 2 navíc doplní jméno chovatele i existujícímu záznamu;
+původní `verifiedAt` a `eventId` se nepřepisují. Jméno zobrazuje jen posuzovateli fronta
+a historie dokladů (`animal.owner`).
 Stream `ANICO_BREEDER_VERIFICATIONS`, subject `anico.dev.breeder.verified.v1`
 a consumer `animal-verified-breeders` připravuje infrastruktura nebo lokální launcher.
 Schéma události sdílí služby přes `@anico/shared-schemas`.
-Existující schválení doplní breeder migrace `20261106120000-breeder-verification-outbox`;
+Existující schválení doplní breeder migrace `20261106120000-breeder-verification-outbox`,
+jména k nim `20261201120000-breeder-verified-event-v2`;
 projekci lze obnovit replayem streamu. Podrobnosti a omezení:
 [ADR-0007](../../docs/adr/0007-projekce-overenych-chovatelu-pres-nats.md).
 

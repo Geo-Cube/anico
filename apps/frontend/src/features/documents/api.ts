@@ -9,7 +9,12 @@ import {
   type AssessmentStatus,
   type DecideAnimalDocumentInput,
 } from '@anico/shared-schemas';
-import { ANIMAL_API_BASE, animalKey } from '@/features/animals/api';
+import {
+  ANIMAL_API_BASE,
+  ANIMAL_ARCHIVED_CODE,
+  ANIMAL_ARCHIVED_TEXT,
+  animalKey,
+} from '@/features/animals/api';
 import { apiErrorText } from '@/shared/lib/error-text';
 import { contentTypeLabel } from '@/shared/lib/format';
 import { apiBlob, apiRequest, conflictCurrent } from '@/shared/lib/http';
@@ -48,7 +53,7 @@ export const historyQuery = (animalId: string, documentId: string) => ({
     }),
 });
 
-/** Fotografie zvířete pro náhled při posouzení dokladu; čte je i posuzovatel (ADR-0008). */
+/** Fotografie zvířete pro náhled při posouzení dokladu; čte je i posuzovatel (ADR-0009). */
 export const animalPhotosQuery = (animalId: string) => ({
   queryKey: [...animalKey, animalId, 'photos'] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) =>
@@ -169,6 +174,7 @@ export function fileProblem(file: File): string | null {
 export const documentErrorText = (error: unknown) =>
   apiErrorText(error, {
     codes: {
+      [ANIMAL_ARCHIVED_CODE]: ANIMAL_ARCHIVED_TEXT,
       'Breeder is not verified':
         'Nejdřív musí být ověřen váš chovatelský účet. Pokud vás administrátor právě schválil, zkuste to za chvíli znovu.',
     },

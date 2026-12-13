@@ -17,16 +17,16 @@ test('dev and prod use optimized images with separate environment identity', () 
 
 test('private values cannot leak from dev into production', () => {
   const result = prepareApplicationEnvironments(settings, {
-    dev: { MONGODB_URI: 'mongodb://dev-only/db', FEATURE_FLAG: 'enabled' },
-    prod: { MONGODB_URI: 'mongodb://prod-only/db' },
+    dev: { SERVICE_URL: 'https://dev-only.example', FEATURE_FLAG: 'enabled' },
+    prod: { SERVICE_URL: 'https://prod-only.example' },
   });
   assert.equal(
-    result.environments.dev?.variables.MONGODB_URI,
-    'mongodb://dev-only/db',
+    result.environments.dev?.variables.SERVICE_URL,
+    'https://dev-only.example',
   );
   assert.equal(
-    result.environments.prod?.variables.MONGODB_URI,
-    'mongodb://prod-only/db',
+    result.environments.prod?.variables.SERVICE_URL,
+    'https://prod-only.example',
   );
   assert.equal(result.environments.prod?.variables.FEATURE_FLAG, undefined);
 });
@@ -71,6 +71,7 @@ test('SENTRY_DSN is retired from shared variables and rejected as an override', 
     assert.equal(result.environments[name]?.variables.SENTRY_DSN, undefined);
     assert.deepEqual(result.environments[name]?.retiredVariables, [
       'SENTRY_DSN',
+      'MONGODB_URI',
     ]);
   }
   for (const name of ['dev', 'prod'] as const)
@@ -81,4 +82,18 @@ test('SENTRY_DSN is retired from shared variables and rejected as an override', 
         }),
       /SENTRY_DSN is not an application variable/,
     );
+});
+
+test('stored MONGODB_URI is discarded and scheduled for deletion', () => {
+  const result = prepareApplicationEnvironments(settings, {
+    dev: { MONGODB_URI: 'mongodb://dev-only/db', FEATURE_FLAG: 'enabled' },
+    prod: { MONGODB_URI: 'mongodb://prod-only/db' },
+  });
+  for (const name of ['dev', 'prod'] as const) {
+    assert.equal(result.environments[name]?.variables.MONGODB_URI, undefined);
+    assert.ok(
+      result.environments[name]?.retiredVariables.includes('MONGODB_URI'),
+    );
+  }
+  assert.equal(result.environments.dev?.variables.FEATURE_FLAG, 'enabled');
 });

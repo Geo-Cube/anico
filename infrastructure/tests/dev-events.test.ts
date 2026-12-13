@@ -82,19 +82,25 @@ test('verification users cannot manage streams, read other consumers or publish 
   const publisher = config.authorization.users.find(
     (user) => user.user === 'breeder-publisher',
   )!;
+  // UC-10: odebírá jen dotaz na kontakt a smí poslat jednu odpověď do 5 s
   assert.deepEqual(publisher.permissions, {
     publish: { allow: ['anico.dev.breeder.verified.v1'] },
-    subscribe: { allow: ['_INBOX.breeder-publisher.>'] },
+    subscribe: {
+      allow: ['_INBOX.breeder-publisher.>', 'anico.dev.breeder.contact.get.v1'],
+    },
+    allow_responses: { max: 1, expires: '5s' },
   });
   const consumer = config.authorization.users.find(
     (user) => user.user === 'animal-consumer',
   )!;
+  // UC-10: jediný nový publish je dotaz na kontakt; odpověď přijde do vlastního inboxu
   assert.deepEqual(consumer.permissions, {
     publish: {
       allow: [
         '$JS.API.CONSUMER.MSG.NEXT.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders',
         '$JS.ACK.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders.>',
         '$JS.API.CONSUMER.INFO.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders',
+        'anico.dev.breeder.contact.get.v1',
       ],
     },
     subscribe: { allow: ['_INBOX.animal-consumer.>'] },

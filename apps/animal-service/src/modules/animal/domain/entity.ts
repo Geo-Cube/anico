@@ -2,7 +2,6 @@ import type {
   AnimalDocumentsState,
   AnimalPhotoSize,
   AnimalProfile,
-  ListAnimalsQuery,
 } from '@anico/shared-schemas';
 import type { FileContentType } from '../../../files/file-content.js';
 
@@ -30,14 +29,6 @@ export interface AnimalPhoto {
   isPrimary: boolean;
 }
 
-/**
- * Vytváří zmenšeniny nahrané fotografie (otočené podle EXIF, bez metadat). Obsah, který
- * nejde dekódovat jako obrázek, vrací `null`.
- */
-export interface PhotoResizer {
-  variants(content: Buffer): Promise<Record<AnimalPhotoSize, Buffer> | null>;
-}
-
 /** Všechny údaje profilu; nevyplněné volitelné údaje jsou `null` (UC-02/1). */
 export type ProfileValues = {
   [Key in keyof AnimalProfile]-?: Exclude<AnimalProfile[Key], undefined>;
@@ -55,48 +46,8 @@ export interface AnimalRecord extends ProfileValues {
   createdAt: Date;
   updatedAt: Date;
   documentsState: AnimalDocumentsState;
-}
-
-export interface AnimalRepository {
-  create(
-    record: ProfileValues & {
-      id: string;
-      ownerUserId: string;
-      photos: AnimalPhoto[];
-    },
-  ): Promise<AnimalRecord>;
-  find(id: string): Promise<AnimalRecord | null>;
-  list(
-    ownerUserId: string,
-    query: ListAnimalsQuery,
-  ): Promise<{ items: AnimalRecord[]; nextCursor: string | null }>;
-  /**
-   * Zapíše profil i fotografie jedním podmíněným zápisem, jen když se `revision` mezitím
-   * nezměnila; jinak `null`. Doklady zvířete se nemění (UC-02/4).
-   */
-  update(
-    id: string,
-    ownerUserId: string,
-    expectedRevision: number,
-    next: ProfileValues & { photos: AnimalPhoto[] },
-  ): Promise<AnimalRecord | null>;
-  /**
-   * Smaže zvíře včetně fotografií a všech verzí dokladů jedním zápisem (UC-02/6);
-   * vrátí reference jejich souborů, nebo `null`.
-   */
-  deleteOwned(
-    id: string,
-    ownerUserId: string,
-  ): Promise<{
-    documentFiles: string[];
-    photoFiles: string[];
-    photoVariantFiles: string[];
-  } | null>;
-}
-
-/** Místní projekce ověřených chovatelů. Chyba čtení vyhazuje výjimku. */
-export interface BreederVerification {
-  isVerified(breederId: string): Promise<boolean>;
+  /** `false` = archivované zvíře, jen pro čtení. */
+  active: boolean;
 }
 
 export class AnimalError extends Error {
@@ -110,3 +61,13 @@ export class AnimalError extends Error {
 
 /** Cizí i neexistující zvíře vypadá stejně (anico-domain §6/6, ADR-0005 R4). */
 export const animalNotFound = () => new AnimalError(404, 'Animal not found');
+
+/** Zvíře s jakoukoli nabídkou (i staženou či prošlou) nelze odstranit (UC-02/6). */
+export const animalHasOffers = () => new AnimalError(409, 'Animal has offers');
+
+/**
+ * Archivované zvíře je jen pro čtení: úprava profilu a fotografií, nová nabídka ani doklady
+ * nejsou možné, dokud ho vlastník neobnoví.
+ */
+export const ANIMAL_ARCHIVED = 'Animal is archived';
+export const animalArchived = () => new AnimalError(409, ANIMAL_ARCHIVED);

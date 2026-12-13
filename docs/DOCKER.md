@@ -54,23 +54,18 @@ Aplikace ukonči Ctrl+C, databázi se zachováním dat zastav:
 docker compose -f infrastructure/compose.yaml stop
 ```
 
-## B. Existující ukázková sestava v kontejnerech
+## B. Frontend v produkčním kontejneru
 
-Tento Compose soubor spouští ukázkový backend `breeding-service` a frontend.
+Tento Compose soubor spouští MongoDB a frontend (Nginx se statickým buildem); backend neobsahuje.
 Svou službu do této sestavy přidáš úpravou Compose; samotné vygenerování služby ji nepřidá.
-
-Nejdřív ukonči jiný backend na portu 3000. Potom:
 
 ```bash
 docker compose -p anico-local -f infrastructure/compose.app.yaml up --build -d --wait
-curl http://127.0.0.1:3000/ready
 curl http://127.0.0.1:8080/health
 ```
 
-Frontend: http://127.0.0.1:8080. Backend: http://127.0.0.1:3000.
-MongoDB v této sestavě nemá veřejný port.
-Frontendový Nginx zde servíruje pouze statický build; tato lokální Compose
-sestava nemá API reverse proxy. Pro společné testování UI a lokálního backendu
+Frontend: http://127.0.0.1:8080. MongoDB v této sestavě nemá veřejný port.
+Sestava nemá API reverse proxy. Pro společné testování UI a lokálního backendu
 použij variantu A. Cloudové `/api` routování zajišťuje Traefik zvlášť.
 
 ```bash
@@ -80,9 +75,8 @@ docker compose -p anico-local -f infrastructure/compose.app.yaml down
 
 `down` zachová data. **Nepřidávej `-v` / `--volumes`, pokud je chceš zachovat.**
 Oba lokální Compose soubory používají vývojovou DB bez autentizace; na VPS je nenasazuj.
-Alternativní porty na macOS/Linuxu: prefix
-`ANICO_BACKEND_PORT=3001 ANICO_FRONTEND_PORT=8081` před Compose příkazem.
-V PowerShellu nastav odpovídající `$env:ANICO_BACKEND_PORT` a `$env:ANICO_FRONTEND_PORT`.
+Alternativní port na macOS/Linuxu: prefix `ANICO_FRONTEND_PORT=8081` před Compose příkazem.
+V PowerShellu nastav odpovídající `$env:ANICO_FRONTEND_PORT`.
 
 ## Kontroly a build jedné služby
 
@@ -92,8 +86,12 @@ docker build -f apps/tvoje-service/Dockerfile -t anico/tvoje-service:local .
 docker build -f apps/frontend/Dockerfile -t anico/frontend:local .
 ```
 
-Build context je vždy kořen monorepa. Smoke test vytváří a uklidí vlastní testovací
-projekt a volume; běžná data nepoužívá. Stejné kontroly běží v CI na amd64 i arm64.
+Build context je vždy kořen monorepa. `containers:check` vytváří a uklidí vlastní testovací
+projekt a volume (běžná data nepoužívá) a ke sestavě B přidá auth-service a Traefik ForwardAuth
+(`compose.auth-smoke.yaml`). U auth ověří non-root/read-only běh, image bez zdrojů, dev nástrojů
+a `.env`, aplikované migrace, odmítnutí `db:reset` mimo osobní DB, čisté ukončení po SIGTERM,
+`/ready` 503 po zastavení MongoDB a návrat na 200 a ForwardAuth; u frontendu build context,
+SPA fallback, cache hlavičky a `nosniff`. Stejné kontroly běží v CI na amd64 i arm64.
 
 Runtime `breeder-service` ověřuje samostatně `bash scripts/check-breeder-container.sh` (CI job `containers`):
 image bez zdrojů a dev nástrojů, non-root a read-only, dočasná MongoDB na interní síti bez publikovaných portů,
@@ -107,8 +105,8 @@ a cizích služeb, přibalené číselníky plemen, non-root a read-only, migrac
 Backend běží jako non-root Node s produkčními závislostmi, frontend jako Nginx
 s Vite bundlem. Produkční instalace backendu vidí jen manifesty vlastní služby,
 `shared-schemas` a `auth`; manifesty frontendu a infrastruktury by jinak mohly do image
-propašovat sdílené vývojové balíčky (např. TypeScript). `check-containers.sh` to u
-backendu i auth ověřuje. Dockerfiles používají připnuté base images; `.env` a IaC state
+propašovat sdílené vývojové balíčky (např. TypeScript). Kontrolní skripty to u
+každé backendové image ověřují. Dockerfiles používají připnuté base images; `.env` a IaC state
 do build contextu nepatří. Backend `/health` ověřuje HTTP, `/ready` také spojení k DB.
 Healthcheck sám nezdravý kontejner nerestartuje; restart policy řeší ukončený proces.
 

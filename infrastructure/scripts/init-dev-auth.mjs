@@ -1,9 +1,9 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { parseEnv, parseArgs } from 'node:util';
 import { secret, setSecret } from './private-config.mjs';
 import {
-  RELEASE_SERVICES,
+  readReleaseFiles,
   validateRelease,
 } from '../../scripts/dev-deployment.mjs';
 import { reconcileAuthProviders } from '../src/dev-auth.ts';
@@ -47,17 +47,8 @@ try {
   if (values['release-directory'] || values.revision) {
     if (!values['release-directory'] || !values.revision)
       throw new Error('Both release arguments required');
-    // Třísložkový release, nebo pětisložkový včetně animal-service a breeder-service.
-    const references = RELEASE_SERVICES.filter((name) =>
-      existsSync(`${values['release-directory']}/${name}`),
-    ).map((name) =>
-      JSON.parse(
-        readFileSync(
-          `${values['release-directory']}/${name}/image-reference.json`,
-          'utf8',
-        ),
-      ),
-    );
+    // Bootstrap release musí obsahovat všechny čtyři images (RELEASE_SERVICES).
+    const references = readReleaseFiles(values['release-directory']);
     validateRelease(references, values.revision);
     config.bootstrapRelease = { revision: values.revision, references };
   }

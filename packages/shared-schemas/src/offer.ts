@@ -9,6 +9,7 @@ import {
   animalBreeds,
 } from './animal.js';
 import { AnimalDocumentTypeSchema } from './animal-document.js';
+import { BreederContactSchema } from './breeder-contact.js';
 
 const regionIds = regionCatalog.regions.map((region) => region.id) as [
   string,
@@ -28,8 +29,24 @@ export const OfferIdSchema = z.string().regex(/^[a-f0-9]{24}$/i);
 
 export const InquiryIdSchema = z.string().regex(/^[a-f0-9]{24}$/i);
 
+/** Stavy použité existujícím UC-07 potvrzovacím UI. */
 export const InquiryStatusSchema = z.enum(['PENDING', 'EXPIRED']);
 export type InquiryStatus = z.infer<typeof InquiryStatusSchema>;
+
+/** Všechny výsledky poptávky pro backend a čtecí kontrakty US-08. */
+export const InquiryRecordStatusSchema = z.enum([
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'EXPIRED',
+]);
+export type InquiryRecordStatus = z.infer<typeof InquiryRecordStatusSchema>;
+
+export const InquiryExpiryReasonSchema = z.enum([
+  'OFFER_WITHDRAWN',
+  'OFFER_EXPIRED',
+]);
+export type InquiryExpiryReason = z.infer<typeof InquiryExpiryReasonSchema>;
 
 export const MAX_INQUIRY_MESSAGE_LENGTH = 1000;
 
@@ -47,12 +64,17 @@ export const InquirySchema = z.strictObject({
   offerId: OfferIdSchema,
   senderBreederId: z.string(),
   message: z.string(),
-  status: InquiryStatusSchema,
+  status: InquiryRecordStatusSchema,
   submittedAt: z.iso.datetime(),
 });
 export type Inquiry = z.infer<typeof InquirySchema>;
 
-export const SubmitInquiryResponseSchema = z.strictObject({
+/**
+ * Odeslaná poptávka pro jejího odesílatele (UC-07): odpověď na odeslání i potvrzení načtené
+ * později (`GET /offers/{offerId}/inquiries/{inquiryId}`). `status` je odvozený: `PENDING`
+ * poptávka ukončené nabídky je `EXPIRED`. Odesílatele ani kontakty nenese.
+ */
+export const SentInquirySchema = z.strictObject({
   id: InquiryIdSchema,
   offerId: OfferIdSchema,
   animalName: z.string(),
@@ -61,7 +83,149 @@ export const SubmitInquiryResponseSchema = z.strictObject({
   status: InquiryStatusSchema,
   submittedAt: z.iso.datetime(),
 });
-export type SubmitInquiryResponse = z.infer<typeof SubmitInquiryResponseSchema>;
+export type SentInquiry = z.infer<typeof SentInquirySchema>;
+
+/** Role protistrany v kontaktu (UC-10): vlastník nabídky, nebo odesílatel poptávky. */
+export const InquiryCounterpartyRoleSchema = z.enum([
+  'OFFER_OWNER',
+  'REQUESTER',
+]);
+export type InquiryCounterpartyRole = z.infer<
+  typeof InquiryCounterpartyRoleSchema
+>;
+
+/**
+ * Kontakt protistrany schválené poptávky (UC-10, `GET /inquiries/{inquiryId}/contact`).
+ * Jen pro účastníky a jen ve stavu `APPROVED`. Kontakt je aktuální profil z breeder-service,
+ * nic se nekopíruje do poptávky ani necachuje. Whitelist: žádné ID protistrany, číslo stanice,
+ * telefon ani adresa. `decidedAt` zapisuje vyřízení poptávky (UC-09).
+ */
+export const InquiryContactSchema = z.strictObject({
+  inquiry: z.strictObject({
+    id: InquiryIdSchema,
+    status: z.literal('APPROVED'),
+    submittedAt: z.iso.datetime(),
+    decidedAt: z.iso.datetime().nullable(),
+  }),
+  offer: z.strictObject({ id: OfferIdSchema, regionId: RegionIdSchema }),
+  animal: z.strictObject({ name: z.string() }),
+  counterparty: z.strictObject({
+    role: InquiryCounterpartyRoleSchema,
+    ...BreederContactSchema.shape,
+  }),
+});
+export type InquiryContact = z.infer<typeof InquiryContactSchema>;
+
+const InquiryAnimalSummarySchema = z.strictObject({
+  name: z.string(),
+  species: AnimalSpeciesSchema,
+  breedId: z.string(),
+});
+
+const InquiryOfferSummarySchema = z.strictObject({
+  id: OfferIdSchema,
+  animalId: AnimalIdSchema,
+  regionId: RegionIdSchema,
+  validFrom: z.iso.datetime(),
+  validTo: z.iso.datetime().nullable(),
+  status: z.enum(['SCHEDULED', 'ACTIVE', 'WITHDRAWN', 'EXPIRED']),
+});
+
+const InquiryListFields = {
+  id: InquiryIdSchema,
+  offerId: OfferIdSchema,
+  status: InquiryRecordStatusSchema,
+  submittedAt: z.iso.datetime(),
+  expiredReason: InquiryExpiryReasonSchema.nullable(),
+};
+
+/** Přijaté poptávky majitele nabídky; jméno a kontakty odesílatele se nevydávají. */
+export const ReceivedInquiryListItemSchema = z.strictObject({
+  ...InquiryListFields,
+  animalName: z.string(),
+  regionId: RegionIdSchema,
+  senderVerified: z.boolean(),
+});
+export type ReceivedInquiryListItem = z.infer<
+  typeof ReceivedInquiryListItemSchema
+>;
+
+export const ReceivedInquiryListSchema = z.strictObject({
+  items: z.array(ReceivedInquiryListItemSchema),
+  pendingCount: z.number().int().nonnegative(),
+  nextCursor: z.string().nullable(),
+});
+export type ReceivedInquiryList = z.infer<typeof ReceivedInquiryListSchema>;
+
+/** Odeslané poptávky; řazení PENDING před ostatními zajišťuje API. */
+export const SentInquiryListItemSchema = z.strictObject({
+  ...InquiryListFields,
+  animal: InquiryAnimalSummarySchema,
+  regionId: RegionIdSchema,
+});
+export type SentInquiryListItem = z.infer<typeof SentInquiryListItemSchema>;
+
+export const SentInquiryListSchema = z.strictObject({
+  items: z.array(SentInquiryListItemSchema),
+  nextCursor: z.string().nullable(),
+});
+export type SentInquiryList = z.infer<typeof SentInquiryListSchema>;
+
+/** Kurzor končí `{submittedAt base36}.{inquiryId}`; čas musí být platné datum. */
+const inquiryCursor = (pattern: RegExp) =>
+  z
+    .string()
+    .regex(pattern)
+    .refine((value) => {
+      const timestamp = Number.parseInt(value.split('.').at(-2) ?? '', 36);
+      return (
+        Number.isSafeInteger(timestamp) &&
+        timestamp >= 0 &&
+        timestamp <= 8_640_000_000_000_000
+      );
+    });
+
+const inquiryPageLimit = z.coerce.number().int().min(1).max(100).default(20);
+
+/** Kurzorové stránkování přijatých poptávek; `before` se vrací jako `nextCursor`. */
+export const ReceivedInquiryListQuerySchema = z.strictObject({
+  limit: inquiryPageLimit,
+  before: inquiryCursor(/^[0-9a-z]{1,11}\.[a-f0-9]{24}$/i).optional(),
+});
+export type ReceivedInquiryListQuery = z.infer<
+  typeof ReceivedInquiryListQuerySchema
+>;
+
+/**
+ * Kurzorové stránkování odeslaných poptávek; kurzor navíc odkazuje na pořadí uložené první
+ * stránkou (`{orderId}.{0|1}.…`).
+ */
+export const SentInquiryListQuerySchema = z.strictObject({
+  limit: inquiryPageLimit,
+  before: inquiryCursor(
+    /^[a-f0-9]{24}\.[01]\.[0-9a-z]{1,11}\.[a-f0-9]{24}$/i,
+  ).optional(),
+});
+export type SentInquiryListQuery = z.infer<typeof SentInquiryListQuerySchema>;
+
+const InquiryDetailFields = {
+  ...InquiryListFields,
+  message: z.string(),
+  decidedAt: z.iso.datetime().nullable(),
+  animal: InquiryAnimalSummarySchema,
+  offer: InquiryOfferSummarySchema,
+};
+
+/** Detail poptávky dostupný jejímu odesílateli; kontakty nejsou součástí US-08. */
+export const SentInquiryDetailSchema = z.strictObject(InquiryDetailFields);
+export type SentInquiryDetail = z.infer<typeof SentInquiryDetailSchema>;
+
+/** Detail přijaté poptávky majiteli nabídky, bez osobních údajů odesílatele. */
+export const ReceivedInquiryDetailSchema = z.strictObject({
+  ...InquiryDetailFields,
+  senderVerified: z.boolean(),
+});
+export type ReceivedInquiryDetail = z.infer<typeof ReceivedInquiryDetailSchema>;
 
 /** Stav nabídky se odvozuje z časů a stažení; neukládá se (US-04). */
 export const OfferStatusSchema = z.enum([
@@ -100,7 +264,7 @@ export const CreateOfferSchema = z.strictObject({
 });
 export type CreateOfferInput = z.infer<typeof CreateOfferSchema>;
 
-/** Nabídka v odpovědi; `createdBy` a `withdrawnBy` se nevracejí. */
+/** Nabídka v odpovědi; `createdBy` se nevrací, čas ručního stažení se neeviduje. */
 export const OfferSchema = z.strictObject({
   id: OfferIdSchema,
   animalId: AnimalIdSchema,
@@ -111,7 +275,6 @@ export const OfferSchema = z.strictObject({
   status: OfferStatusSchema,
   canWithdraw: z.boolean(),
   createdAt: z.iso.datetime(),
-  withdrawnAt: z.iso.datetime().nullable(),
 });
 export type Offer = z.infer<typeof OfferSchema>;
 
@@ -133,10 +296,12 @@ export const MyOfferListSchema = z.strictObject({
 });
 export type MyOfferList = z.infer<typeof MyOfferListSchema>;
 
-/** Proč čtenář nemůže poslat poptávku; priorita `OWN_OFFER` > `NOT_ACTIVE` > `INQUIRY_PENDING` (UC-06). */
+/**
+ * Proč čtenář nemůže poslat poptávku; priorita `OWN_OFFER` > `INQUIRY_PENDING` (UC-06).
+ * Cizí nabídku vidí čtenář jen `ACTIVE`, ukončená vrací `410 OFFER_NOT_ACTIVE` bez detailu.
+ */
 export const InquiryUnavailableReasonSchema = z.enum([
   'OWN_OFFER',
-  'NOT_ACTIVE',
   'INQUIRY_PENDING',
 ]);
 export type InquiryUnavailableReason = z.infer<

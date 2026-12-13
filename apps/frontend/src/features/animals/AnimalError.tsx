@@ -3,7 +3,7 @@ import { apiErrorText } from '@/shared/lib/error-text';
 import { isApiError } from '@/shared/lib/http';
 import { Alert } from '@/shared/ui/alert';
 import { Button } from '@/shared/ui/button';
-import { isUnverifiedBreeder } from './api';
+import { ANIMAL_HAS_OFFERS_TEXT, isUnverifiedBreeder } from './api';
 import { FIELD_LABEL } from './fields';
 
 const messageOf = (error: unknown) =>
@@ -13,6 +13,7 @@ const messageOf = (error: unknown) =>
         'Nejdřív musí být ověřen váš chovatelský účet. Bez ověření nelze spravovat zvířata. Pokud vás administrátor právě schválil, zkuste to za chvíli znovu.',
       'Breeder verification unavailable':
         'Ověření chovatelského účtu je dočasně nedostupné. Zkuste to později.',
+      'Animal has offers': ANIMAL_HAS_OFFERS_TEXT,
     },
     statuses: {
       403: 'K této operaci nemáte oprávnění.',

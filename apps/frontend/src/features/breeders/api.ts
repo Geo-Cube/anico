@@ -91,7 +91,7 @@ export const breederName = ({ breeder }: AdminVerificationRequest) =>
 export const STATUS_LABEL: Record<VerificationStatus, string> = {
   PENDING: 'K posouzení',
   RETURNED: 'Vráceno k doplnění',
-  APPROVED: 'Schváleno',
+  APPROVED: 'Účet ověřený',
   REJECTED: 'Zamítnuto',
 };
 

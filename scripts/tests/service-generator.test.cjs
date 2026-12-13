@@ -51,13 +51,13 @@ test('validates service names without allowing paths, shell input or reserved na
 test('renders independent workspaces, allocates ports and never copies credentials or overwrites files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'anico-generator-'));
   try {
-    await mkdir(join(root, 'apps/breeding-service'), { recursive: true });
+    await mkdir(join(root, 'apps/breeder-service'), { recursive: true });
     await writeFile(
-      join(root, 'apps/breeding-service/.env.example'),
+      join(root, 'apps/breeder-service/.env.example'),
       'PORT=3000\n',
     );
     await writeFile(
-      join(root, 'apps/breeding-service/.env'),
+      join(root, 'apps/breeder-service/.env'),
       'PRIVATE_SENTINEL=do-not-copy\n',
     );
     const animal = await createService('animal', root);
@@ -123,7 +123,7 @@ test('renders independent workspaces, allocates ports and never copies credentia
     }
     assert.deepEqual((await readdir(join(root, 'apps'))).sort(), [
       'animal-service',
-      'breeding-service',
+      'breeder-service',
       'pet-care-service',
     ]);
   } finally {
@@ -190,7 +190,7 @@ test('service registration preserves earlier services even when their source is 
           'utf8',
         ),
       ),
-      ['animal-service', 'auth-service', 'breeding-service'],
+      ['animal-service', 'auth-service'],
     );
     await assert.rejects(registerDatabaseService('../admin', root));
   } finally {
@@ -205,7 +205,7 @@ test(
     const repository = join(__dirname, '../..');
     const root = await mkdtemp(join(tmpdir(), 'anico-template-smoke-'));
     const resolveFromBackend = createRequire(
-      join(repository, 'apps/breeding-service/package.json'),
+      join(repository, 'apps/animal-service/package.json'),
     );
     function run(file, args, cwd) {
       const result = spawnSync(process.execPath, [file, ...args], {
@@ -248,7 +248,7 @@ test(
       const cwd = join(root, 'apps', result.name);
       const backendModules = join(
         repository,
-        'apps/breeding-service/node_modules',
+        'apps/animal-service/node_modules',
       );
       try {
         await access(backendModules);

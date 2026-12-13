@@ -1,4 +1,11 @@
-import { ArrowRight, ClipboardCheck, Search, UserRound } from 'lucide-react';
+import {
+  ArrowRight,
+  ClipboardCheck,
+  Inbox,
+  Megaphone,
+  Search,
+  UserRound,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { canAdminister, displayName, useCurrentSession } from '@/features/auth';
@@ -66,8 +73,15 @@ export function DashboardPage() {
           Vyhledávání aktivních nabídek krytí podle druhu, plemene, kraje a
           pohlaví.
         </Shortcut>
+        <Shortcut to="/moje-nabidky" icon={<Megaphone />} title="Moje nabídky">
+          Zveřejnění nabídek krytí vašich zvířat, jejich stav a stažení.
+        </Shortcut>
         <Shortcut to="/ucet" icon={<UserRound />} title="Můj účet">
           Profil a propojená přihlášení Google a Microsoft.
+        </Shortcut>
+        <Shortcut to="/moje-poptavky" icon={<Inbox />} title="Moje poptávky">
+          Přehled přijatých poptávek k vašim nabídkám a vašich odeslaných
+          reakcí.
         </Shortcut>
         {canAdminister(session) && (
           <Shortcut

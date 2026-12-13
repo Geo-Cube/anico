@@ -14,16 +14,20 @@ import {
 import type { FileStorage } from '../../../files/file-storage.js';
 import {
   AnimalError,
+  animalHasOffers,
+  animalArchived,
   animalNotFound,
   type AnimalPhoto,
   type AnimalRecord,
-  type AnimalRepository,
-  type BreederVerification,
   type PhotoContentType,
-  type PhotoResizer,
   type PhotoVariant,
   type ProfileValues,
 } from '../domain/entity.js';
+import type {
+  AnimalRepository,
+  BreederVerification,
+  PhotoResizer,
+} from '../domain/ports.js';
 import {
   photoNotFound,
   planPhotos,
@@ -96,6 +100,7 @@ export function animalUseCases(dependencies: {
   verification: BreederVerification;
   newId: () => string;
   logger: WarnLogger;
+  now?: () => Date;
 }) {
   const { repository, photos, photoVariants, documentFiles, logger } =
     dependencies;
@@ -115,7 +120,7 @@ export function animalUseCases(dependencies: {
   }
 
   /**
-   * Čtení fotografií: posuzovatel dokladů (UC-03, ADR-0008) bez ověření a vlastnictví, ale jen
+   * Čtení fotografií: posuzovatel dokladů (UC-03, ADR-0009) bez ověření a vlastnictví, ale jen
    * u zvířete s doklady (posuzuje jeho doklady), jinak ověřený vlastník – i když je zároveň
    * posuzovatelem. Profil ani změny posuzovateli zůstávají nepřístupné.
    */
@@ -347,6 +352,8 @@ export function animalUseCases(dependencies: {
       }>,
     ): Promise<AnimalRecord> {
       const { identity, animal } = await ownedAnimal(actor, id);
+      // archivované zvíře je jen pro čtení; tělo ani fotografie se nečtou
+      if (!animal.active) throw animalArchived();
       const { input, uploads } = await readRequest();
       const {
         removePhotoIds = [],
@@ -377,7 +384,11 @@ export function animalUseCases(dependencies: {
       try {
         let current = animal;
         for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
-          if (attempt > 0) current = await owned(identity, id);
+          if (attempt > 0) {
+            current = await owned(identity, id);
+            // zápis mohl selhat kvůli souběžné archivaci (filtr `active` v zápisu)
+            if (!current.active) throw animalArchived();
+          }
           const planned = next(current, added);
           let saved: AnimalRecord | null;
           try {
@@ -405,11 +416,38 @@ export function animalUseCases(dependencies: {
       }
     },
 
-    /** UC-02/6: zvíře, fotografie i všechny verze dokladů jedním zápisem, soubory potom. */
+    /**
+     * Archivace: zvíře se stane jen pro čtení a jeho blokující nabídka se stáhne týmž zápisem
+     * (čekající poptávky odvozeně vyprší). Idempotentní – archivované zvíře vrací beze změny.
+     */
+    async archive(actor: Identity | undefined, id: string) {
+      const identity = await breeder(actor);
+      const archived = await repository.archive(
+        id,
+        identity.userId,
+        (dependencies.now ?? (() => new Date()))(),
+      );
+      if (!archived) throw animalNotFound();
+      return archived;
+    },
+
+    /** Obnovení archivovaného zvířete; stažené nabídky se neobnovují. Idempotentní. */
+    async restore(actor: Identity | undefined, id: string) {
+      const identity = await breeder(actor);
+      const restored = await repository.restore(id, identity.userId);
+      if (!restored) throw animalNotFound();
+      return restored;
+    },
+
+    /**
+     * UC-02/6: zvíře, fotografie i všechny verze dokladů jedním zápisem, soubory potom.
+     * Zvíře s jakoukoli nabídkou (i staženou či prošlou) zůstává beze změny (409).
+     */
     async remove(actor: Identity | undefined, id: string) {
       const { identity } = await ownedAnimal(actor, id);
       const deleted = await repository.deleteOwned(id, identity.userId);
-      if (!deleted) throw animalNotFound();
+      if (deleted.status === 'HAS_OFFERS') throw animalHasOffers();
+      if (deleted.status === 'NOT_FOUND') throw animalNotFound();
       await removeFiles(documentFiles, deleted.documentFiles, 'Document');
       await removeFiles(photos, deleted.photoFiles, 'Photo');
       await removeFiles(photoVariants, deleted.photoVariantFiles, 'Photo');

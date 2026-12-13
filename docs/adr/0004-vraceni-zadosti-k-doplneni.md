@@ -1,6 +1,8 @@
 # ADR-0004: Vrácení žádosti o ověření k doplnění (RETURNED)
 
-- Stav: přijato; schválil vlastník produktu 5. 11. 2026 jako vědomou odchylku od analýzy
+- Stav: přijato; schválil vlastník produktu 5. 11. 2026. Od 1. 12. 2026 je vrácení k doplnění součástí aktuální
+  byznys analýzy (stav `RETURNED`, `revision`, `last_submitted_at`, `return_reason`, `review_history`), nejde
+  už o odchylku.
 - Datum: 2026-11-05
 - Souvisí: [návrh UC-01](../design/uc-01-overeni-chovatele.md) §0, §2–§4,
   [ADR-0001](0001-zadost-o-overeni-vnorena-v-chovateli.md), [ADR-0003](0003-e-mail-po-ulozeni-rozhodnuti.md),
@@ -64,8 +66,8 @@ výsledek posouzení: vrácení žádosti chovateli k doplnění. Původní anal
 
 ## Důsledky
 
-- Odchylka od analýzy: invarianty „max. 1 podání“ a „data po podání neměnná“ platí jen do vrácení; po `RETURNED`
-  smí chovatel údaje i certifikát změnit. `APPROVED` a `REJECTED` dál konečné.
+- Invarianty „max. 1 podání“ a „data po podání neměnná“ platí jen do vrácení; po `RETURNED` smí chovatel údaje
+  i certifikát změnit. `APPROVED` a `REJECTED` dál konečné. Aktuální analýza to tak popisuje také.
 - Historie roste s každým kolem bez limitu (vrácení nejsou omezená); dokument zůstává malý (desítky položek), limit
   16 MB není reálné riziko.
 - Pořadí chyb podání: 400 (chybějící soubor tam, kde je povinný, nebo nevalidní pole) < 409 (stav neumožňuje podání)

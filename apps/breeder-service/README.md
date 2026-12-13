@@ -2,7 +2,7 @@
 
 Express + TypeScript + Mongoose, Zod, Pino, Vitest a Supertest.
 Samostatný workspace `@anico/breeder-service` přidává backend UC-01 (převzetí profilu a ověření chovatele);
-nenahrazuje existující `breeding-service` ani `auth-service`. Lokální konfiguraci vytvoř podle `.env.example`.
+nenahrazuje `auth-service`. Lokální konfiguraci vytvoř podle `.env.example`.
 
 Z **kořene repozitáře**:
 
@@ -124,13 +124,24 @@ na `anico.dev.breeder.verified.v1` do JetStream streamu `ANICO_BREEDER_VERIFICAT
 Stav `published` zapisuje až po ACK brokeru. Lease s náhodným tokenem chrání souběžné workery; dočasné chyby
 opakují publikaci s odstupem 1–60 sekund, nevalidní payload končí ve `failed` s `invalid_event`.
 Zpracování je alespoň jednou; konzument musí deduplikovat podle `eventId`.
+Událost má `schemaVersion` 2 a nese i `firstName`/`lastName` schváleného chovatele (od podání do schválení
+je jméno zamčené a po schválení se nemění); kontrakt přijímá i starší verzi 1 bez jména.
 
 Publisher se zapíná pouze přes `BREEDER_VERIFICATION_BROKER_FILE` (JSON soubor s `server`, `user`, `password`).
 Server musí být `nats://anico-dev-events:4222`, uživatel `breeder-publisher`, heslo 64 hex znaků.
 Bez konfigurace zůstávají události `pending` a start služby vypíše jediné varování. Payload ani přihlašovací údaje
 se nelogují. Při ukončení se dokončí rozpracovaná publikace před zavřením databáze.
+Stejný soubor zapíná i odpovídání na dotaz animal-service na kontakt chovatele (UC-10,
+[ADR-0010](../../docs/adr/0010-kontakt-protistrany-pres-nats-request-reply.md)). Služba odebírá
+`anico.dev.breeder.contact.get.v1` ve frontě `breeder-contacts`, při každém dotazu čte uložený profil
+a vrací jen jméno, příjmení, e-mail a název stanice ověřeného chovatele. Číslo stanice ani nic jiného se
+nevrací. Odpovídání nemá HTTP rozhraní a neovlivňuje readiness. Bez souboru se nespustí a kontakt
+v animal-service vrací 503.
 Nové migrace odstraňují zrušený příznak stanice a doplňují pending události dosud ověřeným chovatelům
-(čas ověření z `verificationRequest.reviewedAt`) včetně indexu pro claim.
+(čas ověření z `verificationRequest.reviewedAt`) včetně indexu pro claim. Migrace
+`20261201120000-breeder-verified-event-v2` znovu zařadí každému schválenému chovateli bez události verze 2
+novou událost verze 2 (nové `eventId` kvůli deduplikaci JetStreamu); opakovaný běh nic nezmění. Nasazuje se až
+po animal-service, která verzi 2 umí zpracovat (jinak ji starý consumer ukončí `term`).
 
 Chyby mají tvar `{ error }`, validace `{ error: 'Validation failed', issues }`, konflikt (409) `{ error, current }`.
 Kontrakty jsou v `@anico/shared-schemas`.

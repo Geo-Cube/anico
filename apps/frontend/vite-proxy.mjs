@@ -44,11 +44,7 @@ export function discoverLocalBackends(root, selected) {
   return services;
 }
 
-export function createApiProxy(
-  services,
-  selected = 'breeding-service',
-  { alias = true } = {},
-) {
+export function createApiProxy(services, selected) {
   if (!services.some((service) => service.name === selected))
     throw new Error(
       `Selected local backend ${selected} is missing; check your branch and --service`,
@@ -88,7 +84,5 @@ export function createApiProxy(
     ports.set(service.port, service.name);
     route(`/api/${service.name.replace(/-service$/, '')}`, service.port);
   }
-  if (alias)
-    route('/api', services.find((service) => service.name === selected).port);
   return proxy;
 }

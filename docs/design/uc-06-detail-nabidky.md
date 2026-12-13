@@ -12,31 +12,32 @@ specifikace: `apps/animal-service/docs/business-use-cases.md` (UC-06), `apps/ani
 Nabídky (US-04) i poptávky (UC-07, `POST /offers/:offerId/inquiries`) jsou vnořené v dokumentu zvířete
 (`animals.offers[].inquiries[]`), stejně jako fotky a doklady. Detail proto skládá jediná služba z jediného
 dokumentu; žádné volání jiné služby a žádné 503 „druhé služby“. Jedinou externí závislostí čtení je lokální projekce
-`verifiedBreeders` ([ADR-0007](../adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
+`verifiedBreeders` ([ADR-0007](../adr/0007-projekce-overenych-chovatelu-pres-nats.md)) – pro guard čtenáře i pro ověření
+vlastníka cizí nabídky (port `BreederVerification`).
 
-| #   | Rozhodnutí                                                                                                                                                                                               |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Cizí chovatel vidí jen `ACTIVE` nabídku; jinak 404 `Offer not found`, stejně jako u neexistující. **Vlastník vidí svou nabídku ve všech stavech** (odkaz ze „Moje nabídky“), `canSendInquiry = false`.   |
-| R2  | Čtenář musí být ověřený chovatel (guard `verifiedBreeder`): 401 bez identity, 403 neověřený, 503 výpadek projekce. Neověřený → 403 odpovídá všem čtením v `animal-service` (D1 z gap reportu).           |
-| R3  | Aktuální data zvířete, žádný snapshot (změna profilu se promítne do nabídky ihned). Čip i číslo průkazu původu se zobrazují (čtenář je vždy ověřený chovatel).                                           |
-| R4  | Ověření vlastníka nabídky se v detailu nekontroluje: nabídku lze vytvořit jen jako ověřený chovatel a odebrání ověření neexistuje (D2). `submitInquiry` ověření dál kontroluje při odeslání.             |
-| R5  | Fotky v DTO jen `{ id, isPrimary }` v pořadí pole `photos` (bez `fileName`, bez URL; D3). URL skládá frontend podle vzoru v kap. 3.                                                                      |
-| R6  | Nový endpoint souborů `GET /offers/:offerId/photos/:photoId/file` se stejnou viditelností jako detail, ověřuje se při každém požadavku (D4). Cizí chovatel jinak nemá k fotkám přístup.                  |
-| R7  | Data = **jedna** operace `findOne({ 'offers._id': id }, inkluzní projekce)`; viditelnost se rozhodne v use case dřív, než se skládá pohled a DTO (D5). Žádná migrace, index `animals_offer_id` existuje. |
-| R8  | `canSendInquiry` se počítá na serveru a zahrnuje UC-07 (poptávka čtenáře `PENDING`); bez `TODO`.                                                                                                         |
-| R9  | Do `offer-filters.ts` se nepřidává filtr „aktivní“: detail čte dokument podle ID a stav rozhoduje doména. Filtr bez spotřebitele by byl mrtvý kód, přijde s vyhledáváním (US-05) (D6).                   |
-| R10 | Rozpor business CAF „Nabídka již není aktivní“ × 404: platí 404. Frontend pro 404 zobrazí obecné „Nabídka není dostupná nebo již není aktivní“ (D7).                                                     |
+| #   | Rozhodnutí                                                                                                                                                                                                                                                                                                                                                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1  | Viditelnost určuje `offerVisibility` (kap. 2). **Vlastník vidí svou nabídku ve všech stavech** (odkaz ze „Moje nabídky“), `canSendInquiry = false`. Cizí chovatel vidí `ACTIVE` nabídku ověřeného vlastníka (200); ukončenou (`EXPIRED`/`WITHDRAWN`) → 410 `OFFER_NOT_ACTIVE` bez dat nabídky; `SCHEDULED` → 404 `Offer not found`, stejně jako u neexistující.                                  |
+| R2  | Čtenář musí být ověřený chovatel (guard `verifiedBreeder`): 401 bez identity, 403 neověřený, 503 výpadek projekce. Neověřený → 403 odpovídá všem čtením v `animal-service` (D1 z gap reportu).                                                                                                                                                                                                   |
+| R3  | Aktuální data zvířete, žádný snapshot (změna profilu se promítne do nabídky ihned). Čip i číslo průkazu původu se zobrazují (čtenář je vždy ověřený chovatel).                                                                                                                                                                                                                                   |
+| R4  | Obrana do hloubky (rozhodnutí uživatele): u cizí nabídky se ověří vlastník přes port `BreederVerification` (projekce `verifiedBreeders`); neověřený vlastník → 404 v každém stavu, výpadek projekce → 503 `Breeder verification unavailable`. U vlastní nabídky se ověření vlastníka nevolá. `submitInquiry` ověření dál kontroluje při odeslání.                                                |
+| R5  | Fotky v DTO jen `{ id, isPrimary }` v pořadí pole `photos` (bez `fileName`, bez URL; D3). URL skládá frontend podle vzoru v kap. 3.                                                                                                                                                                                                                                                              |
+| R6  | Nový endpoint souborů `GET /offers/:offerId/photos/:photoId/file` vydá fotku jen pro viditelnost `VISIBLE`, jinak 404 `Offer not found` (i pro ukončenou cizí nabídku a nabídku neověřeného vlastníka); ověřuje se při každém požadavku (D4).                                                                                                                                                    |
+| R7  | Data = **jedna** operace `findOne({ 'offers._id': id }, inkluzní projekce)`; viditelnost se rozhodne v use case dřív, než se skládá pohled a DTO (D5). Žádná migrace, index `animals_offer_id` existuje.                                                                                                                                                                                         |
+| R8  | `canSendInquiry` se počítá na serveru a zahrnuje UC-07 (poptávka čtenáře `PENDING`); bez `TODO`.                                                                                                                                                                                                                                                                                                 |
+| R9  | Do `offer-filters.ts` se nepřidává filtr „aktivní“: detail čte dokument podle ID a stav rozhoduje doména. Filtr bez spotřebitele by byl mrtvý kód, přijde s vyhledáváním (US-05) (D6).                                                                                                                                                                                                           |
+| R10 | Analýza UC-06: „Pokud nabídka mezi vyhledáním a otevřením skončila, systém zobrazí Nabídka již není aktivní a neumožní odeslání. Neexistující nebo nepřístupný záznam nezobrazí.“ Proto ukončená cizí nabídka → 410 `{ error: 'Offer is no longer active', code: 'OFFER_NOT_ACTIVE' }` a frontend „Nabídka již není aktivní“; neexistující/nepřístupná → 404 a frontend „Nabídka není dostupná“. |
 
 ## 2. Doména
 
 Čisté funkce, bez závislosti na Expressu, Mongoose ani Zodu (konvence `offerStatus`/`canWithdraw`, funkce ne třídy).
 
-| Funkce                                                     | Soubor                                 | Pravidlo                                                                                                                                            |
-| ---------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `offerVisibleTo(status, isOwner)`                          | `offers/domain/offer.ts`               | `isOwner \|\| status === 'ACTIVE'`                                                                                                                  |
-| `hasPendingInquiry(inquiries)`                             | `offers/domain/offer.ts`               | alespoň jedna poptávka se `status === 'PENDING'`; vstupem jsou jen poptávky čtenáře. `EXPIRED` nebrání                                              |
-| `inquiryAvailability({ isOwner, status, pendingInquiry })` | `offers/domain/offer.ts`               | `{ canSendInquiry, reason }`; priorita důvodu `OWN_OFFER` > `NOT_ACTIVE` > `INQUIRY_PENDING`, při `canSendInquiry === true` je `reason = null`      |
-| `approvedDocumentTypes(versions)`                          | `documents/domain/animal-documents.ts` | unikátní `documentType` verzí s `isCurrent` a `assessmentStatus === 'APPROVED'` v pořadí katalogu `PEDIGREE`, `HEALTH_RESULTS`, `BREEDING_APPROVAL` |
+| Funkce                                                | Soubor                                 | Pravidlo                                                                                                                                            |
+| ----------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `offerVisibility({ status, isOwner, ownerVerified })` | `offers/domain/offer.ts`               | vlastník → `VISIBLE`; neověřený vlastník nebo `SCHEDULED` → `HIDDEN`; `ACTIVE` → `VISIBLE`; `EXPIRED`/`WITHDRAWN` → `NOT_ACTIVE`                    |
+| `hasPendingInquiry(inquiries)`                        | `offers/domain/offer.ts`               | alespoň jedna poptávka se `status === 'PENDING'`; vstupem jsou jen poptávky čtenáře. `EXPIRED` nebrání                                              |
+| `inquiryAvailability({ isOwner, pendingInquiry })`    | `offers/domain/offer.ts`               | `{ canSendInquiry, reason }`; priorita důvodu `OWN_OFFER` > `INQUIRY_PENDING`, při `canSendInquiry === true` je `reason = null`                     |
+| `approvedDocumentTypes(versions)`                     | `documents/domain/animal-documents.ts` | unikátní `documentType` verzí s `isCurrent` a `assessmentStatus === 'APPROVED'` v pořadí katalogu `PEDIGREE`, `HEALTH_RESULTS`, `BREEDING_APPROVAL` |
 
 `verified = approvedDocumentTypes(...).length > 0`. Funkce `documentsState` (souhrn PENDING > APPROVED > REJECTED)
 na to nestačí: mix `APPROVED` + `PENDING` by vrátil `PENDING`. Stav `PENDING`/`REJECTED` se v detailu nezveřejňuje.
@@ -97,17 +98,18 @@ souboru sám: `/api/animal/offers/{offerId}/photos/{photoId}/file?size=thumbnail
 
 Volitelná pole zvířete jsou `null`, nikdy vynechaná (jako `AnimalSchema`). Schéma navíc vynucuje
 `canSendInquiry === (inquiryUnavailableReason === null)` a `verified === (documentTypes.length > 0)`.
-`inquiryUnavailableReason`: `OWN_OFFER | NOT_ACTIVE | INQUIRY_PENDING | null`.
+`inquiryUnavailableReason`: `OWN_OFFER | INQUIRY_PENDING | null` (cizí neaktivní nabídka se vůbec nevrátí, viz 410).
 
 ### Chybové kódy (`{ error: string }`, validace `{ error, issues }`)
 
-| Kód | Kdy                                                                                                          |
-| --- | ------------------------------------------------------------------------------------------------------------ |
-| 400 | `Validation failed`: neplatné `offerId` / `photoId` (ne 24 hex), neplatné `size`                             |
-| 401 | chybí/neplatná identita                                                                                      |
-| 403 | chovatel není ověřený                                                                                        |
-| 404 | `Offer not found` – neexistuje, nebo je cizí a není `ACTIVE`; `Photo not found` – fotka v nabídce neexistuje |
-| 503 | projekci ověřených chovatelů nelze přečíst                                                                   |
+| Kód | Kdy                                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400 | `Validation failed`: neplatné `offerId` / `photoId` (ne 24 hex), neplatné `size`                                                                                   |
+| 401 | chybí/neplatná identita                                                                                                                                            |
+| 403 | chovatel není ověřený                                                                                                                                              |
+| 404 | `Offer not found` – neexistuje, je cizí `SCHEDULED`, nebo patří neověřenému vlastníkovi; u souboru i cizí ukončená; `Photo not found` – fotka v nabídce neexistuje |
+| 410 | `{ error: 'Offer is no longer active', code: 'OFFER_NOT_ACTIVE' }` – detail cizí `EXPIRED`/`WITHDRAWN` nabídky ověřeného vlastníka, bez dat                        |
+| 503 | projekci ověřených chovatelů nelze přečíst (guard čtenáře) / `Breeder verification unavailable` (ověření vlastníka)                                                |
 
 ## 4. Tok a pořadí kontrol
 
@@ -115,10 +117,12 @@ Volitelná pole zvířete jsou `null`, nikdy vynechaná (jako `AnimalSchema`). S
 2. Neplatné `offerId` / `photoId` / `size` → 400 (před guardem chovatele, jako `animalRoute` u dokladů).
 3. Guard `verifiedBreeder` – 403 neověřený, 503 výpadek projekce.
 4. **Detail** (`detail(actor, offerId)`): `now` (jedno na operaci) → `findDetail` → `null` ⇒ 404 → `offerStatus(offer, now)`
-   → `!offerVisibleTo(status, isOwner)` ⇒ 404 → teprve potom `approvedDocumentTypes`, `inquiryAvailability` a sestavení
-   pohledu (bez `documents`). Neviditelná nabídka tedy skončí 404 dřív, než se zpracují údaje zvířete nebo doklady.
-5. **Soubor** (`openPhoto(actor, offerId, photoId, size?)`): `findPhoto` → `null` nebo neviditelná nabídka ⇒ 404
-   `Offer not found`; fotka chybí ⇒ 404 `Photo not found`; jinak otevření souboru sdílenou funkcí
+   → u cizí nabídky `verification.isVerified(ownerUserId)` (výjimka ⇒ 503) → `offerVisibility` ⇒ `HIDDEN` 404,
+   `NOT_ACTIVE` 410 → teprve potom `approvedDocumentTypes`, `inquiryAvailability` a sestavení pohledu (bez `documents`).
+   Neviditelná nebo ukončená nabídka tedy skončí dřív, než se zpracují údaje zvířete nebo doklady.
+5. **Soubor** (`openPhoto(actor, offerId, photoId, size?)`): `findPhoto` → `null` ⇒ 404; ověření vlastníka jako
+   u detailu; viditelnost jiná než `VISIBLE` ⇒ 404 `Offer not found`; fotka chybí ⇒ 404 `Photo not found`; jinak
+   otevření souboru sdílenou funkcí
    `animal/application/photo-files.ts`, vytčenou z `animalUseCases.openPhoto` (animal `openPhoto` ji používá také,
    chování beze změny). Autorizace se ověřuje při každém požadavku, platnost odkazů se neřeší (žádné presigned URL).
 6. Router mapuje pohled na DTO pole po poli a odpověď prožene `contract(OfferDetailSchema, dto)`.
@@ -143,18 +147,20 @@ Vlastník = `animals.ownerUserId === req.auth.userId`. Identita se nikdy nebere 
 - Whitelist v několika vrstvách: inkluzní projekce → úzké typy portu (`OfferDetailAnimal` nemá `documents` verze
   ani `file`) → explicitní mapování `toDetailDto` pole po poli (žádný spread entity; `toDto` zvířat se nepoužívá,
   protože `AnimalSchema` obsahuje `ownerUserId`) → `strictObject` schéma `OfferDetailSchema` přes `contract`.
-- V odpovědi **nikdy**: `ownerUserId`, `createdBy`, `withdrawnBy`, `createdAt`/`withdrawnAt` nabídky, `inquiries`
+- V odpovědi **nikdy**: `ownerUserId`, `createdBy`, `createdAt` a příznak `withdrawn` nabídky, `inquiries`
   (cizí odesílatelé, zprávy), `fileReference`, `variants`, `fileName`, `file`, `documents` verze, `rejectionReason`,
   `reviewedBy`, `submittedBy`, `profileRevision`, `documentsRevision` a jakékoliv kontakty. Kontakty `animal-service`
-  vůbec nedrží (projekce `verifiedBreeders` má jen `breederId`, `verifiedAt`, `eventId`, `projectedAt`).
+  vůbec nedrží (projekce `verifiedBreeders` má jen `breederId`, `verifiedAt`, `eventId`, `projectedAt` a jméno
+  a příjmení chovatele pro administraci dokladů).
 - `fileName` fotky se nevrací: název souboru od vlastníka může obsahovat osobní údaje.
-- Existenci cizí neaktivní nabídky nelze od neexistující rozlišit (stejné 404 `Offer not found`).
+- Cizí `SCHEDULED` nabídku a nabídku neověřeného vlastníka nelze od neexistující rozlišit (stejné 404). Ukončená cizí
+  nabídka prozradí jen to, že existovala a již není aktivní (410 bez dat a bez fotek), jak vyžaduje analýza UC-06.
 - Čip a číslo průkazu původu jsou vidět každému ověřenému čtenáři aktivní nabídky (R3), kontakty ne.
 
 ## 7. Co není implementováno
 
-- Frontend: odeslání poptávky (tlačítko „Odeslat poptávku“) a návrat na seznam nabídek; viz otevřená rozhodnutí R2 a
-  R3 v [plánu frontendu](frontend-dry-a-uc-06.md). Nasazení na dev.
+- Frontend (`OfferDetailPage`): 410 → „Nabídka již není aktivní“ s odkazem „Zpět na nabídky“ (zachová filtry
+  v `search`); 404 → „Nabídka není dostupná“ („Nabídka neexistuje nebo k ní nemáte přístup.“). Nasazení na dev.
 - Vyhledávání a tržiště nabídek (US-05), vyřízení poptávek a sdílení kontaktů (US-08–US-10).
 - Odeslání poptávky z detailu je UC-07 (`POST /offers/:offerId/inquiries`); detail jen sděluje `canSendInquiry`.
 - Notifikace.

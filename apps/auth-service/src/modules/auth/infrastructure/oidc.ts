@@ -135,7 +135,10 @@ export function oidcProvider(
         subject: claims.sub,
         givenName,
         familyName,
-        email: claims.email ?? null,
+        // Adresu nad 254 znaků (RFC 5321) neukládáme: nový účet vznikne bez e-mailu a jeho
+        // registrační událost nepřeroste limit zprávy. Existující účet se nemění (upsert jen
+        // při vložení), takže přihlášení nikoho nezablokuje a čtecí schémata limit nemají.
+        email: claims.email && claims.email.length <= 254 ? claims.email : null,
       };
     },
   };

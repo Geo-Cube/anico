@@ -1,26 +1,10 @@
 import { z } from 'zod';
 
-export const CreateBreedingPlanSchema = z.strictObject({
-  name: z.string().trim().min(1).max(120),
-});
-
-export const BreedingPlanSchema = CreateBreedingPlanSchema.extend({
-  id: z.string().regex(/^[a-f\d]{24}$/i),
-});
-
-export type CreateBreedingPlanInput = z.infer<typeof CreateBreedingPlanSchema>;
-export type BreedingPlanResponse = z.infer<typeof BreedingPlanSchema>;
-
 export const ServiceHealthResponseSchema = z.strictObject({
   status: z.literal('ok'),
   service: z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-service$/),
 });
 export type ServiceHealthResponse = z.infer<typeof ServiceHealthResponseSchema>;
-
-export const HealthResponseSchema = ServiceHealthResponseSchema.extend({
-  service: z.literal('breeding-service'),
-});
-export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 // Starter contract for generated modules. Add domain-specific contracts when
 // replacing the example record with the service's real business model.
@@ -262,11 +246,24 @@ export {
   ANIMAL_VERIFIED_BREEDERS_CONSUMER,
   BREEDER_VERIFIED_STREAM,
   BREEDER_VERIFIED_SUBJECT,
-  BreederVerifiedDataSchema,
   BreederVerifiedEventSchema,
-  type BreederVerifiedData,
+  BreederVerifiedEventV1Schema,
+  BreederVerifiedEventV2Schema,
   type BreederVerifiedEvent,
+  type BreederVerifiedEventV1,
+  type BreederVerifiedEventV2,
 } from './breeder-verification.js';
+
+export {
+  BREEDER_CONTACT_QUEUE,
+  BREEDER_CONTACT_SUBJECT,
+  BreederContactReplySchema,
+  BreederContactRequestSchema,
+  BreederContactSchema,
+  type BreederContact,
+  type BreederContactReply,
+  type BreederContactRequest,
+} from './breeder-contact.js';
 
 export {
   AnimalSpeciesSchema,
@@ -284,6 +281,8 @@ export {
   AnimalPhotoListSchema,
   AnimalDocumentsStateSchema,
   animalBreeds,
+  animalSpecies,
+  animalSpeciesName,
   todayInCzechia,
   AnimalPhotoSizeSchema,
   ANIMAL_PHOTO_MAX_EDGE,
@@ -335,10 +334,22 @@ export {
   OfferStatusSchema,
   InquiryIdSchema,
   InquiryStatusSchema,
+  InquiryRecordStatusSchema,
+  InquiryExpiryReasonSchema,
   MAX_INQUIRY_MESSAGE_LENGTH,
   CreateInquirySchema,
   InquirySchema,
-  SubmitInquiryResponseSchema,
+  SentInquirySchema,
+  InquiryCounterpartyRoleSchema,
+  InquiryContactSchema,
+  ReceivedInquiryListItemSchema,
+  ReceivedInquiryListSchema,
+  SentInquiryListItemSchema,
+  SentInquiryListSchema,
+  SentInquiryDetailSchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListQuerySchema,
+  SentInquiryListQuerySchema,
   MAX_OFFER_MESSAGE_LENGTH,
   CreateOfferSchema,
   OfferSchema,
@@ -354,9 +365,21 @@ export {
   type InquiryUnavailableReason,
   type OfferDetail,
   type InquiryStatus,
+  type InquiryRecordStatus,
+  type InquiryExpiryReason,
   type CreateInquiryInput,
   type Inquiry,
-  type SubmitInquiryResponse,
+  type SentInquiry,
+  type InquiryCounterpartyRole,
+  type InquiryContact,
+  type ReceivedInquiryListItem,
+  type ReceivedInquiryList,
+  type SentInquiryListItem,
+  type SentInquiryList,
+  type SentInquiryDetail,
+  type ReceivedInquiryDetail,
+  type ReceivedInquiryListQuery,
+  type SentInquiryListQuery,
   type CreateOfferInput,
   type Offer,
   type MyOffer,

@@ -46,11 +46,10 @@ export function loadRemoteWorkspaces(root, name) {
 }
 
 export function loadPersonalEnvironment(root, directory) {
-  for (const file of new Set([
+  for (const file of [
     join(root, '.env.remote.local'),
     join(directory, '.env.remote.local'),
-    join(root, 'apps/breeding-service/.env.remote.local'),
-  ])) {
+  ]) {
     try {
       return readFileSync(file, 'utf8');
     } catch (error) {
@@ -61,7 +60,7 @@ export function loadPersonalEnvironment(root, directory) {
     }
   }
   throw new Error(
-    'Missing personal .env.remote.local; save your existing private file at the repository root or in the selected service',
+    'Missing personal .env.remote.local; move your existing private file (also one left in a removed service folder) to ./.env.remote.local at the repository root, or save it in the selected service',
   );
 }
 

@@ -15,8 +15,8 @@ def inspect(name):
     return json.loads(result.stdout)[0] if result.returncode == 0 else None
 
 
-REPOSITORIES = {'backend': 'breeding-service', 'frontend': 'frontend', 'auth': 'auth-service',
-                'animal': 'animal-service', 'breeder': 'breeder-service'}
+REPOSITORIES = {'frontend': 'frontend', 'auth': 'auth-service', 'animal': 'animal-service',
+                'breeder': 'breeder-service'}
 
 
 def request(path):
@@ -33,12 +33,11 @@ def wait_healthy(names):
     raise RuntimeError('Development containers did not become healthy; inspect Coolify')
 
 
-# Povinné komponenty určuje release manifest požadované revize, ne existence kontejnerů.
+# Release musí obsahovat všechny čtyři komponenty; kontejnery se ověřují proti jeho manifestu.
 frontend = wait_healthy(['frontend'])['frontend']
 release = json.loads(request('/anico-release-' + frontend['Config']['Labels']['com.anico.revision'] + '.json'))
-names = [name for name, repository in REPOSITORIES.items() if repository in release['images']]
-assert {'backend', 'frontend', 'auth'} <= set(names), 'Release manifest misses a required component'
-containers = wait_healthy(names)
+assert set(release['images']) == set(REPOSITORIES.values()), 'Release manifest does not match required components'
+containers = wait_healthy(list(REPOSITORIES))
 
 revisions = set()
 for name, container in containers.items():
@@ -69,15 +68,6 @@ for name, container in containers.items():
         assert 'anico-dev-events' not in networks
         assert 'anico-dev-data' not in networks
         assert not any(value.startswith('MONGODB_URI=') for value in container['Config']['Env'])
-    elif name == 'backend':
-        assert 'anico-dev-events' not in networks
-        assert 'anico-dev-data' in networks
-        assert not any(value.startswith('MONGODB_URI=') for value in container['Config']['Env'])
-        assert any(mount['Destination'] == '/run/secrets/dev-mongodb-uri' and not mount['RW'] for mount in container['Mounts'])
-        uri = urlsplit(subprocess.check_output(['docker', 'exec', 'backend-' + identity, 'cat', '/run/secrets/dev-mongodb-uri'], text=True).strip())
-        assert uri.hostname == 'anico-dev-mongodb'
-        assert uri.username == 'anico_dev_app'
-        assert uri.path == '/anico_breeding'
     elif name in ('animal', 'breeder'):
         assert 'anico-dev-events' in networks
         broker_secret = '/run/secrets/' + name + '-verification-broker-json'
@@ -108,11 +98,13 @@ for name, container in containers.items():
 assert len(revisions) == 1, 'Mixed release revisions'
 
 assert '<html' in request('/').lower()
-assert json.loads(request('/api/ready'))['status'] == 'ok'
+for name in ('animal', 'breeder'):
+    assert json.loads(request('/api/' + name + '/ready'))['status'] == 'ok'
+# Neznámé /api cesty nesmí skončit v SPA fallbacku (index.html s HTTP 200).
+unknown = subprocess.run(['docker', 'exec', 'coolify-proxy', 'wget', '-qO-', '--header=Host: dev.anico.online',
+                          'http://127.0.0.1/api/unknown'], capture_output=True, text=True)
+assert unknown.returncode != 0 and '404' in unknown.stderr, 'Unknown /api path is not 404'
 assert release['revision'] in revisions
 for name, container in containers.items():
     assert release['images'][REPOSITORIES[name]] == container['Config']['Image']
-for name in ('animal', 'breeder'):
-    if name in containers:
-        assert json.loads(request('/api/' + name + '/ready'))['status'] == 'ok'
 print('Verified healthy matching dev images, frontend and API readiness routing, non-root/read-only containers, private ports and separate DB credentials/networks.')

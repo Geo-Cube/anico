@@ -5,7 +5,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, FileText, FileUp, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { animalKey, animalQuery } from '@/features/animals/api';
 import type { ResultState } from '@/features/animals/ResultMessage';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
@@ -125,6 +125,8 @@ export function DocumentUploadPage() {
         missingTypes > 0 && 'Ke každému souboru vyberte typ dokladu.',
       ].filter((problem): problem is string => Boolean(problem))
     : [];
+
+  if (animal.data?.active === false) return <Navigate to={detail} replace />;
 
   return (
     <section className="mx-auto max-w-3xl space-y-8">

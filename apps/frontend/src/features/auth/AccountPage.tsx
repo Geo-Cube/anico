@@ -2,6 +2,7 @@ import { LoginErrorCodeSchema, type AuthProvider } from '@anico/shared-schemas';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CheckCircle2, ExternalLink, Link2, TriangleAlert } from 'lucide-react';
 import { useSearchParams } from 'react-router';
+import { useBreederAccount } from '@/features/verification/api';
 import { VerificationStatusCard } from '@/features/verification/VerificationStatusCard';
 import { cn } from '@/shared/lib/cn';
 import { isApiError } from '@/shared/lib/http';
@@ -30,6 +31,14 @@ export function AccountPage() {
     onSuccess: (url) => window.location.assign(url),
   });
   const { identity, linkedProviders } = session;
+  // Uložený profil chovatele má přednost; identita přihlášení je jen záloha
+  // (např. administrátor bez chovatelského účtu).
+  const profile = useBreederAccount().account.data;
+  const storedName = [profile?.firstName, profile?.lastName]
+    .filter(Boolean)
+    .join(' ');
+  const shownName = storedName || displayName(identity);
+  const shownEmail = profile?.emailAddress ?? identity.email ?? '—';
   // Apple linking is not supported by auth-service.
   const linkable = (providers.data ?? []).filter(
     (provider) => provider !== 'apple' && !linkedProviders.includes(provider),
@@ -62,12 +71,12 @@ export function AccountPage() {
         </h2>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs text-muted-foreground">Jméno</dt>
-            <dd className="mt-0.5 font-medium">{displayName(identity)}</dd>
+            <dt className="text-xs text-muted-foreground">Jméno a příjmení</dt>
+            <dd className="mt-0.5 font-medium">{shownName}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">E-mail</dt>
-            <dd className="mt-0.5 font-medium">{identity.email ?? '—'}</dd>
+            <dd className="mt-0.5 font-medium">{shownEmail}</dd>
           </div>
         </dl>
       </Card>

@@ -9,8 +9,9 @@ pracují jen s vlastními zvířaty přihlášeného chovatele s ověřeným ú�
 - `application`: use cases a společná kontrola ověřeného chovatele
   (`verified-breeder.ts`, používá ji i modul `documents`), bez Expressu a Mongoose.
 - `infrastructure`: Mongoose adaptér kolekce `animals` (profil a fotografie jedním
-  podmíněným zápisem podle `profileRevision`), dotaz na breeder-service
-  (`GET /breeders/me`).
+  podmíněným zápisem podle `profileRevision`, filtr seznamu podle odvozeného stavu dokladů
+  přímo v databázi, smazání jen bez nabídek v témže `findOneAndDelete`), dotaz na
+  breeder-service (`GET /breeders/me`).
 - `http`: routy, JSON nebo multipart tělo a validace přes sdílené Zod kontrakty.
 
 Soubory fotografií ukládá `src/files/gridfs-file-storage.ts` do bucketu `animalPhotos`, jejich

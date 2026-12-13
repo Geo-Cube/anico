@@ -36,11 +36,26 @@ export const verificationBrokerCredentialsSchema = z.strictObject({
 export type VerificationBrokerCredentials = z.infer<
   typeof verificationBrokerCredentialsSchema
 >;
+
+/** Přihlašovací údaje účtu `animal-consumer` ze souboru `ANIMAL_VERIFICATION_BROKER_FILE`. */
+export async function readVerificationBrokerCredentials(
+  file: string,
+): Promise<VerificationBrokerCredentials> {
+  try {
+    return verificationBrokerCredentialsSchema.parse(
+      JSON.parse(await readFile(file, 'utf8')),
+    );
+  } catch {
+    throw new Error('Invalid animal verification broker credentials file');
+  }
+}
+
 interface Logger {
   warn(message: string): void;
   error(message: string): void;
 }
 export interface VerificationConsumer {
+  isReady(): boolean;
   close(): Promise<void>;
 }
 
@@ -85,10 +100,17 @@ export function natsVerificationConsumer(options: {
           BREEDER_VERIFIED_STREAM,
           ANIMAL_VERIFIED_BREEDERS_CONSUMER,
         );
+        // close() během připojování: pull nezačne, zpráva zůstane dalšímu consumerovi.
+        if (stopping) break;
         messages = await consumer.consume({ max_messages: 1 });
         delay = 250;
         for await (const message of messages) {
-          if (stopping) break;
+          if (stopping) {
+            // Doručená, ale nezpracovaná zpráva by jinak čekala na ack_wait (30 s).
+            message.nak();
+            await connection.flush();
+            break;
+          }
           let event: BreederVerifiedEvent;
           try {
             event = BreederVerifiedEventSchema.parse(
@@ -129,6 +151,7 @@ export function natsVerificationConsumer(options: {
     }
   })();
   return {
+    isReady: () => !stopping && messages !== undefined,
     async close() {
       stopping = true;
       wake?.();
@@ -147,15 +170,10 @@ export async function configuredVerificationConsumer(options: {
     options.logger.warn(
       'ANIMAL_VERIFICATION_BROKER_FILE is not set; serving stored breeder projection without consumer',
     );
-    return { close: async () => undefined };
+    return { isReady: () => true, close: async () => undefined };
   }
-  let credentials: VerificationBrokerCredentials;
-  try {
-    credentials = verificationBrokerCredentialsSchema.parse(
-      JSON.parse(await readFile(options.file, 'utf8')),
-    );
-  } catch {
-    throw new Error('Invalid animal verification broker credentials file');
-  }
-  return natsVerificationConsumer({ ...options, credentials });
+  return natsVerificationConsumer({
+    ...options,
+    credentials: await readVerificationBrokerCredentials(options.file),
+  });
 }

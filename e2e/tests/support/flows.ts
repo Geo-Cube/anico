@@ -46,9 +46,14 @@ export async function createTestBreeder(
 /** Chovatel podá žádost o ověření s certifikátem (PDF) z přehledu. */
 export async function submitVerificationRequest(breeder: Breeder) {
   const { page } = breeder;
-  await page.goto('/');
+  // Navigace v aplikaci, ne `page.goto`: každé načtení stránky stojí požadavek
+  // na limitovanou auth-service (120/min na IP, e2e/README.md).
+  await page
+    .getByRole('navigation', { name: 'Hlavní navigace' })
+    .getByRole('link', { name: 'Přehled' })
+    .click();
   await expect(
-    page.getByRole('heading', { name: 'Účet neověřen' }),
+    page.getByRole('heading', { name: 'Zatím neověřený' }),
   ).toBeVisible();
   await page.getByRole('link', { name: 'Podat žádost o ověření' }).click();
   await expect(
@@ -149,17 +154,56 @@ export async function createAnimal(breeder: Breeder, name: string) {
   return id!;
 }
 
-/** Celé UC-01 až po odemčení zvířat – příprava pro UC-02/UC-03 a autorizaci. */
-export async function verifiedBreeder(
-  actor: Page,
-  admin: Page,
-  familyName: string,
+/**
+ * US-04 ve frontendu: z detailu právě založeného zvířete (`createAnimal`) vlastník
+ * zveřejní nabídku ihned a bez konce; vrací její ID z odkazu v Mých nabídkách.
+ */
+export async function createOffer(
+  breeder: Breeder,
+  animalName: string,
+  regionId = 'praha',
 ) {
-  const breeder = await createTestBreeder(actor, familyName);
-  await submitVerificationRequest(breeder);
-  await decideVerificationRequest(admin, breeder.fullName, {
-    decision: 'approve',
+  const { page } = breeder;
+  await page.getByRole('link', { name: 'Zveřejnit nabídku' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Zveřejnit nabídku' }),
+  ).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Ihned' })).toBeChecked();
+  await page.getByRole('combobox', { name: 'Kraj' }).selectOption(regionId);
+  await page.getByRole('textbox', { name: 'Zpráva' }).fill('Nabízím krytí.');
+  await page.getByRole('button', { name: 'Zveřejnit nabídku' }).click();
+  await expect(
+    page.getByText(`Nabídka zvířete ${animalName} byla zveřejněna.`),
+  ).toBeVisible();
+  await expect(page).toHaveURL('/moje-nabidky');
+  const item = page.getByRole('listitem').filter({ hasText: animalName });
+  await expect(item.getByText('Aktivní')).toBeVisible();
+  const href = await item
+    .getByRole('link', { name: animalName })
+    .getAttribute('href');
+  const id = /^\/nabidky\/([a-f0-9]{24})$/.exec(href ?? '')?.[1];
+  expect(id).toBeTruthy();
+  return id!;
+}
+
+/** US-04 ve frontendu: vlastník stáhne nabídku z Mých nabídek (navigací, bez reloadu). */
+export async function withdrawOffer(breeder: Breeder, animalName: string) {
+  const { page } = breeder;
+  await page
+    .getByRole('navigation', { name: 'Hlavní navigace' })
+    .getByRole('link', { name: 'Moje nabídky' })
+    .click();
+  const item = page.getByRole('listitem').filter({ hasText: animalName });
+  await item.getByRole('button', { name: 'Stáhnout nabídku' }).click();
+  const dialog = page.getByRole('dialog', {
+    name: `Stáhnout nabídku zvířete ${animalName}?`,
   });
-  await waitForAnimalAccess(breeder);
-  return breeder;
+  await dialog.getByRole('button', { name: 'Stáhnout nabídku' }).click();
+  await expect(
+    page.getByText(`Nabídka zvířete ${animalName} byla stažena.`),
+  ).toBeVisible();
+  await expect(item.getByText('Stažená')).toBeVisible();
+  await expect(
+    item.getByRole('button', { name: 'Stáhnout nabídku' }),
+  ).toHaveCount(0);
 }

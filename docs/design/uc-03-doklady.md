@@ -84,7 +84,8 @@ Stav k 6. 11. 2026 po zrušení R7. Nic z toho neblokuje DoD UC-03; pořadí nen
 
 **Doména a API**
 
-5. ~~**Číslo čipu**~~ – hotovo v UC-02: `microchipNumber` je u zvířete i v položce fronty admina.
+5. ~~**Číslo čipu**~~ – hotovo v UC-02: `microchipNumber` je u zvířete i v položce fronty admina. Je jen
+   informační; jeho absence posouzení dokladu nebrání (ADR-0005 bod 7).
 6. **Filtr zvířat podle stavu dokladů (UC-03/7):** Všechna / Ověřená / K posouzení / Zamítnutá / Nedoložená.
    Stav je odvozený (`documentsState`), API výpisu zvířat ho zatím nevrací ani podle něj nefiltruje.
 7. ~~**Ověření chovatele u správy zvířat**~~ – hotovo v UC-02 (ADR-0006 bod 5).
@@ -118,9 +119,18 @@ Stav k 6. 11. 2026 po zrušení R7. Nic z toho neblokuje DoD UC-03; pořadí nen
   `/zvirata/:id/doklady/:documentId/doplnit` (WF 09). „Doplnit doklad“ je jen u `isCurrent` verze ve stavu
   `REJECTED`; jinak stránka doplnění vysvětlí, proč nelze. Výsledek podání je zavíratelná zpráva na detailu.
 - **Administrátor** (`/administrace/chovatele/doklady`, role `admin`/`owner`): fronta (WF 04) s číslem čipu
-  (chybějící zvýrazněno), detail `doklady/:animalId/:documentId` s historií řady včetně dřívějších důvodů zamítnutí
+  (chybějící neutrálně „Neuvedeno“), detail `doklady/:animalId/:documentId` s historií řady včetně dřívějších důvodů zamítnutí
   (WF 05), schválení po potvrzení v dialogu, zamítnutí s povinným důvodem do 500 znaků (WF 06), po uložení
-  návrat do fronty se zavíratelnou zprávou (WF 07). 409 (A4) zobrazí uložený výsledek. Údaje o zvířeti (jméno,
-  plemeno, číslo čipu, vlastník) detail bere z odpovědi historie, takže funguje i u už posouzeného dokladu.
+  návrat do fronty se zavíratelnou zprávou (WF 07). 409 (A4) zobrazí uložený výsledek. Všechna data zvířete
+  (`DocumentAnimal`: jméno, druh, plemeno, pohlaví, datum narození, barva, hmotnost, město, číslo průkazu
+  původu, číslo čipu, vlastník; nevyplněné „Neuvedeno“) detail bere z odpovědi historie pro kontrolu shody
+  s dokladem, takže funguje i u už posouzeného dokladu. U uvedeného čipu je nápověda k ověření (cmku.cz /
+  ústřední evidence koní).
+- **Chovatel ve frontě a detailu (WF 04/05):** posuzovatel dostává `animal.owner: { firstName, lastName } | null`
+  z projekce `verifiedBreeders` (jméno z události `breeder.verified` verze 2). Fronta ho načte v téže agregaci
+  (`$lookup` podle `ownerUserId` až po `$limit`, bez N+1). Historie dokladu pro posuzovatele dohledá jméno
+  dalším dotazem do lokální projekce. Vlastníkovi zvířete se pole nevrací. Bez jména zobrazí administrace
+  „Neznámý chovatel“ a ID účtu jen jako doplňkový údaj.
+  Archivace brání podání a doplnění dokladu, ale čekající doklady ve frontě zůstávají.
 - Soubory se otevírají i stahují přes `fetch` jako blob (`useFileDownload`), aby chyba oprávnění skončila
   zprávou ve stránce. Názvy typů: Průkaz původu, Výsledky zdravotních vyšetření, Doklad o chovnosti.

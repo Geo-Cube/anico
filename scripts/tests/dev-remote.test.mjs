@@ -102,7 +102,7 @@ test('selected service reuses credentials/authSource but isolates database and a
     remoteArguments(['--service=auth', '--use-running-tunnel']).reuse,
     true,
   );
-  for (const value of ['../auth', '@anico/auth', 'auth;echo'])
+  for (const value of [undefined, '../auth', '@anico/auth', 'auth;echo'])
     assert.throws(() => remoteServiceName(value));
   assert.throws(() =>
     remoteServiceMetadata(

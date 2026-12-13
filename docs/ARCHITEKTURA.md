@@ -1,19 +1,18 @@
 # Kde má být nový kód
 
-| Složka                    | Odpovědnost                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| `apps/frontend`           | React UI, TypeScript, Vite                                                            |
-| `apps/auth-service`       | OIDC přihlášení, účty, relace a role                                                  |
-| `apps/animal-service`     | Zvířata a fotografie UC-02, doklady UC-03 (verze, posouzení); nasazená na devu        |
-| `apps/breeder-service`    | Backend UC-01: profil a ověření chovatele; nasazený na devu, napojená UI administrace |
-| `packages/auth`           | Ověření aplikační identity v backendových službách                                    |
-| `apps/tvoje-service`      | Tvoje samostatná Express mikroservisa, Mongoose, Pino                                 |
-| `packages/shared-schemas` | Zod schémata a odvozené typy pro API                                                  |
-| `infrastructure`          | Cloud, server a nasazování; není aplikační doména                                     |
+| Složka                    | Odpovědnost                                                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `apps/frontend`           | React UI, TypeScript, Vite                                                                                                  |
+| `apps/auth-service`       | OIDC přihlášení, účty, relace a role                                                                                        |
+| `apps/animal-service`     | Zvířata a fotografie UC-02, doklady UC-03, nabídky US-04–US-06, poptávky UC-07 a kontakt UC-10                              |
+| `apps/breeder-service`    | Backend UC-01: profil a ověření chovatele; nasazený na devu, napojená UI administrace; odpovídá na dotaz na kontakt (UC-10) |
+| `packages/auth`           | Ověření aplikační identity v backendových službách                                                                          |
+| `apps/tvoje-service`      | Tvoje samostatná Express mikroservisa, Mongoose, Pino                                                                       |
+| `packages/shared-schemas` | Zod schémata a odvozené typy pro API                                                                                        |
+| `infrastructure`          | Cloud, server a nasazování; není aplikační doména                                                                           |
 
-`tvoje-service` je zástupný název vlastní služby. Ukázková `breeding-service`
-slouží jako příklad; nové mikroservisy vytvářej samostatně v `apps/` generátorem.
-`breeder-service` je samostatná doménová služba, nikoli přejmenování `breeding-service`.
+`tvoje-service` je zástupný název vlastní služby; nové mikroservisy vytvářej
+samostatně v `apps/` generátorem. `breeder-service` je samostatná doménová služba.
 Přihlášení dál zajišťuje sdílená `auth-service`; backend UC-01 ověřuje JWT přes
 `@anico/auth` a používá ověřené `req.auth.userId`. Dokončení onboardingového profilu
 zatím nemá vlastní endpoint. Notifikátor rozhodnutí je pouze vývojový log, e-maily nedoručuje.
@@ -26,6 +25,12 @@ publisher ji doručuje do NATS JetStream. Animal durable pull consumer plní vla
 Výpadek brokeru nepřeruší používání uložené projekce. Kontrakt události je v
 `packages/shared-schemas/src/breeder-verification.ts`; doručování, backfill a provoz popisuje
 [ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md).
+
+Jedinou synchronní výjimkou je kontakt protistrany schválené poptávky (UC-10). animal-service rozhodne
+o oprávnění a pak se přes NATS request-reply (`anico.dev.breeder.contact.get.v1`) zeptá breeder-service
+na aktuální jméno, e-mail a název stanice. Nic se neukládá ani necachuje, nový HTTP endpoint mezi
+službami nevzniká a při výpadku breeder-service vrací kontakt 503
+([ADR-0010](adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
 
 Npm workspaces propojí balíčky, Turborepo řídí pořadí buildů.
 Všichni používáme jeden kořenový `package-lock.json`.
@@ -51,13 +56,17 @@ tests/unit/
 tests/integration/
 ```
 
-Stávající breeding-service má technické health routy zatím přímo v `app.ts`;
-šablona je pro nové služby odděluje do `health/`. Propojení generovaných
+Šablona pro nové služby odděluje technické health routy do `health/`. Propojení generovaných
 doménových modulů je v `src/modules/index.ts`.
 
 Doména a use cases nezávisí na Expressu, MongoDB ani Zodu. `server.ts`
 vloží konkrétní implementaci repository. HTTP adaptér validuje vstup a volá use case;
 DB adaptér řeší persistenci. Návrh přejmenování na `abl`/`dao` zatím není schválený.
+
+V `animal-service` sdílí moduly zvířat, dokladů a nabídek kolekci přes `src/database/animal-model.ts`
+(ADR-0005, ADR-0008), nikoli přes import cizího repozitáře. Testy nabídek mají samostatné
+`tests/unit/` (doména a aplikační operace), `tests/http/` (skutečné HTTP a MongoDB),
+`tests/integration/` (úložiště a migrace) a `tests/support/` (sdílené přípravky).
 
 Novou doménovou funkci přidej do odpovídajícího modulu, nikoli do globálního
 adresáře všech controllerů. Další modul vytvoří `npm run module:new -- --args animal feeding`.

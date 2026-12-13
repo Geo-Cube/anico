@@ -141,7 +141,6 @@ test(
             ...createApiProxy(
               [{ name: 'animal-service', port: localPort }],
               'animal-service',
-              { alias: false },
             ),
             ...remote.proxy,
           },
@@ -178,8 +177,6 @@ test(
       assert.ok(!requests[1].headers.cookie.includes('CF_Authorization'));
       assert.equal(shared.headers.get('cf-access-token'), null);
       assert.ok(!shared.headers.get('set-cookie').includes('CF_Authorization'));
-      const legacy = await fetch(origin + '/api/health');
-      assert.equal((await legacy.json()).name, 'remote');
       const forbidden = await fetch(origin + '/api/auth/forbidden');
       assert.equal(forbidden.status, 403);
       assert.deepEqual(await forbidden.json(), {

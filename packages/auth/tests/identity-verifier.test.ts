@@ -65,6 +65,18 @@ describe('createIdentityVerifier', () => {
     await expect(verify(token)).resolves.toEqual(identity);
   });
 
+  it('přijme identitu se starším e-mailem delším než 254 znaků', async () => {
+    const identity = {
+      ...testIdentity(),
+      email: `${'x'.repeat(255)}@example.test`,
+    };
+    const { token } = await sign({
+      payload: { identity },
+      sub: identity.userId,
+    });
+    await expect(verify(token)).resolves.toEqual(identity);
+  });
+
   it.each([
     ['jiný typ tokenu', { typ: 'JWT' }],
     ['jiný vydavatel', { issuer: 'https://evil.example.test' }],

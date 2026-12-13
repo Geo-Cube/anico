@@ -32,6 +32,7 @@ describe('OIDC protocol adapters', () => {
           'https://dev.example.test/api/auth/login/' + provider + '/callback';
       let badNonce = false;
       let badSignature = false;
+      let email = 'person@example.test';
       let posted: URLSearchParams | undefined;
       const folder = await mkdtemp(join(tmpdir(), 'anico-apple-key-'));
       const appleKeys = await generateKeyPair('ES256', { extractable: true });
@@ -62,7 +63,7 @@ describe('OIDC protocol adapters', () => {
             posted = new URLSearchParams(String(init?.body));
             const idToken = await new SignJWT({
               nonce: badNonce ? 'wrong-nonce' : nonce,
-              email: 'person@example.test',
+              email,
               ...(provider === 'microsoft'
                 ? { tid: tenant }
                 : { given_name: 'Test' }),
@@ -140,6 +141,16 @@ describe('OIDC protocol adapters', () => {
         expect(identity.provider).toBe(provider);
         if (provider === 'apple') expect(identity.givenName).toBe('Alice');
         expect(posted?.has('code_verifier')).toBe(provider !== 'apple');
+        const longest = `${'x'.repeat(241)}@example.test`;
+        email = longest;
+        expect(
+          (await client.exchange({ ...input, response: response() })).email,
+        ).toBe(longest);
+        email = `x${longest}`;
+        expect(
+          (await client.exchange({ ...input, response: response() })).email,
+        ).toBeNull();
+        email = 'person@example.test';
         badNonce = true;
         await expect(
           client.exchange({ ...input, response: response() }),

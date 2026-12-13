@@ -53,10 +53,6 @@ const SAVED_TEXT = {
 
 type DecisionKind = 'approve' | 'reject' | 'return';
 
-/** E-maily se zatím nedoručují (notifikátor jen loguje); zpráva je simulace. */
-const EMAIL_SIMULATION_TEXT =
-  'E-mail s výsledkem byl odeslán chovateli (simulace, skutečné e-maily se zatím neodesílají).';
-
 const DECISION_ERROR_TEXTS: ErrorTexts = {
   statuses: {
     403: 'K posuzování žádostí nemáte oprávnění.',
@@ -137,7 +133,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
       if (!session.isCurrent()) return;
       if (saved.status === 'PENDING') return;
       const notice: DecisionNoticeState = {
-        notice: `${SAVED_TEXT[saved.status]} ${EMAIL_SIMULATION_TEXT}`,
+        notice: SAVED_TEXT[saved.status],
       };
       void navigate(
         { pathname: '..', search: PENDING_QUEUE_SEARCH },
@@ -232,9 +228,17 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
             <dd>{breeder.breedingStationNumber ?? 'Neuvedeno'}</dd>
             <dt className="font-semibold">Odesláno</dt>
             <dd>
-              <DateTime value={request.lastSubmittedAt} />
-              {request.revision > 1 && ` (verze ${request.revision})`}
+              <DateTime value={request.submittedAt} />
             </dd>
+            {request.lastSubmittedAt !== request.submittedAt && (
+              <>
+                <dt className="font-semibold">Naposledy odesláno</dt>
+                <dd>
+                  <DateTime value={request.lastSubmittedAt} />
+                  {request.revision > 1 && ` (verze ${request.revision})`}
+                </dd>
+              </>
+            )}
           </dl>
         </Card>
 
@@ -403,7 +407,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
         error={dialog?.kind === 'reject' ? decisionErrorMessage : null}
         title="Zamítnout žádost"
         placeholder="Např.: Na certifikátu není čitelné registrační číslo stanice."
-        note="Důvod se zobrazí u výsledku posouzení a v e-mailu pro chovatele."
+        note="Důvod se chovateli zobrazí u výsledku posouzení. Zamítnutí je konečné."
         onClose={() => setOpenDialog(null)}
         onConfirm={(reason) =>
           dialog &&
@@ -420,7 +424,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
         error={dialog?.kind === 'return' ? decisionErrorMessage : null}
         title="Vrátit žádost k doplnění"
         placeholder="Např.: Nahrajte čitelný sken certifikátu včetně registračního čísla stanice."
-        note="Důvod uvidí chovatel u žádosti a v e-mailu; podle něj žádost opraví a odešle znovu."
+        note="Důvod uvidí chovatel u žádosti; podle něj žádost opraví a odešle znovu."
         onClose={() => setOpenDialog(null)}
         onConfirm={(reason) =>
           dialog &&

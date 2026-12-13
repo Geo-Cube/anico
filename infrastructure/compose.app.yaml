@@ -20,29 +20,6 @@ services:
       retries: 10
     restart: unless-stopped
 
-  breeding-service:
-    image: anico/breeding-service:local
-    build:
-      context: ..
-      dockerfile: apps/breeding-service/Dockerfile
-    environment:
-      MONGODB_URI: mongodb://mongodb:27017/anico_breeding
-      LOG_LEVEL: info
-      APP_ENV: local
-      MIGRATE_ON_START: 'true'
-    ports:
-      - '127.0.0.1:${ANICO_BACKEND_PORT:-3000}:3000'
-    depends_on:
-      mongodb:
-        condition: service_healthy
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    stop_grace_period: 15s
-    restart: unless-stopped
-
   frontend:
     image: anico/frontend:local
     build:

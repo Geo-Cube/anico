@@ -34,7 +34,7 @@ v terminálu pomocí **Ctrl+C**. Na Windows při chybě `npm.ps1` napiš `npm.cm
 **Děláš backend?** Od správce potřebuješ osobní `.env.remote.local`, přesný název své služby
 a oprávnění k její DB. Místo `dev:frontend` spusť například
 `npm run dev:fullstack -- --service animal-service`, pouze pokud tuto službu máš ve své větvi.
-Novou službu vytvoří [generátor](NOVA-SLUZBA.md); nevkládej ji do ukázkové `breeding-service`.
+Novou službu vytvoří [generátor](NOVA-SLUZBA.md) jako samostatnou `apps/tvoje-service`.
 Přihlášení obstará týmový dev, proto jako svou službu nevybírej `auth-service`.
 Chybějící přístup nebo DB řeš se správcem; hesla nekopíruj od kolegy ani je neposílej do Gitu.
 
@@ -95,9 +95,11 @@ službu, nikoli `auth-service`; kolegové nepotřebují OAuth secrets ani lokál
 
 **Backend / fullstack:** od správce si vyžádej svůj soubor `.env.remote.local`
 a ulož jej do kořene. Soubor v `apps/tvoje-service/.env.remote.local` funguje také.
+Soubor ze smazané složky `apps/breeding-service/` přesuň do kořenového `./.env.remote.local`.
 Na macOS/Linuxu nastav `chmod 600 .env.remote.local`; na Windows tento krok vynech.
 Jeden soubor stačí pro služby, ke kterým máš přidělená osobní DB oprávnění.
 
+Bez `--service` kontroluje `npm run doctor` jen Node a npm; `--local` vyžaduje `--service`.
 Diagnostika UI: `npm run doctor -- --frontend`.
 Diagnostika backendu i UI: `npm run doctor -- --service animal --frontend`.
 V PowerShellu můžeš používat `npm.cmd` místo `npm`.
@@ -150,8 +152,8 @@ Auth testy si navíc automaticky připraví dočasný NATS broker z ověřené b
 
 ## 3. Kam psát kód
 
-**`tvoje-service` nahraď názvem své služby. Ukázková `breeding-service` není místo
-pro další mikroservisy.** Vlastní službu založ generátorem z návodu níže.
+**`tvoje-service` nahraď názvem své služby.** Každá mikroservisa má vlastní složku;
+založ ji generátorem z návodu níže.
 
 | Co měním              | Složka                                  |
 | --------------------- | --------------------------------------- |
@@ -162,8 +164,7 @@ pro další mikroservisy.** Vlastní službu založ generátorem z návodu níž
 Podrobnosti: [architektura](ARCHITEKTURA.md), [generátory](NOVA-SLUZBA.md).
 Používej relativní API cesty `/api/NAZEV_SLUZBY`, například `/api/animal`. Konkrétní cestu určuje router služby;
 generovaná předloha používá `GET` a `POST` přímo na `/api/animal`.
-Současný nasazený breeding backend ještě používá historické `/api/breeding-plans`,
-`/api/health` a `/api/ready`; nové cloudové prefixy se nastavují podle
+Neznámé `/api/...` cesty vrací 404; nové cloudové prefixy se nastavují podle
 [návodu pro službu](NOVA-SLUZBA.md#lokální-api).
 V režimu fullstack se přesměruje jen vybraná služba. Při její chybě se požadavek
 nepřepne na společná data. Další API zůstávají na týmovém devu.

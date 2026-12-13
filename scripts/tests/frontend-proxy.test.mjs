@@ -16,7 +16,7 @@ test('proxy discovers only public local service metadata and rejects invalid por
   const root = await mkdtemp(join(tmpdir(), 'anico-proxy-config-'));
   try {
     for (const name of [
-      'breeding-service',
+      'breeder-service',
       'animal-service',
       'frontend',
       '.anico-scaffold-test',
@@ -34,7 +34,7 @@ test('proxy discovers only public local service metadata and rejects invalid por
       );
       await writeFile(
         join(folder, '.env.example'),
-        `PORT=${name === 'breeding-service' ? 3000 : 3001}\n`,
+        `PORT=${name === 'breeder-service' ? 3000 : 3001}\n`,
       );
       await writeFile(
         join(folder, '.env'),
@@ -46,12 +46,15 @@ test('proxy discovers only public local service metadata and rejects invalid por
     );
     assert.deepEqual(services, [
       { name: 'animal-service', port: 3001 },
-      { name: 'breeding-service', port: 3000 },
+      { name: 'breeder-service', port: 3000 },
     ]);
     assert.throws(() => createApiProxy(services, 'missing-service'), /missing/);
     assert.throws(
       () =>
-        createApiProxy([...services, { name: 'other-service', port: 3001 }]),
+        createApiProxy(
+          [...services, { name: 'other-service', port: 3001 }],
+          'animal-service',
+        ),
       /share port/,
     );
     assert.throws(
@@ -81,7 +84,7 @@ test('proxy discovers only public local service metadata and rejects invalid por
 });
 
 test(
-  'real Vite proxy routes prefixes, selected-service alias, queries and POST to the right local backend',
+  'real Vite proxy routes service prefixes, queries and POST to the right local backend',
   { timeout: 30000 },
   async () => {
     const root = await mkdtemp(join(tmpdir(), 'anico-proxy-http-'));
@@ -96,7 +99,7 @@ test(
     try {
       const services = [];
       for (const name of [
-        'breeding-service',
+        'breeder-service',
         'animal-service',
         'animal-care-service',
       ]) {
@@ -130,8 +133,11 @@ test(
         ['/api/animal?limit=1', 'animal-service', '/?limit=1'],
         ['/api/animal/health?probe=1', 'animal-service', '/health?probe=1'],
         ['/api/animal-care/records', 'animal-care-service', '/records'],
-        ['/api/breeding/breeding-plans', 'breeding-service', '/breeding-plans'],
-        ['/api/health', 'animal-service', '/health'],
+        [
+          '/api/breeder/verification-requests',
+          'breeder-service',
+          '/verification-requests',
+        ],
       ]) {
         const response = await fetch(address + path);
         assert.equal(response.status, 200);
@@ -141,6 +147,8 @@ test(
           method: 'GET',
         });
       }
+      // Bez názvu služby se `/api` nesměruje na žádný místní backend.
+      assert.equal((await fetch(address + '/api/health')).status, 404);
       const response = await fetch(address + '/api/animal', {
         method: 'POST',
         body: JSON.stringify({ name: 'Example' }),

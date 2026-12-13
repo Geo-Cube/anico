@@ -98,6 +98,11 @@ const documentAnimal: DocumentAnimal = {
   species: animal.species,
   breedId: animal.breedId,
   sex: animal.sex,
+  birthDate: animal.birthDate,
+  coatColor: 'Šedobílá',
+  weightKg: animal.weightKg,
+  city: animal.city,
+  pedigreeNumber: animal.pedigreeNumber,
   microchipNumber: null,
 };
 const pedigreeHistory: AnimalDocumentHistory = {
@@ -808,6 +813,11 @@ describe('doklady zvířete – chovatel', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
+        'Doklad už byl mezitím doplněn. Zobrazuji aktuální stav.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
         'Tato verze už byla nahrazena novější verzí. Doplnit lze jen aktuální zamítnutou verzi.',
       ),
     ).toBeInTheDocument();
@@ -873,12 +883,18 @@ describe('doklady zvířete – administrátor', () => {
       size: 2048,
     },
   });
+  // posuzovatel dostává u zvířete i jméno chovatele
+  const reviewedAnimal: DocumentAnimal = {
+    ...documentAnimal,
+    owner: { firstName: 'Jana', lastName: 'Nováková' },
+  };
   const review: DocumentReview = {
     document: pendingV3,
-    animal: documentAnimal,
+    animal: reviewedAnimal,
   };
   const history: AnimalDocumentHistory = {
     ...pedigreeHistory,
+    animal: reviewedAnimal,
     versions: [rejectedV1, { ...rejectedV2, isCurrent: false }, pendingV3],
   };
 
@@ -926,6 +942,7 @@ describe('doklady zvířete – administrátor', () => {
     );
     const row = (await screen.findByText('Luna')).closest('tr')!;
     expect(row).toHaveTextContent('Neuvedeno');
+    expect(row).toHaveTextContent('Jana Nováková');
     expect(row).toHaveTextContent('verze 3');
     await userEvent.click(
       within(row).getByRole('link', {
@@ -933,11 +950,12 @@ describe('doklady zvířete – administrátor', () => {
       }),
     );
 
-    expect(
-      await screen.findByText(
-        'Neuvedeno – bez čísla čipu nelze doklad ověřit.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Šedobílá')).toBeInTheDocument();
+    expect(screen.getByText('Chovatel').nextElementSibling).toHaveTextContent(
+      `Jana NovákováID účtu: ${animal.ownerUserId}`,
+    );
+    expect(screen.getByText('Číslo průkazu původu')).toBeInTheDocument();
+    expect(screen.queryByText(/nelze doklad ověřit/)).not.toBeInTheDocument();
     const versions = screen.getByRole('list', { name: 'Historie verzí' });
     expect(within(versions).getAllByRole('listitem')).toHaveLength(3);
     expect(versions).toHaveTextContent('Chybí razítko plemenné knihy.');
@@ -980,14 +998,22 @@ describe('doklady zvířete – administrátor', () => {
       http.get(`${api}/document-reviews`, () =>
         HttpResponse.json({ items: [] }),
       ),
+      // projekce jméno chovatele nezná (událost ověření verze 1)
+      http.get(`${api}/animals/:id/documents/:documentId/history`, () =>
+        HttpResponse.json({
+          ...history,
+          animal: { ...reviewedAnimal, owner: null },
+        }),
+      ),
     );
     renderApp(`/administrace/chovatele/doklady/${animal.id}/${rejectedV1.id}`);
     expect(
       await screen.findByRole('heading', { name: 'Luna' }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText('Neuvedeno – bez čísla čipu nelze doklad ověřit.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Šedobílá')).toBeInTheDocument();
+    expect(screen.getByText('Chovatel').nextElementSibling).toHaveTextContent(
+      `Neznámý chovatelID účtu: ${animal.ownerUserId}`,
+    );
     expect(
       screen.queryByRole('button', { name: 'Schválit doklad' }),
     ).not.toBeInTheDocument();

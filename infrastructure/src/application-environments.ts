@@ -13,8 +13,13 @@ const logLevel = z.enum([
 ]);
 // Proměnné, které už sdílené prostředí nesmí obsahovat; configure:applications je smaže.
 // SENTRY_DSN dostávají jen backendy jako soubor (configure:dev-deployment), sdílená
-// proměnná by se přes Coolify dostala i do frontendu.
-export const RETIRED_APPLICATION_VARIABLES = ['SENTRY_DSN'] as const;
+// proměnná by se přes Coolify dostala i do frontendu; jako override se odmítne.
+// MONGODB_URI žádná aplikace nečte (každá služba má vlastní DB secret soubor);
+// starší uložené applicationVariables ji mohou obsahovat, proto se při čtení zahodí.
+export const RETIRED_APPLICATION_VARIABLES = [
+  'SENTRY_DSN',
+  'MONGODB_URI',
+] as const;
 const environment = z.object({
   sourceBranch: z.string().min(1),
   logLevel,
@@ -25,10 +30,8 @@ export const applicationSettingsSchema = z.object({
   managedDescription: z.literal(
     'Managed by AniCo Ansible: application environments',
   ),
-  databaseName: z.literal('anico_breeding'),
   environments: z.object({ dev: environment, prod: environment }).strict(),
   images: z.object({
-    backend: z.literal('ghcr.io/geo-cube/anico-breeding-service'),
     frontend: z.literal('ghcr.io/geo-cube/anico-frontend'),
   }),
 });
@@ -50,7 +53,11 @@ export function prepareApplicationEnvironments(
         NODE_ENV: 'production',
         APP_ENV: name,
         LOG_LEVEL: defaults.logLevel,
-        ...overrides[name],
+        ...Object.fromEntries(
+          Object.entries(overrides[name]).filter(
+            ([key]) => key !== 'MONGODB_URI',
+          ),
+        ),
       };
       // The dev environment also runs optimized production images.
       z.literal('production').parse(values.NODE_ENV);

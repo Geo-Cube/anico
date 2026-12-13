@@ -386,14 +386,8 @@ function RequestForm({
     if (fileError) found[CERTIFICATE] = fileError;
     setErrors(found);
     if (focusFirstError(found)) return;
-    const parsed = SubmitVerificationRequestSchema.safeParse(input);
-    if (!parsed.success) {
-      // Pojistka: pravidla výše odpovídají schématu, sem by se nemělo dojít.
-      setFailure('Údaje nejsou platné. Zkontrolujte formulář.');
-      return;
-    }
     mutation.mutate({
-      input: parsed.data,
+      input,
       certificate: file,
       submittedSession: sessionGuard(client),
     });

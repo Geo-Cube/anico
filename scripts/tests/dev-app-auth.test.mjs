@@ -252,7 +252,6 @@ test(
       const local = createApiProxy(
         [{ name: 'animal-service', port: Number(new URL(backendOrigin).port) }],
         'animal-service',
-        { alias: false },
       );
       for (const options of Object.values(local))
         options.configure = (server) => proxy.configureLocal(server);

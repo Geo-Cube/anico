@@ -22,4 +22,3 @@ Referenční implementace: `apps/breeder-service/src/modules/breeders/`.
 6. Registrace v `src/app.ts` / `server.ts` (vkládání závislostí).
 
 Nový modul od nuly: `npm run module:new -- --args <služba> <modul>`; pak uprav dle výše uvedeného. Názvy souborů kebab-case, importy s `.js`.
-Pozor: `docs/*` občas uvádí `breeding-service`; aktuální služba je `breeder-service`.

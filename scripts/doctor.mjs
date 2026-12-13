@@ -38,6 +38,8 @@ try {
     },
     strict: true,
   });
+  if (values.local && !values.service)
+    throw new Error('--local requires --service');
   await check('Node version', () => {
     const [major, minor] = process.versions.node.split('.').map(Number);
     if (major < 22 || (major === 22 && minor < 19))
@@ -86,13 +88,11 @@ try {
     if (values.service)
       await check('Selected local API proxy', () => {
         const name = remoteServiceName(values.service);
-        createApiProxy(discoverLocalBackends(root, name), name, {
-          alias: false,
-        });
+        createApiProxy(discoverLocalBackends(root, name), name);
       });
     await check('Frontend port 5173', () => assertAvailablePort(5173));
   }
-  if (values.service || !values.frontend) {
+  if (values.service) {
     const name = remoteServiceName(values.service);
     let service;
     await check(`Workspace ${name}`, () => {

@@ -41,6 +41,15 @@ export const VERIFICATION_REQUEST_PATH = '/overeni-chovatele';
 export const canSubmit = (state: AccountState) =>
   state === 'NOT_SUBMITTED' || state === 'RETURNED';
 
+/** Popisky stavu ověření účtu podle analýzy (WF 01/03/09/10). */
+export const ACCOUNT_STATE_LABEL: Record<AccountState, string> = {
+  NOT_SUBMITTED: 'Zatím neověřený',
+  PENDING: 'K posouzení',
+  RETURNED: 'Vráceno k doplnění',
+  APPROVED: 'Účet ověřený',
+  REJECTED: 'Zamítnuto',
+};
+
 /** Popisek odkazu na formulář, nebo `null`, když žádost nelze podat. */
 export function requestActionLabel(state: AccountState): string | null {
   if (state === 'NOT_SUBMITTED') return 'Podat žádost o ověření';
