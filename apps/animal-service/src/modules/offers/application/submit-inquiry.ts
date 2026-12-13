@@ -41,7 +41,7 @@ export async function submitInquiry(
   if (await repository.appendInquiry(target, inquiry, identity.userId, now)) {
     return {
       inquiry,
-      status: inquiry.status,
+      status: 'PENDING',
       animalName: target.animalName,
       regionId: target.offer.regionId,
     };
