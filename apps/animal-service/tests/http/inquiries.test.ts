@@ -201,10 +201,12 @@ describe('US-08 HTTP poptávky', () => {
   });
 
   it('keeps the sent-list order of the first page while inquiries expire, are decided or withdrawn', async () => {
-    const expiring = await submittedInquiry(stranger, { validTo: at(HOUR) });
+    const expiring = await submittedInquiry(stranger, {
+      validTo: at(10 * MINUTE),
+    });
     const decided = await submittedInquiry(stranger, { validTo: at(DAY) });
     const withdrawn = await submittedInquiry(stranger, { validTo: at(DAY) });
-    const closed = await submittedInquiry(stranger, { validTo: at(HOUR) });
+    const closed = await submittedInquiry(stranger, { validTo: at(DAY) });
     const inquiry = (record: typeof expiring) => ({
       _id: new Types.ObjectId(record.animalId),
       'offers._id': new Types.ObjectId(record.offerId),
@@ -235,15 +237,16 @@ describe('US-08 HTTP poptávky', () => {
       { id: expiring.inquiryId, status: 'PENDING' },
     ]);
 
-    // mezi stránkami: nabídka vyprší, vlastník rozhodne a jinou nabídku stáhne
-    const later = appAt(at(2 * HOUR));
+    // Po první stránce: nabídka vyprší a vlastník rozhodne a jinou nabídku stáhne se
+    // stejným časem, jaký měla první stránka (zápis dokončený až po jejím čtení).
+    const later = appAt(at(20 * MINUTE));
     await animals().updateOne(inquiry(decided), {
       $set: {
         'offers.$.inquiries.0.status': 'APPROVED',
-        'offers.$.inquiries.0.decidedAt': at(MINUTE),
+        'offers.$.inquiries.0.decidedAt': NOW,
       },
     });
-    await request(appAt(at(MINUTE)))
+    await request(fixture.fixed)
       .post(`/offers/${withdrawn.offerId}/withdraw`)
       .set(auth(owner))
       .expect(200);
@@ -263,6 +266,24 @@ describe('US-08 HTTP poptávky', () => {
 
     const fresh = await page(later);
     expect(fresh.items).toMatchObject([{ id: closed.inquiryId }]);
+  });
+
+  it('rejects an expired or foreign sent-list cursor so the client reloads the list', async () => {
+    await submittedInquiry();
+    await submittedInquiry();
+    const first = SentInquiryListSchema.parse(
+      (await sentList().query({ limit: 1 }).expect(200)).body,
+    );
+    const expired = {
+      error: 'Inquiry list cursor expired; reload the first page',
+    };
+
+    await sentList(stranger, appAt(at(2 * HOUR)))
+      .query({ limit: 1, before: first.nextCursor! })
+      .expect(409, expired);
+    await sentList(bystander)
+      .query({ limit: 1, before: first.nextCursor! })
+      .expect(409, expired);
   });
 
   it('rejects invalid inquiry-list pagination query parameters', async () => {

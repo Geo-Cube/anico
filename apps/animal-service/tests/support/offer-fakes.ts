@@ -64,6 +64,10 @@ type FakeAnimal = Omit<AnimalOffers, 'active'> & { active?: boolean };
 function memoryRepository(initial: FakeAnimal[] = []) {
   const detailAnimals = new Map<string, OfferDetailAnimal>();
   const photoRecords = new Map<string, AnimalPhoto[]>();
+  const sentInquiryOrders = new Map<
+    string,
+    { senderBreederId: string; pendingIds: Set<string> }
+  >();
   const storedInquiries: {
     offerId: string;
     senderBreederId: string;
@@ -196,13 +200,17 @@ function memoryRepository(initial: FakeAnimal[] = []) {
         return null;
       },
     ),
-    listSentInquiries: vi.fn(async (senderBreederId, request) => {
-      // jako Mongo: skupina k `orderedAt`, pozdější rozhodnutí se nezapočítá
-      const pendingAtOrder = (item: StoredFakeInquiry, offer: OfferRecord) =>
-        (item.status === 'PENDING' ||
-          (item.decidedAt != null &&
-            item.decidedAt.getTime() > request.orderedAt.getTime())) &&
-        offerStatus(offer, request.orderedAt) === 'ACTIVE';
+    listSentInquiries: vi.fn(async (senderBreederId, request, now) => {
+      // jako Mongo: další stránky řadí podle skupiny uložené první stránkou
+      const order = request.before
+        ? sentInquiryOrders.get(request.before.orderId)
+        : undefined;
+      if (request.before && order?.senderBreederId !== senderBreederId)
+        return null;
+      const pending = (item: StoredFakeInquiry, offer: OfferRecord) =>
+        order
+          ? order.pendingIds.has(item.id)
+          : item.status === 'PENDING' && offerStatus(offer, now) === 'ACTIVE';
       const all = [...animals.values()].flatMap((entry) =>
         entry.offers.flatMap((offer) => {
           const inquiries =
@@ -214,13 +222,13 @@ function memoryRepository(initial: FakeAnimal[] = []) {
               inquiry: { ...item, offerId: offer.id },
               offer,
               animal: { ...animal, id: entry.animalId },
-              pendingAtOrder: pendingAtOrder(item, offer),
+              pending: pending(item, offer),
             }));
         }),
       );
       const sorted = all.sort(
         (left, right) =>
-          Number(right.pendingAtOrder) - Number(left.pendingAtOrder) ||
+          Number(right.pending) - Number(left.pending) ||
           right.inquiry.submittedAt.getTime() -
             left.inquiry.submittedAt.getTime() ||
           right.inquiry.id.localeCompare(left.inquiry.id),
@@ -229,8 +237,8 @@ function memoryRepository(initial: FakeAnimal[] = []) {
       const afterCursor = cursor
         ? sorted.filter(
             (item) =>
-              (cursor.pending && !item.pendingAtOrder) ||
-              (cursor.pending === item.pendingAtOrder &&
+              (cursor.pending && !item.pending) ||
+              (cursor.pending === item.pending &&
                 (item.inquiry.submittedAt.getTime() <
                   cursor.submittedAt.getTime() ||
                   (item.inquiry.submittedAt.getTime() ===
@@ -238,9 +246,21 @@ function memoryRepository(initial: FakeAnimal[] = []) {
                     item.inquiry.id < cursor.inquiryId))),
           )
         : sorted;
+      const hasMore = afterCursor.length > request.limit;
+      let orderId = request.before?.orderId ?? null;
+      if (!request.before && hasMore) {
+        orderId = (sentInquiryOrders.size + 1).toString(16).padStart(24, '0');
+        sentInquiryOrders.set(orderId, {
+          senderBreederId,
+          pendingIds: new Set(
+            all.filter((item) => item.pending).map((item) => item.inquiry.id),
+          ),
+        });
+      }
       return {
         items: afterCursor.slice(0, request.limit),
-        hasMore: afterCursor.length > request.limit,
+        hasMore,
+        orderId,
       };
     }),
     listReceivedInquiries: vi.fn(async (ownerUserId, request, now) => {

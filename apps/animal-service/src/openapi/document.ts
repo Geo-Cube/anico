@@ -959,7 +959,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'listSentInquiries',
           summary: 'Odeslané poptávky',
           description:
-            'Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; skupiny se určují k okamžiku první stránky, který nese kurzor, takže vypršení nebo rozhodnutí během procházení poptávku mezi stránkami nepřesune ani nezopakuje. Řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+            'Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Rozdělení na čekající a ostatní určuje první stránka a kurzor na ně odkazuje (platí 1 hodinu), takže vypršení, stažení ani rozhodnutí během procházení poptávku mezi stránkami nepřesune ani nezopakuje; zobrazený stav odpovídá času požadavku. Vypršený kurzor vrací `409`, seznam se pak načte znovu od první stránky. Řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
           parameters: [
             queryParameter('limit', 'Velikost stránky (1–100, výchozí 20).', {
               type: 'integer',
@@ -981,6 +981,9 @@ export function openApiDocument(): JsonObject {
             '400': responseRef('BadRequest'),
             '401': responseRef('Unauthorized'),
             '403': responseRef('BreederForbidden'),
+            '409': errorResponse(
+              'Kurzor vypršel nebo nepatří přihlášenému chovateli – `{"error":"Inquiry list cursor expired; reload the first page"}`. Seznam se načte znovu bez `before`.',
+            ),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
           },

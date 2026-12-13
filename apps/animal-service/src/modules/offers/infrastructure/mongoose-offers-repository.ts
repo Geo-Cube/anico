@@ -17,7 +17,7 @@ import type { InquiryRecord, OfferRecord } from '../domain/offer.js';
 import type {
   ActiveOfferFilter,
   ActiveOfferSource,
-  InquiryListRequest,
+  InquiryListCursor,
   InquiryListSource,
   InquiryPage,
   InquirySource,
@@ -113,32 +113,40 @@ interface InquiryListAggregateRow {
   senderVerified?: boolean;
 }
 
-/**
- * Nabídka byla k `at` aktivní; stažení (`withdrawnAt`) po `at` se nezapočítá. Bez
- * `withdrawnAt` platí příznak `withdrawn`.
- */
-function offerActiveAtExpression(at: Date) {
+/** Odvozený stav poptávky k `now` je `PENDING` (uložený stav a aktivní nabídka). */
+function pendingExpression(now: Date) {
   return {
     $and: [
-      {
-        $cond: [
-          { $eq: [{ $ifNull: ['$offers.withdrawnAt', null] }, null] },
-          { $ne: [{ $ifNull: ['$offers.withdrawn', false] }, true] },
-          { $gt: ['$offers.withdrawnAt', at] },
-        ],
-      },
-      { $lte: ['$offers.validFrom', at] },
+      { $eq: ['$offers.inquiries.status', 'PENDING'] },
+      { $ne: [{ $ifNull: ['$offers.withdrawn', false] }, true] },
+      { $eq: [{ $ifNull: ['$offers.withdrawnAt', null] }, null] },
+      { $lte: ['$offers.validFrom', now] },
       {
         $or: [
           { $eq: [{ $ifNull: ['$offers.validTo', null] }, null] },
-          { $gt: ['$offers.validTo', at] },
+          { $gt: ['$offers.validTo', now] },
         ],
       },
     ],
   };
 }
 
-const STORED_PENDING = { $eq: ['$offers.inquiries.status', 'PENDING'] };
+/**
+ * Rozdělení odeslaných poptávek na čekající a ostatní, jak ho viděla první stránka. Další
+ * stránky řadí podle uložené množiny, ne podle aktuálního stavu: stažení nebo rozhodnutí
+ * zapsané během procházení (i se stejným časem jako první stránka) tak poptávku mezi
+ * skupinami nepřesune. Kolekce má TTL index na `expiresAt` (migrace `sent-inquiry-orders`).
+ */
+interface StoredSentInquiryOrder {
+  _id: Types.ObjectId;
+  senderBreederId: string;
+  pendingInquiryIds: Types.ObjectId[];
+  expiresAt: Date;
+}
+
+const SENT_INQUIRY_ORDERS_COLLECTION = 'sentInquiryOrders';
+/** Jak dlouho lze procházet seznam od první stránky; potom kurzor vyprší (409). */
+const SENT_INQUIRY_ORDER_TTL_MS = 60 * 60_000;
 
 function inquirySource(row: InquiryAggregateRow): InquirySource {
   const owner = { animalId: row.animalId, ownerUserId: row.ownerUserId };
@@ -271,14 +279,26 @@ export function mongooseOffersRepository(
     animalMatch: Record<string, unknown>,
     inquiryMatch: Record<string, unknown>,
     includeSenderVerification: boolean,
-    request: InquiryListRequest,
+    request: {
+      limit: number;
+      before?: (InquiryListCursor & { pending?: boolean }) | undefined;
+    },
     order:
-      | { pendingFirstAt: Date; countPendingAt?: never }
-      | { pendingFirstAt?: never; countPendingAt: Date },
+      | { countPendingAt: Date; pendingFirst?: never; collectPending?: never }
+      | {
+          countPendingAt?: never;
+          /** Výraz skupiny „čekající“, která se řadí první. */
+          pendingFirst: Record<string, unknown>;
+          /** Vrátit ID všech poptávek skupiny (pro uložení pořadí první stránky). */
+          collectPending: boolean;
+        },
   ): Promise<
-    InquiryPage<InquiryListAggregateRow> & { pendingCount: number }
+    InquiryPage<InquiryListAggregateRow> & {
+      pendingCount: number;
+      pendingIds: Types.ObjectId[];
+    }
   > => {
-    const { pendingFirstAt, countPendingAt } = order;
+    const { pendingFirst, collectPending, countPendingAt } = order;
     const pageStages: PipelineStage.FacetPipelineStage[] = [];
     if (request.before) {
       const olderThanCursor = {
@@ -291,7 +311,7 @@ export function mongooseOffersRepository(
         ],
       };
       pageStages.push({
-        $match: !pendingFirstAt
+        $match: !pendingFirst
           ? olderThanCursor
           : request.before.pending
             ? {
@@ -305,7 +325,7 @@ export function mongooseOffersRepository(
     }
     pageStages.push(
       {
-        $sort: pendingFirstAt
+        $sort: pendingFirst
           ? { inquiryPending: -1, submittedAt: -1, inquiryId: -1 }
           : { submittedAt: -1, inquiryId: -1 },
       },
@@ -344,7 +364,7 @@ export function mongooseOffersRepository(
         inquiryId: '$offers.inquiries._id',
         inquiryStatus: '$offers.inquiries.status',
         submittedAt: '$offers.inquiries.submittedAt',
-        ...(pendingFirstAt && { inquiryPending: 1 }),
+        ...(pendingFirst && { inquiryPending: 1 }),
         ...(includeSenderVerification && {
           senderVerified: { $gt: [{ $size: '$senderVerification' }, 0] },
         }),
@@ -355,14 +375,15 @@ export function mongooseOffersRepository(
       items: pageStages,
       ...(countPendingAt && {
         pendingCount: [
-          {
-            $match: {
-              $expr: {
-                $and: [STORED_PENDING, offerActiveAtExpression(countPendingAt)],
-              },
-            },
-          },
+          { $match: { $expr: pendingExpression(countPendingAt) } },
           { $count: 'count' },
+        ],
+      }),
+      // stejný vstup jako `items`: uložená skupina odpovídá přesně první stránce
+      ...(collectPending && {
+        pendingIds: [
+          { $match: { inquiryPending: true } },
+          { $group: { _id: null, ids: { $push: '$inquiryId' } } },
         ],
       }),
     };
@@ -370,6 +391,7 @@ export function mongooseOffersRepository(
       .aggregate<{
         items: InquiryListAggregateRow[];
         pendingCount?: { count: number }[];
+        pendingIds?: { ids: Types.ObjectId[] }[];
       }>([
         { $match: animalMatch },
         { $unwind: '$offers' },
@@ -379,25 +401,7 @@ export function mongooseOffersRepository(
           $addFields: {
             submittedAt: '$offers.inquiries.submittedAt',
             inquiryId: '$offers.inquiries._id',
-            // skupina k `pendingFirstAt`: pozdější rozhodnutí ani stažení ji nemění
-            ...(pendingFirstAt && {
-              inquiryPending: {
-                $and: [
-                  {
-                    $or: [
-                      STORED_PENDING,
-                      {
-                        $gt: [
-                          { $ifNull: ['$offers.inquiries.decidedAt', null] },
-                          pendingFirstAt,
-                        ],
-                      },
-                    ],
-                  },
-                  offerActiveAtExpression(pendingFirstAt),
-                ],
-              },
-            }),
+            ...(pendingFirst && { inquiryPending: pendingFirst }),
           },
         },
         { $facet: facets },
@@ -408,6 +412,7 @@ export function mongooseOffersRepository(
       items: rows.slice(0, request.limit),
       hasMore: rows.length > request.limit,
       pendingCount: page?.pendingCount?.[0]?.count ?? 0,
+      pendingIds: page?.pendingIds?.[0]?.ids ?? [],
     };
   };
   return {
@@ -670,20 +675,52 @@ export function mongooseOffersRepository(
       };
     },
 
-    async listSentInquiries(senderBreederId, request) {
+    async listSentInquiries(senderBreederId, request, now) {
+      const orders = connection.collection<StoredSentInquiryOrder>(
+        SENT_INQUIRY_ORDERS_COLLECTION,
+      );
+      const { before } = request;
+      let pendingFirst: Record<string, unknown> = pendingExpression(now);
+      if (before) {
+        const order = await orders.findOne(
+          {
+            _id: new Types.ObjectId(before.orderId),
+            senderBreederId,
+            expiresAt: { $gt: now },
+          },
+          { projection: { pendingInquiryIds: 1 } },
+        );
+        if (!order) return null;
+        pendingFirst = {
+          $in: ['$offers.inquiries._id', order.pendingInquiryIds],
+        };
+      }
       const page = await inquiryPage(
         { 'offers.inquiries.senderBreederId': senderBreederId },
         { 'offers.inquiries.senderBreederId': senderBreederId },
         false,
         request,
-        { pendingFirstAt: request.orderedAt },
+        { pendingFirst, collectPending: !before },
       );
+      let orderId = before?.orderId ?? null;
+      // pořadí se ukládá, jen když první stránka vydá kurzor
+      if (!before && page.hasMore) {
+        const _id = new Types.ObjectId();
+        await orders.insertOne({
+          _id,
+          senderBreederId,
+          pendingInquiryIds: page.pendingIds,
+          expiresAt: new Date(now.getTime() + SENT_INQUIRY_ORDER_TTL_MS),
+        });
+        orderId = _id.toString();
+      }
       return {
         items: page.items.map((row) => ({
           ...inquiryListSource(row),
-          pendingAtOrder: row.inquiryPending === true,
+          pending: row.inquiryPending === true,
         })),
         hasMore: page.hasMore,
+        orderId,
       };
     },
 

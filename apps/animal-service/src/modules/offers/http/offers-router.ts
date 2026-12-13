@@ -4,7 +4,8 @@ import {
   CreateInquirySchema,
   CreateOfferSchema,
   InquiryIdSchema,
-  InquiryListQuerySchema,
+  ReceivedInquiryListQuerySchema,
+  SentInquiryListQuerySchema,
   ListOffersQuerySchema,
   MyOfferListSchema,
   OfferDetailSchema,
@@ -258,7 +259,7 @@ export function OffersRouter(dependencies: {
   });
 
   router.get('/inquiries/received', async (req, res) => {
-    const query = InquiryListQuerySchema.parse(req.query);
+    const query = ReceivedInquiryListQuerySchema.parse(req.query);
     const result = await offers.listReceivedInquiries(req.auth, query);
     res.json(
       contract(ReceivedInquiryListSchema, {
@@ -270,7 +271,7 @@ export function OffersRouter(dependencies: {
   });
 
   router.get('/inquiries/sent', async (req, res) => {
-    const query = InquiryListQuerySchema.parse(req.query);
+    const query = SentInquiryListQuerySchema.parse(req.query);
     const result = await offers.listSentInquiries(req.auth, query);
     res.json(
       contract(SentInquiryListSchema, {

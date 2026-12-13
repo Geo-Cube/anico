@@ -111,20 +111,15 @@ export interface ReceivedInquiryListSource extends InquiryListSource {
   senderVerified: boolean;
 }
 
-/** `pendingAtOrder`: poptávka k `orderedAt` čekala, a patří proto do horní skupiny. */
+/** `pending`: skupina položky v pořadí seznamu (čekající se řadí první). */
 export interface SentInquiryListSource extends InquiryListSource {
-  pendingAtOrder: boolean;
+  pending: boolean;
 }
 
-/**
- * Pozice za poslední položkou stránky (`submittedAt` a ID sestupně). Seznam odeslaných
- * navíc nese skupinu položky a `orderedAt` první stránky; přijaté je nepoužívají.
- */
+/** Pozice za poslední položkou stránky řazené `submittedAt` a ID sestupně. */
 export interface InquiryListCursor {
   inquiryId: string;
   submittedAt: Date;
-  pending: boolean;
-  orderedAt: Date;
 }
 
 export interface InquiryListRequest {
@@ -133,17 +128,27 @@ export interface InquiryListRequest {
 }
 
 /**
- * Odeslané se dělí na čekající a ostatní k `orderedAt`, ne k času požadavku: okamžik první
- * stránky drží kurzor, takže vypršení, rozhodnutí ani stažení během procházení nepřesune
- * poptávku do druhé skupiny (opakování nebo vynechání na další stránce).
+ * Pozice v seznamu odeslaných: `orderId` odkazuje na rozdělení na čekající a ostatní
+ * uložené první stránkou, `pending` je skupina poslední vrácené položky.
  */
-export interface SentInquiryListRequest extends InquiryListRequest {
-  orderedAt: Date;
+export interface SentInquiryListCursor extends InquiryListCursor {
+  orderId: string;
+  pending: boolean;
+}
+
+export interface SentInquiryListRequest {
+  limit: number;
+  before?: SentInquiryListCursor | undefined;
 }
 
 export interface InquiryPage<T> {
   items: T[];
   hasMore: boolean;
+}
+
+/** `orderId`: uložené pořadí pro další stránky; `null`, když další stránka není. */
+export interface SentInquiryPage extends InquiryPage<SentInquiryListSource> {
+  orderId: string | null;
 }
 
 export interface OfferRepository {
@@ -195,11 +200,18 @@ export interface OfferRepository {
     inquiryId: string,
     senderBreederId: string,
   ): Promise<SentInquirySource | null>;
-  /** Jedna stránka odeslaných poptávek; výběr, řazení a omezení probíhá v MongoDB. */
+  /**
+   * Jedna stránka odeslaných poptávek; výběr, řazení a omezení probíhá v MongoDB. První
+   * stránka rozdělí poptávky podle stavu k `now` a má-li seznam další stránku, uloží
+   * rozdělení na omezenou dobu (`orderId`). Další stránky řadí podle uloženého rozdělení,
+   * takže změna stavu během procházení poptávku nezopakuje ani nevynechá. `null`: uložené
+   * pořadí neexistuje, vypršelo, nebo patří jinému odesílateli.
+   */
   listSentInquiries(
     senderBreederId: string,
     request: SentInquiryListRequest,
-  ): Promise<InquiryPage<SentInquiryListSource>>;
+    now: Date,
+  ): Promise<SentInquiryPage | null>;
   /**
    * Jedna stránka přijatých poptávek; `pendingCount` počítá všechny čekající záznamy,
    * zatímco projekce ověření se načítá pouze pro položky stránky.
