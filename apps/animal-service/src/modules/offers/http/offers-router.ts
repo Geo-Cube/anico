@@ -2,6 +2,8 @@ import { Router, type Request, type RequestHandler } from 'express';
 import {
   AnimalPhotoIdSchema,
   CreateInquirySchema,
+  DecideInquiryResponseSchema,
+  DecideInquirySchema,
   CreateOfferSchema,
   InquiryContactSchema,
   InquiryIdSchema,
@@ -405,6 +407,35 @@ export function OffersRouter(dependencies: {
     const sent = await offers.sentInquiry(req.auth, offerIdOf(req), inquiryId);
     res.json(contract(SentInquirySchema, toSentInquiryDto(sent)));
   });
+
+  router.patch(
+    '/offers/:offerId/inquiries/:inquiryId/decision',
+    async (req, res) => {
+      const offerId = offerIdOf(req);
+      const inquiryId = InquiryIdSchema.parse(
+        req.params.inquiryId,
+      ).toLowerCase();
+      const decided = await offers.decideInquiry(
+        req.auth,
+        offerId,
+        inquiryId,
+        async () => {
+          await readJsonBody(req, res);
+          return DecideInquirySchema.parse(req.body);
+        },
+      );
+      req.log.info(
+        {
+          event: 'inquiry.decided',
+          inquiryId: decided.id,
+          offerId: decided.offerId,
+          status: decided.status,
+        },
+        'Inquiry decided',
+      );
+      res.json(contract(DecideInquiryResponseSchema, decided));
+    },
+  );
 
   // jen účastník schválené poptávky; ID se čte až po ověření účtu (403 má přednost před 400),
   // čtení se nelogují a kontakt nikdy

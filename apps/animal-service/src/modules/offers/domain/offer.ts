@@ -38,6 +38,9 @@ export interface InquiryRecord {
   decidedAt: Date | null;
 }
 
+/** Konečné rozhodnutí vlastníka nabídky o přijaté poptávce (UC-09). */
+export type InquiryDecision = 'APPROVED' | 'REJECTED';
+
 /** Kontext nabídky potřebný k odeslání poptávky; příjemce se odvozuje z vlastnictví zvířete. */
 export interface OfferInquiryTarget {
   animalId: string;
