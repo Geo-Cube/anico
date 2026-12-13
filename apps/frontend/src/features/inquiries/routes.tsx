@@ -11,7 +11,14 @@ export const inquiriesRoutes: RouteObject[] = [
     ),
     children: [
       { index: true, element: <MyInquiriesPage /> },
-      { path: ':inquiryId', element: <InquiryDetailPage /> },
+      {
+        path: 'prijate/:inquiryId',
+        element: <InquiryDetailPage direction="prijate" />,
+      },
+      {
+        path: 'odeslane/:inquiryId',
+        element: <InquiryDetailPage direction="odeslane" />,
+      },
     ],
   },
 ];

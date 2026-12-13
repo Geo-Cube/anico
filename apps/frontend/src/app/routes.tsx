@@ -8,6 +8,7 @@ import {
 } from '@/features/auth';
 import { breedersRoutes } from '@/features/breeders';
 import { animalsRoutes } from '@/features/animals/routes';
+import { inquiriesRoutes } from '@/features/inquiries/routes';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { offersRoutes } from '@/features/offers/routes';
 import { ProfileGate } from '@/features/profile/ProfileGate';
@@ -17,7 +18,6 @@ import { buttonVariants } from '@/shared/ui/button';
 import { LoadingText, StatePanel } from '@/shared/ui/state-panel';
 import { AppLayout } from './AppLayout';
 import { RouteError } from './RouteError';
-import { inquiriesRoutes } from '@/features/inquiries/routes';
 
 const loading = (
   <LoadingText spinner className="min-h-screen justify-center">

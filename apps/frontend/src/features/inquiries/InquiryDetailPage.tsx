@@ -1,9 +1,15 @@
+import {
+  InquiryIdSchema,
+  type InquiryRecordStatus,
+} from '@anico/shared-schemas';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import { breedLabel, speciesLabel } from '@/features/animals/api';
 import { useCurrentSession } from '@/features/auth';
+import { regionName } from '@/features/offers/api';
 import { OfferStatusChip } from '@/features/offers/OfferStatusChip';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { DateTime } from '@/shared/ui/date-time';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -15,58 +21,54 @@ import {
 import {
   inquiryDetailQuery,
   myInquiriesPath,
-  type InquiryDetail,
-  type InquiryTab,
-} from './inquiries-list.api';
+  type InquiryDirection,
+} from './api';
 import { InquiryStatusBadge, VerifiedBreederBadge } from './InquiryBadges';
 
-function parseBackTab(
-  raw: string | null,
-  inquiry?: InquiryDetail | null,
-): InquiryTab {
-  if (raw === 'odeslane' || raw === 'prijate') return raw;
-  return inquiry?.direction === 'SENT' ? 'odeslane' : 'prijate';
-}
+const RECIPIENT_NOTICE: Record<InquiryRecordStatus, string> = {
+  PENDING: 'Údaje o zájemci se zpřístupní po schválení poptávky.',
+  APPROVED: 'Poptávka byla schválena.',
+  REJECTED:
+    'Poptávka byla zamítnuta. Kontaktní údaje zájemce nebyly zpřístupněny.',
+  EXPIRED: 'Poptávka vypršela. Kontaktní údaje zájemce nebyly zpřístupněny.',
+};
 
-function recipientNotice(inquiry: InquiryDetail): string {
-  switch (inquiry.status) {
-    case 'PENDING':
-      return 'Údaje o zájemci se zpřístupní po schválení poptávky.';
-    case 'APPROVED':
-      return 'Poptávka byla schválena. Kontaktní údaje protistrany jsou připravené ke zobrazení.';
-    case 'REJECTED':
-      return 'Poptávka byla zamítnuta. Kontaktní údaje zájemce nebyly zpřístupněny.';
-    case 'EXPIRED':
-      return 'Poptávka vypršela. Kontaktní údaje zájemce nebyly zpřístupněny.';
+function footerNotice(
+  direction: InquiryDirection,
+  status: InquiryRecordStatus,
+): string {
+  if (status === 'APPROVED') {
+    return 'Kontaktní údaje se po schválení zpřístupní oběma účastníkům poptávky.';
   }
-}
-
-function footerNotice(inquiry: InquiryDetail): string {
-  if (inquiry.status === 'APPROVED') {
-    return 'Kontaktní údaje jsou po schválení dostupné oběma účastníkům poptávky.';
-  }
-  if (inquiry.direction === 'RECEIVED') {
-    return inquiry.status === 'PENDING'
+  if (direction === 'prijate') {
+    return status === 'PENDING'
       ? 'Kontaktní údaje zájemce zatím nejsou dostupné. Zpřístupní se oběma stranám po schválení poptávky.'
       : 'Kontaktní údaje zůstávají skryté.';
   }
-  return inquiry.status === 'PENDING'
+  return status === 'PENDING'
     ? 'O poptávce rozhoduje majitel nabídky. Kontaktní údaje se zpřístupní až po schválení poptávky.'
     : 'Kontaktní údaje nejsou u této poptávky dostupné.';
 }
 
 /**
- * US-08 (WF 02): Detail přijaté nebo odeslané poptávky.
- * U čekající poptávky nezobrazuje jméno, název stanice ani kontakty protistrany.
+ * US-08 (WF 02): Detail přijaté nebo odeslané poptávky podle směru v adrese. API nevrací
+ * jméno, stanici ani kontakty protistrany; cizí i neexistující poptávka je 404.
  */
-export function InquiryDetailPage() {
+export function InquiryDetailPage({
+  direction,
+}: {
+  direction: InquiryDirection;
+}) {
   const { inquiryId = '' } = useParams();
-  const [searchParams] = useSearchParams();
   const { identity } = useCurrentSession();
-
-  const query = useQuery(inquiryDetailQuery(identity.userId, inquiryId));
-  const backTab = parseBackTab(searchParams.get('tab'), query.data);
-  const backUrl = myInquiriesPath(backTab);
+  // Neplatné ID by API odmítlo 400; pro uživatele je to stejná nedostupná poptávka.
+  const validId = InquiryIdSchema.safeParse(inquiryId).success;
+  const query = useQuery({
+    ...inquiryDetailQuery(identity.userId, direction, inquiryId),
+    enabled: validId,
+  });
+  const backUrl = myInquiriesPath(direction);
+  const isReceived = direction === 'prijate';
 
   const notFound = (
     <NotFoundPanel
@@ -78,6 +80,7 @@ export function InquiryDetailPage() {
     </NotFoundPanel>
   );
 
+  if (!validId) return notFound;
   if (query.isPending) return <LoadingText>Načítám poptávku…</LoadingText>;
   if (query.isError) {
     return (
@@ -89,31 +92,23 @@ export function InquiryDetailPage() {
       />
     );
   }
-  if (!query.data) return notFound;
 
   const inquiry = query.data;
-  const isReceived = inquiry.direction === 'RECEIVED';
-  const canDecide =
-    isReceived &&
-    inquiry.status === 'PENDING' &&
-    inquiry.offerStatus === 'ACTIVE';
+  const { animal, offer } = inquiry;
 
   return (
     <section className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-4">
         <Breadcrumb
           items={[
-            { label: 'Moje poptávky', to: myInquiriesPath('prijate') },
-            {
-              label: isReceived ? 'Přijaté' : 'Odeslané',
-              to: backUrl,
-            },
+            { label: 'Moje poptávky', to: myInquiriesPath() },
+            { label: isReceived ? 'Přijaté' : 'Odeslané', to: backUrl },
             { label: 'Detail poptávky' },
           ]}
         />
         <PageHeader
           eyebrow="Detail poptávky"
-          title={`Poptávka na nabídku ${inquiry.animalName}`}
+          title={`Poptávka na nabídku ${animal.name}`}
         />
       </div>
 
@@ -121,34 +116,31 @@ export function InquiryDetailPage() {
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-base font-semibold break-words text-brand">
-              {inquiry.animalName}
+              {animal.name}
             </p>
-            <OfferStatusChip status={inquiry.offerStatus} />
+            <OfferStatusChip status={offer.status} />
           </div>
           <p className="text-sm text-muted-foreground">
-            {inquiry.speciesLabel} · {inquiry.breedLabel} · {inquiry.regionName}
+            {speciesLabel(animal.species)} · {breedLabel(animal)} ·{' '}
+            {regionName(offer.regionId)}
           </p>
           <p className="text-sm text-muted-foreground">
-            Platí od <DateTime value={inquiry.offerValidFrom} /> · Do:{' '}
-            {inquiry.offerValidTo ? (
-              <DateTime value={inquiry.offerValidTo} />
-            ) : (
-              'Bez omezení'
-            )}
+            Platí od <DateTime value={offer.validFrom} /> · Do:{' '}
+            {offer.validTo ? <DateTime value={offer.validTo} /> : 'Bez omezení'}
           </p>
         </div>
         <InquiryStatusBadge
           status={inquiry.status}
-          offerStatus={inquiry.offerStatus}
+          expiredReason={inquiry.expiredReason}
         />
       </Card>
 
-      {isReceived && (
+      {'senderVerified' in inquiry && (
         <div className="space-y-3">
           <h2 className="text-base font-semibold text-brand">Zájemce</h2>
           <Card className="flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
             <p className="text-sm text-muted-foreground">
-              {recipientNotice(inquiry)}
+              {RECIPIENT_NOTICE[inquiry.status]}
             </p>
             <VerifiedBreederBadge verified={inquiry.senderVerified} />
           </Card>
@@ -180,45 +172,13 @@ export function InquiryDetailPage() {
             Zamítnuto: <DateTime value={inquiry.decidedAt} />
           </p>
         )}
-        <p className="pt-1">{footerNotice(inquiry)}</p>
+        <p className="pt-1">{footerNotice(direction, inquiry.status)}</p>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link to={backUrl} className={buttonVariants({ variant: 'outline' })}>
           Zpět na poptávky
         </Link>
-
-        {/* Připravený slot pro US-09 (Schválit / Zamítnout poptávku) */}
-        {canDecide && (
-          <div className="flex flex-wrap gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              disabled
-              title="Akce zamítnutí bude napojena v US-09"
-            >
-              Zamítnout
-            </Button>
-            <Button
-              type="button"
-              disabled
-              title="Akce schválení bude napojena v US-09"
-            >
-              Schválit poptávku
-            </Button>
-          </div>
-        )}
-
-        {/* Připravený slot pro US-10 (Zobrazit kontaktní údaje po schválení) */}
-        {inquiry.status === 'APPROVED' && (
-          <Button
-            type="button"
-            disabled
-            title="Zobrazení kontaktů bude napojeno v US-10"
-          >
-            Zobrazit kontakt
-          </Button>
-        )}
       </div>
     </section>
   );
