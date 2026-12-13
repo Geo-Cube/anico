@@ -20,7 +20,8 @@ import {
   SentInquiryDetailSchema,
   SentInquiryListSchema,
   InquiryIdSchema,
-  InquiryListQuerySchema,
+  ReceivedInquiryListQuerySchema,
+  SentInquiryListQuerySchema,
   RegionIdSchema,
   animalBreeds,
   regions,
@@ -785,22 +786,27 @@ describe('UC07-SCH kontrakt poptávky', () => {
   });
 
   it('US08-SCH accepts bounded cursor pagination and rejects malformed cursors', () => {
-    const cursor = `0.${Date.now().toString(36)}.${'a'.repeat(24)}`;
-    expect(InquiryListQuerySchema.parse({}).limit).toBe(20);
-    expect(
-      InquiryListQuerySchema.parse({ limit: '50', before: cursor }),
-    ).toEqual({
-      limit: 50,
-      before: cursor,
-    });
-    expect(InquiryListQuerySchema.safeParse({ limit: 101 }).success).toBe(
-      false,
-    );
-    expect(
-      InquiryListQuerySchema.safeParse({
-        before: `0.${'z'.repeat(12)}.${'a'.repeat(24)}`,
-      }).success,
-    ).toBe(false);
+    const timestamp = Date.now().toString(36);
+    const received = `${timestamp}.${'a'.repeat(24)}`;
+    const sent = `${'b'.repeat(24)}.1.${received}`;
+    for (const [schema, cursor, other] of [
+      [ReceivedInquiryListQuerySchema, received, sent],
+      [SentInquiryListQuerySchema, sent, received],
+    ] as const) {
+      expect(schema.parse({}).limit).toBe(20);
+      expect(schema.parse({ limit: '50', before: cursor })).toEqual({
+        limit: 50,
+        before: cursor,
+      });
+      expect(schema.safeParse({ limit: 101 }).success).toBe(false);
+      // kurzor druhého seznamu ani čas mimo rozsah Date neprojde
+      expect(schema.safeParse({ before: other }).success).toBe(false);
+      expect(
+        schema.safeParse({
+          before: cursor.replace(timestamp, 'z'.repeat(11)),
+        }).success,
+      ).toBe(false);
+    }
   });
 
   it('UC07-SCH-4 odmítne neznámý stav, kraj, vadné ID a identitu v odpovědi', () => {

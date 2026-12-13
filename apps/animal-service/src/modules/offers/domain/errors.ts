@@ -36,3 +36,10 @@ export const offerNotActive = () =>
 
 export const inquiryNotFound = () =>
   new OfferError('NOT_FOUND', 'Inquiry not found');
+
+/** Uložené pořadí seznamu odeslaných vypršelo; klient načte seznam znovu od začátku. */
+export const inquiryListExpired = () =>
+  new OfferError(
+    'CONFLICT',
+    'Inquiry list cursor expired; reload the first page',
+  );

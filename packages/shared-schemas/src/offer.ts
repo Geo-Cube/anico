@@ -139,24 +139,42 @@ export const SentInquiryListSchema = z.strictObject({
 });
 export type SentInquiryList = z.infer<typeof SentInquiryListSchema>;
 
-const InquiryListCursorSchema = z
-  .string()
-  .regex(/^[01]\.[0-9a-z]{1,11}\.[a-f0-9]{24}$/i)
-  .refine((value) => {
-    const timestamp = Number.parseInt(value.split('.')[1] ?? '', 36);
-    return (
-      Number.isSafeInteger(timestamp) &&
-      timestamp >= 0 &&
-      timestamp <= 8_640_000_000_000_000
-    );
-  });
+/** Kurzor končí `{submittedAt base36}.{inquiryId}`; čas musí být platné datum. */
+const inquiryCursor = (pattern: RegExp) =>
+  z
+    .string()
+    .regex(pattern)
+    .refine((value) => {
+      const timestamp = Number.parseInt(value.split('.').at(-2) ?? '', 36);
+      return (
+        Number.isSafeInteger(timestamp) &&
+        timestamp >= 0 &&
+        timestamp <= 8_640_000_000_000_000
+      );
+    });
 
-/** Kurzorové stránkování seznamů poptávek; `before` se vrací jako `nextCursor`. */
-export const InquiryListQuerySchema = z.strictObject({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  before: InquiryListCursorSchema.optional(),
+const inquiryPageLimit = z.coerce.number().int().min(1).max(100).default(20);
+
+/** Kurzorové stránkování přijatých poptávek; `before` se vrací jako `nextCursor`. */
+export const ReceivedInquiryListQuerySchema = z.strictObject({
+  limit: inquiryPageLimit,
+  before: inquiryCursor(/^[0-9a-z]{1,11}\.[a-f0-9]{24}$/i).optional(),
 });
-export type InquiryListQuery = z.infer<typeof InquiryListQuerySchema>;
+export type ReceivedInquiryListQuery = z.infer<
+  typeof ReceivedInquiryListQuerySchema
+>;
+
+/**
+ * Kurzorové stránkování odeslaných poptávek; kurzor navíc odkazuje na pořadí uložené první
+ * stránkou (`{orderId}.{0|1}.…`).
+ */
+export const SentInquiryListQuerySchema = z.strictObject({
+  limit: inquiryPageLimit,
+  before: inquiryCursor(
+    /^[a-f0-9]{24}\.[01]\.[0-9a-z]{1,11}\.[a-f0-9]{24}$/i,
+  ).optional(),
+});
+export type SentInquiryListQuery = z.infer<typeof SentInquiryListQuerySchema>;
 
 const InquiryDetailFields = {
   ...InquiryListFields,

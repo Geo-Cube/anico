@@ -1000,7 +1000,7 @@
         "tags": ["offers"],
         "operationId": "listSentInquiries",
         "summary": "Odeslané poptávky",
-        "description": "Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "description": "Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Rozdělení na čekající a ostatní určuje první stránka a kurzor na ně odkazuje (platí 1 hodinu), takže vypršení, stažení ani rozhodnutí během procházení poptávku mezi stránkami nepřesune ani nezopakuje; zobrazený stav odpovídá času požadavku. Vypršený kurzor vrací `409`, seznam se pak načte znovu od první stránky. Řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
         "parameters": [
           {
             "name": "limit",
@@ -1034,6 +1034,14 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "409": {
+            "description": "Kurzor vypršel nebo nepatří přihlášenému chovateli – `{\"error\":\"Inquiry list cursor expired; reload the first page\"}`. Seznam se načte znovu bez `before`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/VerificationUnavailable" }
         }
