@@ -45,16 +45,13 @@ async function freePort() {
 }
 
 describe('contact responder over real NATS', () => {
-  let binary: string, folder: string, server: string;
+  let binary: string, folder: string, server: string, port: number;
   let broker: ChildProcess | undefined, admin: NatsConnection | undefined;
   let responder: ContactResponder | undefined;
-  beforeAll(async () => {
-    binary = await prepareTestBroker();
-    folder = await mkdtemp(join(tmpdir(), 'breeder-contacts-'));
-    const port = await freePort();
-    server = `nats://127.0.0.1:${port}`;
-    // oprávnění `breeder-publisher` odpovídají brokeru v infrastructure/src/dev-events.ts
-    await writeFile(
+  // oprávnění `breeder-publisher` odpovídají brokeru v infrastructure/src/dev-events.ts;
+  // `contactAllowed: false` je broker se starou konfigurací bez odběru dotazů na kontakt
+  const writeConfig = (contactAllowed: boolean) =>
+    writeFile(
       join(folder, 'server.json'),
       JSON.stringify({
         listen: `127.0.0.1:${port}`,
@@ -69,7 +66,7 @@ describe('contact responder over real NATS', () => {
                 subscribe: {
                   allow: [
                     '_INBOX.breeder-publisher.>',
-                    BREEDER_CONTACT_SUBJECT,
+                    ...(contactAllowed ? [BREEDER_CONTACT_SUBJECT] : []),
                   ],
                 },
                 allow_responses: { max: 1, expires: '5s' },
@@ -80,6 +77,12 @@ describe('contact responder over real NATS', () => {
       }),
       { mode: 0o600 },
     );
+  beforeAll(async () => {
+    binary = await prepareTestBroker();
+    folder = await mkdtemp(join(tmpdir(), 'breeder-contacts-'));
+    port = await freePort();
+    server = `nats://127.0.0.1:${port}`;
+    await writeConfig(true);
     broker = spawn(binary, ['--config', join(folder, 'server.json')], {
       stdio: 'ignore',
     });
@@ -180,4 +183,39 @@ describe('contact responder over real NATS', () => {
     });
     await closing;
   });
+
+  it('subscribes again once the broker grants contact permissions after a refusal', async () => {
+    // broker se starou konfigurací odběr odmítne; spojení samo zůstane otevřené
+    await writeConfig(false);
+    broker!.kill('SIGHUP');
+    const error = vi.fn();
+    try {
+      responder = natsContactResponder({
+        credentials: { server, user: 'breeder-publisher', password },
+        findContact: async () => contact,
+        logger: { warn: () => undefined, error },
+      });
+      await vi.waitFor(
+        () =>
+          expect(error).toHaveBeenCalledWith(
+            'Breeder contact subscription refused; retrying with backoff',
+          ),
+        { timeout: 5_000, interval: 50 },
+      );
+      await expect(ask(randomUUID(), 300)).rejects.toThrow(/no responders/);
+    } finally {
+      // nasazení oprávnění brokeru: bez restartu breeder-service musí kontakt začít odpovídat
+      await writeConfig(true);
+      broker!.kill('SIGHUP');
+    }
+    await vi.waitFor(
+      () =>
+        expect(ask(randomUUID(), 500)).resolves.toStrictEqual({
+          schemaVersion: 1,
+          found: true,
+          contact,
+        }),
+      { timeout: 10_000, interval: 100 },
+    );
+  }, 20_000);
 });

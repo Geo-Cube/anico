@@ -83,7 +83,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   ([návrh](design/uc-10-kontakt-po-schvaleni.md), [ADR-0010](adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
   Kontakt se čte z breeder-service přes NATS request-reply a nic se necachuje. Schválenou poptávku
   zapíše až UC-09, do té doby endpoint vrací jen 404/409.
-  Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`).
+  Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`);
+  když image předběhne broker, responder po nasazení oprávnění obnoví odběr sám (do 30 s), bez restartu.
 
 ## 4. Zbývá – implementace
 

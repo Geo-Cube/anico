@@ -29,7 +29,8 @@ export interface ContactResponder {
  * Odpovídá animal-service na dotaz na aktuální kontakt chovatele (UC-10, ADR-0010) přes core
  * NATS request-reply ve frontě `breeder-contacts`. Kontakt se čte z databáze při každém dotazu;
  * do logu jdou jen texty bez osobních údajů a ID. Odpojení brokeru řeší reconnect, nedostupný
- * broker při startu opakované připojení s backoffem; HTTP API služby na brokeru nezávisí.
+ * broker při startu i odmítnutý odběr (např. broker ještě nemá nová oprávnění) opakované
+ * připojení s backoffem; HTTP API služby na brokeru nezávisí.
  * `close()` nejdřív odhlásí odběr a pak počká na odpovědi už přijatých dotazů.
  */
 export function natsContactResponder(options: {
@@ -109,14 +110,26 @@ export function natsContactResponder(options: {
             answering.add(reply);
           },
         });
-        void subscription.closed.then((error) => {
-          if (error) logger.error('Breeder contact subscription closed');
-        });
-        delay = 250;
+        // Odmítnutý odběr spojení nezavře a knihovna ho sama neobnoví; řádné odhlášení
+        // při close() chybu nenese, takže se dál čeká na zavření spojení.
+        const refused = subscription.closed.then(
+          (error) => error ?? new Promise<never>(() => undefined),
+        );
         // s neomezeným reconnectem se spojení zavře jen při close() nebo fatální chybě
-        const closed = await connection.closed();
-        if (closed && !stopping)
-          logger.warn('Contact broker connection closed; reconnecting');
+        const outcome = await Promise.race([
+          connection.closed().then((error) => ({ refused: false, error })),
+          refused.then((error) => ({ refused: true, error })),
+        ]);
+        if (outcome.refused) {
+          if (!stopping)
+            logger.error(
+              'Breeder contact subscription refused; retrying with backoff',
+            );
+        } else {
+          delay = 250;
+          if (outcome.error && !stopping)
+            logger.warn('Contact broker connection closed; reconnecting');
+        }
       } catch {
         if (!stopping)
           logger.warn('Contact broker unavailable; retrying with backoff');

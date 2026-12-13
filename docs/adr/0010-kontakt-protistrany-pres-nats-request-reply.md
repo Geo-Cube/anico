@@ -62,6 +62,7 @@ interní endpoint. Synchronní HTTP mezi službami projekt vědomě nemá (ADR-0
   oprávnění, starší image s ní fungují.
 - Osobní údaje procházejí privátní sítí brokeru. Do logů jdou jen texty a ID, nikdy jména ani e-maily.
 - Odpovídání v breeder-service neovlivňuje její readiness. Odpojení řeší reconnect, nedostupný broker při
-  startu opakovaný pokus s backoffem. Při ukončení instance responder nejdřív odhlásí odběr a odpoví na
+  startu i odmítnutý odběr (broker ještě bez nových oprávnění) opakovaný pokus s backoffem až 30 s, takže
+  pozdější nasazení oprávnění nevyžaduje restart služby. Při ukončení instance responder nejdřív odhlásí odběr a odpoví na
   už přijaté dotazy, teprve pak zavře spojení. Když klient v animal-service reconnect definitivně vzdá
   (např. broker odmítne přihlášení), další dotaz otevře nové spojení.
