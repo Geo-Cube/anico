@@ -33,16 +33,27 @@ function cursorFrom(
   token: InquiryListQuery['before'],
 ): InquiryListCursor | undefined {
   if (!token) return undefined;
-  const [pendingToken, timestampToken, inquiryId] = token.split('.');
+  const [pendingToken, orderedAtToken, submittedAtToken, inquiryId] =
+    token.split('.');
   return {
     inquiryId: inquiryId!,
-    submittedAt: new Date(Number.parseInt(timestampToken!, 36)),
+    submittedAt: new Date(Number.parseInt(submittedAtToken!, 36)),
     pending: pendingToken === '1',
+    orderedAt: new Date(Number.parseInt(orderedAtToken!, 36)),
   };
 }
 
-function cursorFor(view: InquiryView, pending: boolean): string {
-  return `${pending ? 1 : 0}.${view.source.inquiry.submittedAt.getTime().toString(36)}.${view.source.inquiry.id}`;
+function cursorFor(
+  inquiry: { id: string; submittedAt: Date },
+  pending: boolean,
+  orderedAt: Date,
+): string {
+  return [
+    pending ? 1 : 0,
+    orderedAt.getTime().toString(36),
+    inquiry.submittedAt.getTime().toString(36),
+    inquiry.id,
+  ].join('.');
 }
 
 /** Přijaté poptávky patřící nabídkám ověřeného přihlášeného chovatele. */
@@ -68,12 +79,15 @@ export async function listReceivedInquiries(
     pendingCount: page.pendingCount,
     nextCursor:
       page.hasMore && items.length > 0
-        ? cursorFor(items[items.length - 1]!, false)
+        ? cursorFor(items[items.length - 1]!.source.inquiry, false, now)
         : null,
   };
 }
 
-/** Odeslané poptávky; nevyřízené jsou první, následované novějšími vyřízenými. */
+/**
+ * Odeslané poptávky: čekající první, pak ostatní, uvnitř skupin od nejnovějších. Skupiny se
+ * určují k okamžiku první stránky (`orderedAt` v kurzoru), zobrazený stav k času požadavku.
+ */
 export async function listSentInquiries(
   context: OfferContext,
   actor: Identity | undefined,
@@ -82,20 +96,19 @@ export async function listSentInquiries(
   const { repository, breeder, clock } = context;
   const identity = await breeder(actor);
   const now = clock();
-  const page = await repository.listSentInquiries(
-    identity.userId,
-    { limit: query.limit, before: cursorFrom(query.before) },
-    now,
-  );
-  const items = page.items.map((source) => inquiryView(source, now));
+  const before = cursorFrom(query.before);
+  const orderedAt = before?.orderedAt ?? now;
+  const page = await repository.listSentInquiries(identity.userId, {
+    limit: query.limit,
+    before,
+    orderedAt,
+  });
+  const last = page.items.at(-1);
   return {
-    items,
+    items: page.items.map((source) => inquiryView(source, now)),
     nextCursor:
-      page.hasMore && items.length > 0
-        ? cursorFor(
-            items[items.length - 1]!,
-            items[items.length - 1]!.status === 'PENDING',
-          )
+      page.hasMore && last
+        ? cursorFor(last.inquiry, last.pendingAtOrder, orderedAt)
         : null,
   };
 }

@@ -109,9 +109,36 @@ interface InquiryListAggregateRow {
   inquiryId: Types.ObjectId;
   inquiryStatus: StoredInquiry['status'];
   submittedAt: Date;
-  inquiryPending: boolean;
+  inquiryPending?: boolean;
   senderVerified?: boolean;
 }
+
+/**
+ * Nabídka byla k `at` aktivní; stažení (`withdrawnAt`) po `at` se nezapočítá. Bez
+ * `withdrawnAt` platí příznak `withdrawn`.
+ */
+function offerActiveAtExpression(at: Date) {
+  return {
+    $and: [
+      {
+        $cond: [
+          { $eq: [{ $ifNull: ['$offers.withdrawnAt', null] }, null] },
+          { $ne: [{ $ifNull: ['$offers.withdrawn', false] }, true] },
+          { $gt: ['$offers.withdrawnAt', at] },
+        ],
+      },
+      { $lte: ['$offers.validFrom', at] },
+      {
+        $or: [
+          { $eq: [{ $ifNull: ['$offers.validTo', null] }, null] },
+          { $gt: ['$offers.validTo', at] },
+        ],
+      },
+    ],
+  };
+}
+
+const STORED_PENDING = { $eq: ['$offers.inquiries.status', 'PENDING'] };
 
 function inquirySource(row: InquiryAggregateRow): InquirySource {
   const owner = { animalId: row.animalId, ownerUserId: row.ownerUserId };
@@ -245,61 +272,42 @@ export function mongooseOffersRepository(
     inquiryMatch: Record<string, unknown>,
     includeSenderVerification: boolean,
     request: InquiryListRequest,
-    now: Date,
-    countPending: boolean,
+    order:
+      | { pendingFirstAt: Date; countPendingAt?: never }
+      | { pendingFirstAt?: never; countPendingAt: Date },
   ): Promise<
     InquiryPage<InquiryListAggregateRow> & { pendingCount: number }
   > => {
-    const pendingExpression = {
-      $and: [
-        { $eq: ['$offers.inquiries.status', 'PENDING'] },
-        { $ne: [{ $ifNull: ['$offers.withdrawn', false] }, true] },
-        { $eq: [{ $ifNull: ['$offers.withdrawnAt', null] }, null] },
-        { $lte: ['$offers.validFrom', now] },
-        {
-          $or: [
-            { $eq: [{ $ifNull: ['$offers.validTo', null] }, null] },
-            { $gt: ['$offers.validTo', now] },
-          ],
-        },
-      ],
-    };
+    const { pendingFirstAt, countPendingAt } = order;
     const pageStages: PipelineStage.FacetPipelineStage[] = [];
     if (request.before) {
-      const cursorId = new Types.ObjectId(request.before.inquiryId);
       const olderThanCursor = {
         $or: [
           { submittedAt: { $lt: request.before.submittedAt } },
           {
-            $and: [
-              { submittedAt: request.before.submittedAt },
-              { inquiryId: { $lt: cursorId } },
-            ],
+            submittedAt: request.before.submittedAt,
+            inquiryId: { $lt: new Types.ObjectId(request.before.inquiryId) },
           },
         ],
       };
       pageStages.push({
-        $match: includeSenderVerification
+        $match: !pendingFirstAt
           ? olderThanCursor
           : request.before.pending
             ? {
                 $or: [
                   { inquiryPending: false },
-                  {
-                    $and: [{ inquiryPending: true }, olderThanCursor],
-                  },
+                  { $and: [{ inquiryPending: true }, olderThanCursor] },
                 ],
               }
-            : {
-                $and: [{ inquiryPending: false }, olderThanCursor],
-              },
+            : { $and: [{ inquiryPending: false }, olderThanCursor] },
       });
     }
     pageStages.push(
       {
-        $sort: includeSenderVerification
-          ? { submittedAt: -1, inquiryId: -1 }
-          : { inquiryPending: -1, submittedAt: -1, inquiryId: -1 },
+        $sort: pendingFirstAt
+          ? { inquiryPending: -1, submittedAt: -1, inquiryId: -1 }
+          : { submittedAt: -1, inquiryId: -1 },
       },
       { $limit: request.limit + 1 },
     );
@@ -336,6 +344,7 @@ export function mongooseOffersRepository(
         inquiryId: '$offers.inquiries._id',
         inquiryStatus: '$offers.inquiries.status',
         submittedAt: '$offers.inquiries.submittedAt',
+        ...(pendingFirstAt && { inquiryPending: 1 }),
         ...(includeSenderVerification && {
           senderVerified: { $gt: [{ $size: '$senderVerification' }, 0] },
         }),
@@ -344,9 +353,15 @@ export function mongooseOffersRepository(
 
     const facets: Record<string, PipelineStage.FacetPipelineStage[]> = {
       items: pageStages,
-      ...(countPending && {
+      ...(countPendingAt && {
         pendingCount: [
-          { $match: { inquiryPending: true } },
+          {
+            $match: {
+              $expr: {
+                $and: [STORED_PENDING, offerActiveAtExpression(countPendingAt)],
+              },
+            },
+          },
           { $count: 'count' },
         ],
       }),
@@ -362,9 +377,27 @@ export function mongooseOffersRepository(
         { $match: inquiryMatch },
         {
           $addFields: {
-            inquiryPending: pendingExpression,
             submittedAt: '$offers.inquiries.submittedAt',
             inquiryId: '$offers.inquiries._id',
+            // skupina k `pendingFirstAt`: pozdější rozhodnutí ani stažení ji nemění
+            ...(pendingFirstAt && {
+              inquiryPending: {
+                $and: [
+                  {
+                    $or: [
+                      STORED_PENDING,
+                      {
+                        $gt: [
+                          { $ifNull: ['$offers.inquiries.decidedAt', null] },
+                          pendingFirstAt,
+                        ],
+                      },
+                    ],
+                  },
+                  offerActiveAtExpression(pendingFirstAt),
+                ],
+              },
+            }),
           },
         },
         { $facet: facets },
@@ -374,7 +407,7 @@ export function mongooseOffersRepository(
     return {
       items: rows.slice(0, request.limit),
       hasMore: rows.length > request.limit,
-      pendingCount: countPending ? (page?.pendingCount?.[0]?.count ?? 0) : 0,
+      pendingCount: page?.pendingCount?.[0]?.count ?? 0,
     };
   };
   return {
@@ -637,17 +670,19 @@ export function mongooseOffersRepository(
       };
     },
 
-    async listSentInquiries(senderBreederId, request, now) {
+    async listSentInquiries(senderBreederId, request) {
       const page = await inquiryPage(
         { 'offers.inquiries.senderBreederId': senderBreederId },
         { 'offers.inquiries.senderBreederId': senderBreederId },
         false,
         request,
-        now,
-        false,
+        { pendingFirstAt: request.orderedAt },
       );
       return {
-        items: page.items.map(inquiryListSource),
+        items: page.items.map((row) => ({
+          ...inquiryListSource(row),
+          pendingAtOrder: row.inquiryPending === true,
+        })),
         hasMore: page.hasMore,
       };
     },
@@ -658,8 +693,7 @@ export function mongooseOffersRepository(
         {},
         true,
         request,
-        now,
-        true,
+        { countPendingAt: now },
       );
       return {
         items: page.items.map((row): ReceivedInquiryListSource => ({

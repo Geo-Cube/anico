@@ -785,7 +785,7 @@ describe('UC07-SCH kontrakt poptávky', () => {
   });
 
   it('US08-SCH accepts bounded cursor pagination and rejects malformed cursors', () => {
-    const cursor = `0.${Date.now().toString(36)}.${'a'.repeat(24)}`;
+    const cursor = `1.${Date.now().toString(36)}.${Date.now().toString(36)}.${'a'.repeat(24)}`;
     expect(InquiryListQuerySchema.parse({}).limit).toBe(20);
     expect(
       InquiryListQuerySchema.parse({ limit: '50', before: cursor }),
@@ -798,7 +798,12 @@ describe('UC07-SCH kontrakt poptávky', () => {
     );
     expect(
       InquiryListQuerySchema.safeParse({
-        before: `0.${'z'.repeat(12)}.${'a'.repeat(24)}`,
+        before: `0.${'z'.repeat(12)}.0.${'a'.repeat(24)}`,
+      }).success,
+    ).toBe(false);
+    expect(
+      InquiryListQuerySchema.safeParse({
+        before: `0.0.${'z'.repeat(11)}.${'a'.repeat(24)}`,
       }).success,
     ).toBe(false);
   });

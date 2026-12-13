@@ -959,7 +959,7 @@ export function openApiDocument(): JsonObject {
           operationId: 'listSentInquiries',
           summary: 'Odeslané poptávky',
           description:
-            'Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
+            'Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších; skupiny se určují k okamžiku první stránky, který nese kurzor, takže vypršení nebo rozhodnutí během procházení poptávku mezi stránkami nepřesune ani nezopakuje. Řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.',
           parameters: [
             queryParameter('limit', 'Velikost stránky (1–100, výchozí 20).', {
               type: 'integer',

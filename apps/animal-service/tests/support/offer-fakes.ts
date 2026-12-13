@@ -196,7 +196,13 @@ function memoryRepository(initial: FakeAnimal[] = []) {
         return null;
       },
     ),
-    listSentInquiries: vi.fn(async (senderBreederId, request, now) => {
+    listSentInquiries: vi.fn(async (senderBreederId, request) => {
+      // jako Mongo: skupina k `orderedAt`, pozdější rozhodnutí se nezapočítá
+      const pendingAtOrder = (item: StoredFakeInquiry, offer: OfferRecord) =>
+        (item.status === 'PENDING' ||
+          (item.decidedAt != null &&
+            item.decidedAt.getTime() > request.orderedAt.getTime())) &&
+        offerStatus(offer, request.orderedAt) === 'ACTIVE';
       const all = [...animals.values()].flatMap((entry) =>
         entry.offers.flatMap((offer) => {
           const inquiries =
@@ -208,39 +214,29 @@ function memoryRepository(initial: FakeAnimal[] = []) {
               inquiry: { ...item, offerId: offer.id },
               offer,
               animal: { ...animal, id: entry.animalId },
+              pendingAtOrder: pendingAtOrder(item, offer),
             }));
         }),
       );
       const sorted = all.sort(
         (left, right) =>
-          Number(
-            right.inquiry.status === 'PENDING' &&
-              offerStatus(right.offer, now) === 'ACTIVE',
-          ) -
-            Number(
-              left.inquiry.status === 'PENDING' &&
-                offerStatus(left.offer, now) === 'ACTIVE',
-            ) ||
+          Number(right.pendingAtOrder) - Number(left.pendingAtOrder) ||
           right.inquiry.submittedAt.getTime() -
             left.inquiry.submittedAt.getTime() ||
           right.inquiry.id.localeCompare(left.inquiry.id),
       );
       const cursor = request.before;
       const afterCursor = cursor
-        ? sorted.filter((item) => {
-            const pending =
-              item.inquiry.status === 'PENDING' &&
-              offerStatus(item.offer, now) === 'ACTIVE';
-            return (
-              (cursor.pending && !pending) ||
-              (cursor.pending === pending &&
+        ? sorted.filter(
+            (item) =>
+              (cursor.pending && !item.pendingAtOrder) ||
+              (cursor.pending === item.pendingAtOrder &&
                 (item.inquiry.submittedAt.getTime() <
                   cursor.submittedAt.getTime() ||
                   (item.inquiry.submittedAt.getTime() ===
                     cursor.submittedAt.getTime() &&
-                    item.inquiry.id < cursor.inquiryId)))
-            );
-          })
+                    item.inquiry.id < cursor.inquiryId))),
+          )
         : sorted;
       return {
         items: afterCursor.slice(0, request.limit),

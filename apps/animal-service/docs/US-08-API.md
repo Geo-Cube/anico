@@ -17,7 +17,13 @@ odvozují ze serverové identity a nabídky; klient nedodává `senderBreederId`
 
 Oba seznamy přijímají `limit` (1–100, výchozí 20) a volitelný `before` kurzor
 vrácený jako `nextCursor` z předchozí stránky. Odpověď obsahuje `nextCursor: null`,
-když další stránka není. Řazení, filtr kurzoru a limit probíhají v MongoDB; seznamová
+když další stránka není. Kurzor je neprůhledný řetězec. Přijaté se řadí podle času
+odeslání a ID. Odeslané dělí na čekající a ostatní k okamžiku první stránky, který
+kurzor nese dál: poptávka, jejíž nabídka během procházení vyprší nebo je stažena, nebo
+která je mezitím rozhodnuta, zůstane ve skupině z první stránky, a neobjeví se tak na
+dvou stránkách ani nevypadne. Zobrazený stav odpovídá času požadavku, takže i v horní
+skupině může být `EXPIRED` nebo rozhodnutá. Nový seznam (bez `before`) řadí znovu.
+Řazení, filtr kurzoru a limit probíhají v MongoDB; seznamová
 projekce nečte text zprávy. U přijatých poptávek se ověření odesílatele načítá pouze
 pro položky aktuální stránky. `pendingCount` se počítá nad všemi přijatými poptávkami,
 nezávisle na stránce, a zahrnuje pouze poptávky, jejichž aktuální odvozený stav je

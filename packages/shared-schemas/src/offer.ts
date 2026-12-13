@@ -141,15 +141,20 @@ export type SentInquiryList = z.infer<typeof SentInquiryListSchema>;
 
 const InquiryListCursorSchema = z
   .string()
-  .regex(/^[01]\.[0-9a-z]{1,11}\.[a-f0-9]{24}$/i)
-  .refine((value) => {
-    const timestamp = Number.parseInt(value.split('.')[1] ?? '', 36);
-    return (
-      Number.isSafeInteger(timestamp) &&
-      timestamp >= 0 &&
-      timestamp <= 8_640_000_000_000_000
-    );
-  });
+  .regex(/^[01]\.[0-9a-z]{1,11}\.[0-9a-z]{1,11}\.[a-f0-9]{24}$/i)
+  .refine((value) =>
+    value
+      .split('.')
+      .slice(1, 3)
+      .every((token) => {
+        const timestamp = Number.parseInt(token, 36);
+        return (
+          Number.isSafeInteger(timestamp) &&
+          timestamp >= 0 &&
+          timestamp <= 8_640_000_000_000_000
+        );
+      }),
+  );
 
 /** Kurzorové stránkování seznamů poptávek; `before` se vrací jako `nextCursor`. */
 export const InquiryListQuerySchema = z.strictObject({

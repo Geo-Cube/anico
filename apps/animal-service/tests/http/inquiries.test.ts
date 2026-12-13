@@ -15,7 +15,9 @@ import {
   bystander,
   NOW,
   at,
+  MINUTE,
   HOUR,
+  DAY,
   SENTINEL,
   type StoredOfferDocument,
 } from '../support/offer-http.js';
@@ -196,6 +198,71 @@ describe('US-08 HTTP poptávky', () => {
         (item) => item.id,
       ),
     ).toHaveLength(3);
+  });
+
+  it('keeps the sent-list order of the first page while inquiries expire, are decided or withdrawn', async () => {
+    const expiring = await submittedInquiry(stranger, { validTo: at(HOUR) });
+    const decided = await submittedInquiry(stranger, { validTo: at(DAY) });
+    const withdrawn = await submittedInquiry(stranger, { validTo: at(DAY) });
+    const closed = await submittedInquiry(stranger, { validTo: at(HOUR) });
+    const inquiry = (record: typeof expiring) => ({
+      _id: new Types.ObjectId(record.animalId),
+      'offers._id': new Types.ObjectId(record.offerId),
+    });
+    for (const [record, submittedAt] of [
+      [expiring, at(-HOUR)],
+      [decided, at(-2 * HOUR)],
+      [withdrawn, at(-3 * HOUR)],
+      [closed, at(-30 * MINUTE)],
+    ] as const)
+      await animals().updateOne(inquiry(record), {
+        $set: { 'offers.$.inquiries.0.submittedAt': submittedAt },
+      });
+    await animals().updateOne(inquiry(closed), {
+      $set: { 'offers.$.validTo': at(-1) },
+    });
+
+    const page = async (target: typeof fixture.fixed, before?: string) =>
+      SentInquiryListSchema.parse(
+        (
+          await sentList(stranger, target)
+            .query({ limit: 1, ...(before && { before }) })
+            .expect(200)
+        ).body,
+      );
+    const first = await page(fixture.fixed);
+    expect(first.items).toMatchObject([
+      { id: expiring.inquiryId, status: 'PENDING' },
+    ]);
+
+    // mezi stránkami: nabídka vyprší, vlastník rozhodne a jinou nabídku stáhne
+    const later = appAt(at(2 * HOUR));
+    await animals().updateOne(inquiry(decided), {
+      $set: {
+        'offers.$.inquiries.0.status': 'APPROVED',
+        'offers.$.inquiries.0.decidedAt': at(MINUTE),
+      },
+    });
+    await request(appAt(at(MINUTE)))
+      .post(`/offers/${withdrawn.offerId}/withdraw`)
+      .set(auth(owner))
+      .expect(200);
+
+    const rest = [];
+    let cursor = first.nextCursor;
+    while (cursor) {
+      const next = await page(later, cursor);
+      rest.push(...next.items);
+      cursor = next.nextCursor;
+    }
+    expect(rest).toMatchObject([
+      { id: decided.inquiryId, status: 'APPROVED' },
+      { id: withdrawn.inquiryId, status: 'EXPIRED' },
+      { id: closed.inquiryId, status: 'EXPIRED' },
+    ]);
+
+    const fresh = await page(later);
+    expect(fresh.items).toMatchObject([{ id: closed.inquiryId }]);
   });
 
   it('rejects invalid inquiry-list pagination query parameters', async () => {

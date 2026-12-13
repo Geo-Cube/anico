@@ -111,15 +111,34 @@ export interface ReceivedInquiryListSource extends InquiryListSource {
   senderVerified: boolean;
 }
 
+/** `pendingAtOrder`: poptávka k `orderedAt` čekala, a patří proto do horní skupiny. */
+export interface SentInquiryListSource extends InquiryListSource {
+  pendingAtOrder: boolean;
+}
+
+/**
+ * Pozice za poslední položkou stránky (`submittedAt` a ID sestupně). Seznam odeslaných
+ * navíc nese skupinu položky a `orderedAt` první stránky; přijaté je nepoužívají.
+ */
 export interface InquiryListCursor {
   inquiryId: string;
   submittedAt: Date;
   pending: boolean;
+  orderedAt: Date;
 }
 
 export interface InquiryListRequest {
   limit: number;
   before?: InquiryListCursor | undefined;
+}
+
+/**
+ * Odeslané se dělí na čekající a ostatní k `orderedAt`, ne k času požadavku: okamžik první
+ * stránky drží kurzor, takže vypršení, rozhodnutí ani stažení během procházení nepřesune
+ * poptávku do druhé skupiny (opakování nebo vynechání na další stránce).
+ */
+export interface SentInquiryListRequest extends InquiryListRequest {
+  orderedAt: Date;
 }
 
 export interface InquiryPage<T> {
@@ -179,9 +198,8 @@ export interface OfferRepository {
   /** Jedna stránka odeslaných poptávek; výběr, řazení a omezení probíhá v MongoDB. */
   listSentInquiries(
     senderBreederId: string,
-    request: InquiryListRequest,
-    now: Date,
-  ): Promise<InquiryPage<InquiryListSource>>;
+    request: SentInquiryListRequest,
+  ): Promise<InquiryPage<SentInquiryListSource>>;
   /**
    * Jedna stránka přijatých poptávek; `pendingCount` počítá všechny čekající záznamy,
    * zatímco projekce ověření se načítá pouze pro položky stránky.
