@@ -3,6 +3,8 @@ import regionCatalog from '../catalogs/regions.json' with { type: 'json' };
 import {
   CreateInquirySchema,
   CreateOfferSchema,
+  InquiryExpiryReasonSchema,
+  InquiryRecordStatusSchema,
   InquirySchema,
   InquiryUnavailableReasonSchema,
   ListOffersQuerySchema,
@@ -13,7 +15,12 @@ import {
   OfferSchema,
   OfferStatusSchema,
   SentInquirySchema,
+  ReceivedInquiryDetailSchema,
+  ReceivedInquiryListSchema,
+  SentInquiryDetailSchema,
+  SentInquiryListSchema,
   InquiryIdSchema,
+  InquiryListQuerySchema,
   RegionIdSchema,
   animalBreeds,
   regions,
@@ -689,13 +696,111 @@ describe('UC07-SCH kontrakt poptávky', () => {
   };
   const response = { ...inquiry, animalName: 'Luna', regionId: 'praha' };
 
+  it.each(['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED'])(
+    'US08-SCH-1 přijme stav poptávky %s',
+    (status) => {
+      const internal = { ...inquiry, status, senderBreederId: 'sender' };
+      expect(InquirySchema.parse(internal)).toEqual(internal);
+      expect(InquiryRecordStatusSchema.parse(status)).toBe(status);
+    },
+  );
+
   it.each(['PENDING', 'EXPIRED'])('UC07-SCH-3 přijme stav %s', (status) => {
-    const internal = { ...inquiry, status, senderBreederId: 'sender' };
-    expect(InquirySchema.parse(internal)).toEqual(internal);
     expect(SentInquirySchema.parse({ ...response, status })).toEqual({
       ...response,
       status,
     });
+  });
+
+  it('US08-SCH-2 validates list and detail contracts without contact fields', () => {
+    const listItem = {
+      id: inquiry.id,
+      offerId: offer.id,
+      status: 'PENDING',
+      submittedAt: inquiry.submittedAt,
+      expiredReason: null,
+      animal: { name: 'Luna', species: 'dog', breedId: 'test-breed' },
+      regionId: 'praha',
+    };
+    const detail = {
+      id: listItem.id,
+      offerId: listItem.offerId,
+      status: listItem.status,
+      submittedAt: listItem.submittedAt,
+      expiredReason: listItem.expiredReason,
+      message: 'Mám zájem',
+      decidedAt: null,
+      animal: listItem.animal,
+      offer: {
+        id: offer.id,
+        animalId,
+        regionId: 'praha',
+        validFrom: offer.validFrom,
+        validTo: null,
+        status: 'ACTIVE',
+      },
+    };
+    expect(
+      SentInquiryListSchema.parse({ items: [listItem], nextCursor: null }),
+    ).toEqual({
+      items: [listItem],
+      nextCursor: null,
+    });
+    expect(
+      ReceivedInquiryListSchema.parse({
+        items: [
+          {
+            id: listItem.id,
+            offerId: listItem.offerId,
+            status: listItem.status,
+            submittedAt: listItem.submittedAt,
+            expiredReason: listItem.expiredReason,
+            animalName: 'Luna',
+            regionId: 'praha',
+            senderVerified: true,
+          },
+        ],
+        pendingCount: 1,
+        nextCursor: null,
+      }),
+    ).toMatchObject({ pendingCount: 1 });
+    expect(SentInquiryDetailSchema.parse(detail)).toEqual(detail);
+    expect(
+      ReceivedInquiryDetailSchema.parse({
+        ...detail,
+        senderVerified: true,
+      }),
+    ).not.toHaveProperty('senderBreederId');
+    expect(InquiryExpiryReasonSchema.parse('OFFER_WITHDRAWN')).toBe(
+      'OFFER_WITHDRAWN',
+    );
+    expect(InquiryExpiryReasonSchema.safeParse('UNKNOWN').success).toBe(false);
+    expect(
+      ReceivedInquiryDetailSchema.safeParse({
+        ...detail,
+        senderBreederId: 'private-sender',
+        senderVerified: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('US08-SCH accepts bounded cursor pagination and rejects malformed cursors', () => {
+    const cursor = `0.${Date.now().toString(36)}.${'a'.repeat(24)}`;
+    expect(InquiryListQuerySchema.parse({}).limit).toBe(20);
+    expect(
+      InquiryListQuerySchema.parse({ limit: '50', before: cursor }),
+    ).toEqual({
+      limit: 50,
+      before: cursor,
+    });
+    expect(InquiryListQuerySchema.safeParse({ limit: 101 }).success).toBe(
+      false,
+    );
+    expect(
+      InquiryListQuerySchema.safeParse({
+        before: `0.${'z'.repeat(12)}.${'a'.repeat(24)}`,
+      }).success,
+    ).toBe(false);
   });
 
   it('UC07-SCH-4 odmítne neznámý stav, kraj, vadné ID a identitu v odpovědi', () => {

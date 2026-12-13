@@ -6,12 +6,13 @@ import {
   AssessmentStatusSchema,
   MAX_INQUIRY_MESSAGE_LENGTH,
   MAX_OFFER_MESSAGE_LENGTH,
-  InquiryStatusSchema,
+  InquiryRecordStatusSchema,
   RegionIdSchema,
   type Animal,
   type AnimalDocumentType,
   type AnimalPhotoSize,
   type AssessmentStatus,
+  type InquiryRecordStatus,
   type RegionId,
 } from '@anico/shared-schemas';
 import type {
@@ -99,8 +100,9 @@ export interface StoredInquiry {
   _id: Types.ObjectId;
   senderBreederId: string;
   message: string;
-  status: 'PENDING' | 'EXPIRED';
+  status: InquiryRecordStatus;
   submittedAt: Date;
+  decidedAt?: Date | null;
 }
 
 export interface StoredAnimal {
@@ -263,9 +265,10 @@ const offerSchema = new Schema<StoredOffer>(
             status: {
               type: String,
               required: true,
-              enum: InquiryStatusSchema.options,
+              enum: InquiryRecordStatusSchema.options,
             },
             submittedAt: { type: Date, required: true },
+            decidedAt: { type: Date, default: null },
           },
           { strict: 'throw' },
         ),

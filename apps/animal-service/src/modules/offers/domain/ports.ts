@@ -79,6 +79,54 @@ export interface SentInquirySource {
   animalName: string;
 }
 
+/** Poptávka s aktuálními údaji nabídky a zvířete pro seznamy a detail US-08. */
+export interface InquirySource {
+  inquiry: InquiryRecord;
+  offer: OfferRecord;
+  animal: OfferAnimal;
+}
+
+/** Poptávka přijatá vlastníkem nabídky; `senderVerified` je stav aktuální projekce. */
+export interface ReceivedInquirySource extends InquirySource {
+  senderVerified: boolean;
+}
+
+/** Seznamová projekce poptávky: neobsahuje zprávu ani nepotřebná data nabídky. */
+export interface InquiryListSource {
+  inquiry: Pick<InquiryRecord, 'id' | 'offerId' | 'status' | 'submittedAt'>;
+  offer: Pick<
+    OfferRecord,
+    | 'id'
+    | 'animalId'
+    | 'ownerUserId'
+    | 'regionId'
+    | 'validFrom'
+    | 'validTo'
+    | 'withdrawn'
+  >;
+  animal: OfferAnimal;
+}
+
+export interface ReceivedInquiryListSource extends InquiryListSource {
+  senderVerified: boolean;
+}
+
+export interface InquiryListCursor {
+  inquiryId: string;
+  submittedAt: Date;
+  pending: boolean;
+}
+
+export interface InquiryListRequest {
+  limit: number;
+  before?: InquiryListCursor | undefined;
+}
+
+export interface InquiryPage<T> {
+  items: T[];
+  hasMore: boolean;
+}
+
 export interface OfferRepository {
   /** Nabídky zvířete a jeho vlastník; `null`, když zvíře neexistuje. */
   load(animalId: string): Promise<AnimalOffers | null>;
@@ -128,6 +176,31 @@ export interface OfferRepository {
     inquiryId: string,
     senderBreederId: string,
   ): Promise<SentInquirySource | null>;
+  /** Jedna stránka odeslaných poptávek; výběr, řazení a omezení probíhá v MongoDB. */
+  listSentInquiries(
+    senderBreederId: string,
+    request: InquiryListRequest,
+    now: Date,
+  ): Promise<InquiryPage<InquiryListSource>>;
+  /**
+   * Jedna stránka přijatých poptávek; `pendingCount` počítá všechny čekající záznamy,
+   * zatímco projekce ověření se načítá pouze pro položky stránky.
+   */
+  listReceivedInquiries(
+    ownerUserId: string,
+    request: InquiryListRequest,
+    now: Date,
+  ): Promise<InquiryPage<ReceivedInquiryListSource> & { pendingCount: number }>;
+  /** Detail poptávky jen jejímu odesílateli; `null` zahrnuje cizí záznam. */
+  findSentInquiryById(
+    inquiryId: string,
+    senderBreederId: string,
+  ): Promise<InquirySource | null>;
+  /** Detail poptávky jen vlastníkovi nabídky; `null` zahrnuje cizí záznam. */
+  findReceivedInquiry(
+    inquiryId: string,
+    ownerUserId: string,
+  ): Promise<ReceivedInquirySource | null>;
   /**
    * Jeden podmíněný zápis: aktivní cizí nabídka, bez PENDING poptávky stejného odesílatele.
    * `false` znamená duplicitní/inaktivní stav nebo změnu vlastníka/nabídky.
