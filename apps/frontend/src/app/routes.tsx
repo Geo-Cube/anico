@@ -1,4 +1,4 @@
-﻿import { Compass } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import { Link, type RouteObject } from 'react-router';
 import {
   AccountPage,
@@ -6,10 +6,10 @@ import {
   RequireRole,
   RequireSession,
 } from '@/features/auth';
-import { animalsRoutes } from '@/features/animals/routes';
 import { breedersRoutes } from '@/features/breeders';
+import { animalsRoutes } from '@/features/animals/routes';
+import { inquiriesRoutes } from '@/features/inquiries/routes';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
-import { inquiriesRoutes } from '@/features/inquiries';
 import { offersRoutes } from '@/features/offers/routes';
 import { ProfileGate } from '@/features/profile/ProfileGate';
 import { TestAccountsPage } from '@/features/test-accounts';

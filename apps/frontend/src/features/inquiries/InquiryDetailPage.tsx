@@ -78,6 +78,11 @@ function footerNotice(
     : 'Kontaktní údaje nejsou u této poptávky dostupné.';
 }
 
+/**
+ * US-08 (WF 02): Detail přijaté nebo odeslané poptávky podle směru v adrese. API nevrací
+ * jméno, stanici ani kontakty protistrany; cizí i neexistující poptávka je 404.
+ * US-09: vlastník rozhodne o čekající poptávce na aktivní nabídku.
+ */
 export function InquiryDetailPage({
   direction,
 }: {
@@ -85,6 +90,7 @@ export function InquiryDetailPage({
 }) {
   const { inquiryId = '' } = useParams();
   const { identity } = useCurrentSession();
+  // Neplatné ID by API odmítlo 400; pro uživatele je to stejná nedostupná poptávka.
   const validId = InquiryIdSchema.safeParse(inquiryId).success;
   const query = useQuery({
     ...inquiryDetailQuery(identity.userId, direction, inquiryId),
@@ -147,6 +153,10 @@ function InquiryDetailView({
   const backUrl = myInquiriesPath(direction);
   const { animal, offer } = inquiry;
   const detailKey = inquiryDetailQuery(userId, direction, inquiryId).queryKey;
+  const receivedListKey = ['inquiries', 'received-list', userId] as const;
+  const receivedInquiry = isReceived
+    ? (inquiry as ReceivedInquiryDetail)
+    : null;
 
   const decision = useMutation({
     mutationFn: async (input: DecideInquiryInput) => {
@@ -208,7 +218,7 @@ function InquiryDetailView({
     isReceived && inquiry.status === 'PENDING' && offer.status === 'ACTIVE';
 
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
+    <section className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-4">
         <Breadcrumb
           items={[
@@ -231,77 +241,70 @@ function InquiryDetailView({
         </Alert>
       )}
 
-      <Card className="space-y-4 rounded-2xl p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <p className="text-base font-semibold text-brand">{animal.name}</p>
-            <p className="text-sm text-muted-foreground">
-              {speciesLabel(animal.species)} · {breedLabel(animal)} ·{' '}
-              {regionName(offer.regionId)}
+      <Card className="flex flex-wrap items-start justify-between gap-4 rounded-2xl p-6">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-base font-semibold break-words text-brand">
+              {animal.name}
             </p>
+            <OfferStatusChip status={offer.status} />
           </div>
-          <InquiryStatusBadge
-            status={inquiry.status}
-            expiredReason={inquiry.expiredReason}
-          />
+          <p className="text-sm text-muted-foreground">
+            {speciesLabel(animal.species)} · {breedLabel(animal)} ·{' '}
+            {regionName(offer.regionId)}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Platí od <DateTime value={offer.validFrom} /> · Do:{' '}
+            {offer.validTo ? <DateTime value={offer.validTo} /> : 'Bez omezení'}
+          </p>
         </div>
-
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <div>
-            <dt className="text-muted-foreground">Odesláno</dt>
-            <dd className="font-medium">
-              <DateTime value={inquiry.submittedAt} />
-            </dd>
-          </div>
-          {inquiry.decidedAt && (
-            <div>
-              <dt className="text-muted-foreground">
-                {inquiry.status === 'APPROVED' ? 'Schváleno' : 'Rozhodnuto'}
-              </dt>
-              <dd className="font-medium">
-                <DateTime value={inquiry.decidedAt} />
-              </dd>
-            </div>
-          )}
-          <div className="flex items-center gap-2">
-            <dt className="text-muted-foreground">Stav nabídky</dt>
-            <dd>
-              <OfferStatusChip status={offer.status} />
-            </dd>
-          </div>
-          {inquiry.expiredReason && (
-            <div>
-              <dt className="text-muted-foreground">Důvod vypršení</dt>
-              <dd className="font-medium">
-                {INQUIRY_EXPIRY_REASON_LABEL[inquiry.expiredReason]}
-              </dd>
-            </div>
-          )}
-        </dl>
+        <InquiryStatusBadge
+          status={inquiry.status}
+          expiredReason={inquiry.expiredReason}
+        />
       </Card>
 
       {receivedInquiry && (
-        <Card className="space-y-3 rounded-2xl p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-brand">Zájemce</h2>
+        <div className="space-y-3">
+          <h2 className="text-base font-semibold text-brand">Zájemce</h2>
+          <Card className="flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6">
+            <p className="text-sm text-muted-foreground">
+              {RECIPIENT_NOTICE[inquiry.status]}
+            </p>
             <VerifiedBreederBadge verified={receivedInquiry.senderVerified} />
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {RECIPIENT_NOTICE[inquiry.status]}
-          </p>
-        </Card>
+          </Card>
+        </div>
       )}
 
-      <Card className="space-y-2 rounded-2xl p-6">
-        <h2 className="text-base font-semibold text-brand">Zpráva</h2>
-        <p className="text-sm whitespace-pre-wrap">{inquiry.message}</p>
-      </Card>
+      <div className="space-y-3">
+        <h2 className="text-base font-semibold text-brand">
+          {isReceived ? 'Zpráva zájemce' : 'Vaše zpráva'}
+        </h2>
+        <Card className="rounded-2xl p-6">
+          <p className="text-sm break-words whitespace-pre-line">
+            {inquiry.message}
+          </p>
+        </Card>
+      </div>
 
-      <p className="text-xs text-muted-foreground">
-        {footerNotice(direction, inquiry.status)}
-      </p>
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>
+          Odesláno: <DateTime value={inquiry.submittedAt} />
+        </p>
+        {inquiry.status === 'APPROVED' && inquiry.decidedAt && (
+          <p>
+            Schváleno: <DateTime value={inquiry.decidedAt} />
+          </p>
+        )}
+        {inquiry.status === 'REJECTED' && inquiry.decidedAt && (
+          <p>
+            Zamítnuto: <DateTime value={inquiry.decidedAt} />
+          </p>
+        )}
+        <p className="pt-1">{footerNotice(direction, inquiry.status)}</p>
+      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link to={backUrl} className={buttonVariants({ variant: 'outline' })}>
           Zpět na poptávky
         </Link>
