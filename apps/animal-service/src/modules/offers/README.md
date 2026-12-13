@@ -22,9 +22,10 @@ Stažení je nevratné, nabídku nelze upravit ani smazat.
   `Inquiry not found`; funguje i po ukončení nabídky); kontrakt je popsán v
   [frontend integrační příručce](../../../docs/UC-07-FRONTEND.md). US-08 přidává
   `GET /inquiries/received`, `GET /inquiries/sent` a jejich detailové endpointy podle
-  účastníka; čtení je bez zápisu, odvozuje expiraci a nevydává kontakty ani identitu
+  účastníka; čtení stav poptávek nemění, odvozuje expiraci a nevydává kontakty ani identitu
   protistrany. Seznamy používají kurzorové `limit`/`before`, řazení a omezení stránky
-  probíhá v MongoDB; přijaté `pendingCount` se počítá pro celou historii
+  probíhá v MongoDB; přijaté `pendingCount` se počítá pro celou historii. První stránka
+  odeslaných s další stránkou uloží dočasné pořadí do `sentInquiryOrders` (TTL 1 h)
   ([API kontrakt](../../../docs/US-08-API.md)).
   UC-06 přidává `GET /offers/:offerId` (detail) a `GET /offers/:offerId/photos/:photoId/file`.
   US-05 přidává `GET /offers` (vyhledávání aktivních nabídek): jedna agregace nad `animals`

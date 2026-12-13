@@ -2,7 +2,8 @@
 
 Všechny endpointy vyžadují přihlášeného ověřeného chovatele. Identita a vlastnictví se
 odvozují ze serverové identity a nabídky; klient nedodává `senderBreederId` ani vlastníka.
-Čtení je bez zápisu a stav poptávky nemění.
+Čtení stav poptávky ani nabídky nemění. Jediný zápis je dočasné pořadí seznamu odeslaných
+poptávek, které první stránka uloží, má-li seznam další stránku (viz Stránkování seznamů).
 
 ## Endpointy
 
