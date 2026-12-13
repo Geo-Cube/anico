@@ -395,12 +395,13 @@ describe('US-09 rozhodnutí o přijaté poptávce', () => {
   });
 
   it('opožděné načtení detailu nepřepíše úspěšné rozhodnutí', async () => {
-    const delayed = Promise.withResolvers<void>();
+    let release = () => {};
+    const delayed = new Promise<void>((resolve) => (release = resolve));
     let calls = 0;
     let served = 0;
     server.use(
       http.get(`${receivedEndpoint}/${inquiryId}`, async () => {
-        if (calls++ > 0) await delayed.promise;
+        if (calls++ > 0) await delayed;
         served++;
         return HttpResponse.json(pending);
       }),
@@ -424,7 +425,7 @@ describe('US-09 rozhodnutí o přijaté poptávce', () => {
     );
     expect(await screen.findByText('Zamítnutá')).toBeVisible();
 
-    delayed.resolve();
+    release();
     await waitFor(() => expect(served).toBe(2));
     // Dát klientovi čas zpracovat opožděnou odpověď, kdyby ji nezahodil.
     await new Promise((resolve) => setTimeout(resolve, 50));
