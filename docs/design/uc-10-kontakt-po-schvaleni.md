@@ -53,7 +53,7 @@ Názvy polí jsou v camelCase podle konvence API. Odpovídají analýze takto: `
 `decided_at` → `decidedAt`, `offer.region` → `offer.regionId` (ID z číselníku krajů),
 `animal.animal_name` → `animal.name`, `first_name` → `firstName`, `last_name` → `lastName`,
 `email_address` → `emailAddress`, `breeding_station_name` → `breedingStationName`.
-`decidedAt` je `null` jen u dat bez času vyřízení; vyřízení (US-08) ho zapíše vždy.
+`decidedAt` je `null` jen u dat bez času vyřízení; vyřízení (UC-09) ho zapíše vždy.
 
 ## Pravidla
 
@@ -72,8 +72,8 @@ Názvy polí jsou v camelCase podle konvence API. Odpovídají analýze takto: `
 ## Data
 
 Poptávka nese `status` (`PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`) a `decidedAt`. `APPROVED`/`REJECTED`
-a `decidedAt` zapíše vyřízení poptávky (US-08), které zatím neexistuje. Testy proto schválenou poptávku
-zakládají přímo v databázi. Bez US-08 vrací endpoint v provozu jen 404 nebo 409.
+a `decidedAt` zapíše vyřízení poptávky (UC-09), které zatím neexistuje. Testy proto schválenou poptávku
+zakládají přímo v databázi. Bez UC-09 vrací endpoint v provozu jen 404 nebo 409.
 
 ## Testy
 

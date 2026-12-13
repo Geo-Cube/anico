@@ -81,8 +81,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   `GET /api/animal/inquiries/:inquiryId/contact` vrací účastníkovi schválené poptávky aktuální kontakt protistrany
   (jméno, příjmení, e-mail, název stanice) s `Cache-Control: no-store`
   ([návrh](design/uc-10-kontakt-po-schvaleni.md), [ADR-0010](adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
-  Kontakt se čte z breeder-service přes NATS request-reply a nic se necachuje. Stav poptávky nově zná
-  `APPROVED`/`REJECTED` a `decidedAt`. Zapisuje je až US-08, do té doby endpoint vrací jen 404/409.
+  Kontakt se čte z breeder-service přes NATS request-reply a nic se necachuje. Schválenou poptávku
+  zapíše až UC-09, do té doby endpoint vrací jen 404/409.
   Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`).
 
 ## 4. Zbývá – implementace

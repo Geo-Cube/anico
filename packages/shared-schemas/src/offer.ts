@@ -98,7 +98,7 @@ export type InquiryCounterpartyRole = z.infer<
  * Kontakt protistrany schválené poptávky (UC-10, `GET /inquiries/{inquiryId}/contact`).
  * Jen pro účastníky a jen ve stavu `APPROVED`. Kontakt je aktuální profil z breeder-service,
  * nic se nekopíruje do poptávky ani necachuje. Whitelist: žádné ID protistrany, číslo stanice,
- * telefon ani adresa. `decidedAt` zapisuje vyřízení poptávky (US-08).
+ * telefon ani adresa. `decidedAt` zapisuje vyřízení poptávky (UC-09).
  */
 export const InquiryContactSchema = z.strictObject({
   inquiry: z.strictObject({

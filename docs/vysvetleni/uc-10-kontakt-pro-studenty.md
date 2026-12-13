@@ -240,21 +240,20 @@ To je záměr: raději nic, než neaktuální údaj.
 
 ## 8. Změna datového modelu
 
-Poptávka dosud znala jen stavy `PENDING` (čeká) a `EXPIRED` (vypršela). Schválení vůbec neexistovalo.
-Se souhlasem vlastníka produktu jsme přidali:
+Kontakt potřebuje poznat schválenou poptávku. Uložená poptávka už zná všechny potřebné údaje ze čtení
+poptávek (US-08):
 
-- stavy `APPROVED` a `REJECTED` do sdíleného schématu `InquiryStatusSchema` (balíček `@anico/shared-schemas`),
-- pole `decidedAt` (kdy bylo o poptávce rozhodnuto) do uložené poptávky.
+- stavy `PENDING`, `APPROVED`, `REJECTED` a `EXPIRED` ve sdíleném schématu `InquiryRecordStatusSchema`
+  (balíček `@anico/shared-schemas`); užší `InquiryStatusSchema` (`PENDING`/`EXPIRED`) zůstává jen pro
+  potvrzení odeslání (UC-07),
+- pole `decidedAt` (kdy bylo o poptávce rozhodnuto).
 
 **Migrace není potřeba.** Na tato pole neexistuje index ani databázový validátor. Starší poptávky pole
 `decidedAt` nemají a kód je čte jako `null`.
 
-**Důležitý důsledek:** samotné schvalování poptávek (US-08) zatím neexistuje. Ve skutečném provozu proto
+**Důležitý důsledek:** samotné schvalování poptávek (UC-09) zatím neexistuje. Ve skutečném provozu proto
 dnes žádná poptávka `APPROVED` nebude a endpoint vrátí 409 nebo 404. Testy si schválenou poptávku vloží
-přímo do databáze. Až vznikne US-08, endpoint začne vracet kontakty bez další změny.
-
-Frontend dostal jen popisky nových stavů („Schválena“, „Zamítnuta“), jinak by neprošla typová kontrola
-(TypeScript vyžaduje popisek pro každý stav).
+přímo do databáze. Až vznikne UC-09, endpoint začne vracet kontakty bez další změny.
 
 ---
 

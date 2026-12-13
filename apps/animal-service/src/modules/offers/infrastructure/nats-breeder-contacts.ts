@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { connect, type NatsConnection } from '@nats-io/transport-node';
 import {
   BREEDER_CONTACT_SUBJECT,
@@ -6,7 +5,7 @@ import {
   type BreederContactRequest,
 } from '@anico/shared-schemas';
 import {
-  verificationBrokerCredentialsSchema,
+  readVerificationBrokerCredentials,
   type VerificationBrokerCredentials,
 } from '../../animal/infrastructure/nats-verification-consumer.js';
 import type { BreederContacts } from '../domain/ports.js';
@@ -91,13 +90,7 @@ export async function configuredBreederContacts(options: {
       close: async () => undefined,
     };
   }
-  let credentials: VerificationBrokerCredentials;
-  try {
-    credentials = verificationBrokerCredentialsSchema.parse(
-      JSON.parse(await readFile(options.file, 'utf8')),
-    );
-  } catch {
-    throw new Error('Invalid animal verification broker credentials file');
-  }
-  return natsBreederContacts({ credentials });
+  return natsBreederContacts({
+    credentials: await readVerificationBrokerCredentials(options.file),
+  });
 }

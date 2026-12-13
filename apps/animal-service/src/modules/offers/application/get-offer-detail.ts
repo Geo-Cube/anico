@@ -7,7 +7,7 @@ import {
   hasPendingInquiry,
   inquiryAvailability,
 } from '../domain/offer.js';
-import { ownerVerified } from './owner-verification.js';
+import { breederVerified } from './breeder-verification.js';
 import type { OfferDetailView } from './views.js';
 import type { OfferContext } from './offers.js';
 
@@ -32,7 +32,7 @@ export async function getOfferDetail(
     status,
     isOwner,
     ownerVerified:
-      isOwner || (await ownerVerified(context, source.offer.ownerUserId)),
+      isOwner || (await breederVerified(context, source.offer.ownerUserId)),
   });
   if (visibility === 'NOT_ACTIVE') throw offerNotActive();
   if (visibility === 'HIDDEN') throw offerNotFound();

@@ -34,7 +34,7 @@ export interface InquiryRecord {
   message: string;
   status: InquiryRecordStatus;
   submittedAt: Date;
-  /** Čas vyřízení (`APPROVED`/`REJECTED`, US-08); jinak `null`. */
+  /** Čas vyřízení (`APPROVED`/`REJECTED`, UC-09); jinak `null`. */
   decidedAt: Date | null;
 }
 

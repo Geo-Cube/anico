@@ -1,7 +1,6 @@
 import { AuthorizationError, type Identity } from '@anico/auth';
 import type { BreederContact } from '@anico/shared-schemas';
 import {
-  OfferError,
   accountNotVerified,
   contactUnavailable,
   inquiryContactNotFound,
@@ -12,6 +11,7 @@ import {
   inquiryStatus,
   offerStatus,
 } from '../domain/offer.js';
+import { breederVerified } from './breeder-verification.js';
 import type { InquiryContactView } from './views.js';
 import type { OfferContext } from './offers.js';
 
@@ -27,18 +27,10 @@ export async function getInquiryContact(
   actor: Identity | undefined,
   readInquiryId: () => string,
 ): Promise<InquiryContactView> {
-  const { repository, verification, contacts, clock } = context;
+  const { repository, contacts, clock } = context;
   if (!actor) throw new AuthorizationError(401);
-  let verified: boolean;
-  try {
-    verified = await verification.isVerified(actor.userId);
-  } catch {
-    throw new OfferError(
-      'VERIFICATION_UNAVAILABLE',
-      'Breeder verification unavailable',
-    );
-  }
-  if (!verified) throw accountNotVerified();
+  if (!(await breederVerified(context, actor.userId)))
+    throw accountNotVerified();
 
   const source = await repository.findInquiry(readInquiryId());
   const counterparty =

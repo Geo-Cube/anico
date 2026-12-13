@@ -1,6 +1,6 @@
 # ADR-0010: Kontakt protistrany schválené poptávky (UC-10) přes NATS request-reply
 
-- Stav: přijato; umístění, změnu modelu poptávky a kanál schválil uživatel 11. 12. 2026
+- Stav: přijato; umístění a kanál schválil uživatel 11. 12. 2026
 - Datum: 2026-12-11
 - Souvisí: [návrh UC-10](../design/uc-10-kontakt-po-schvaleni.md), [ADR-0007](0007-projekce-overenych-chovatelu-pres-nats.md),
   [ADR-0008](0008-nabidky-vnorene-ve-zvireti.md), [`anico-domain.md`](../anico-domain.md) §5
@@ -36,9 +36,10 @@ interní endpoint. Synchronní HTTP mezi službami projekt vědomě nemá (ADR-0
      poslat jednu odpověď na inbox tazatele.
    - Ostatní účty se na kontakt zeptat nemohou a dotazy neodposlechnou. Ověřuje to
      `contracts/tests/breeder-contact-request.test.ts` se skutečným `nats-server`.
-4. **Model poptávky:** `InquiryStatus` = `PENDING | APPROVED | REJECTED | EXPIRED` a poptávka nese
-   `decidedAt` (nové poptávky `null`, starší pole nemají a čtou se jako `null`). Migrace není potřeba:
-   chybí index i DB validátor. `APPROVED`/`REJECTED` zapíše až vyřízení poptávky (US-08). Do té doby
+4. **Model poptávky:** UC-10 využívá model z US-08: uložený stav `InquiryRecordStatus` =
+   `PENDING | APPROVED | REJECTED | EXPIRED` a `decidedAt` (nové poptávky `null`, starší pole nemají
+   a čtou se jako `null`). Migrace není potřeba: chybí index i DB validátor. `APPROVED`/`REJECTED`
+   zapíše až vyřízení poptávky (UC-09). Do té doby
    endpoint v provozu vrací 409 nebo 404.
 5. **Selhání:** nedostupný broker, chybějící odpovídající instance nebo timeout → 503 `CONTACT_UNAVAILABLE`.
    Kontakt není cachovaný, proto při výpadku breeder-service není ani kopie. Ostatní API obou služeb
