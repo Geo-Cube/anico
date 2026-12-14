@@ -1,4 +1,5 @@
 import type {
+  InquiryContact,
   ReceivedInquiryDetail,
   ReceivedInquiryListItem,
   SentInquiryDetail,
@@ -226,6 +227,52 @@ describe('US-08 detail poptávky (WF 02)', () => {
     expect(
       screen.getByRole('link', { name: 'Zpět na poptávky' }),
     ).toHaveAttribute('href', '/moje-poptavky');
+    expect(
+      screen.getByRole('link', { name: 'Zobrazit kontakt' }),
+    ).toHaveAttribute('href', `/moje-poptavky/${inquiryId}/kontakt`);
+  });
+
+  it('odeslaná schválená: „Zobrazit kontakt“ otevře kontakt majitele nabídky (UC-10)', async () => {
+    const detail: SentInquiryDetail = {
+      ...detailBase,
+      status: 'APPROVED',
+      decidedAt: '2026-11-12T13:20:00.000Z',
+    };
+    const contact: InquiryContact = {
+      inquiry: {
+        id: inquiryId,
+        status: 'APPROVED',
+        submittedAt: detail.submittedAt,
+        decidedAt: detail.decidedAt,
+      },
+      offer: { id: offerId, regionId: 'jihomoravsky' },
+      animal: { name: detail.animal.name },
+      counterparty: {
+        role: 'OFFER_OWNER',
+        firstName: 'Karel',
+        lastName: 'Novák',
+        emailAddress: 'karel.novak@example.cz',
+        breedingStationName: 'Z Modrého údolí',
+      },
+    };
+    server.use(
+      http.get(`${sentEndpoint}/${inquiryId}`, () => HttpResponse.json(detail)),
+      http.get(`/api/animal/inquiries/${inquiryId}/contact`, () =>
+        HttpResponse.json(contact),
+      ),
+    );
+    renderApp(`/moje-poptavky/odeslane/${inquiryId}`, withoutRetry());
+
+    await userEvent.click(
+      await screen.findByRole('link', { name: 'Zobrazit kontakt' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Kontaktní údaje majitele nabídky',
+      }),
+    ).toBeVisible();
+    expect(screen.getByText('karel.novak@example.cz')).toBeVisible();
   });
 
   it('odeslaná: vlastní zpráva, důvod vypršení a návrat na záložku Odeslané', async () => {
@@ -251,6 +298,9 @@ describe('US-08 detail poptávky (WF 02)', () => {
     expect(
       screen.getByRole('link', { name: 'Zpět na poptávky' }),
     ).toHaveAttribute('href', '/moje-poptavky?tab=odeslane');
+    expect(
+      screen.queryByRole('link', { name: 'Zobrazit kontakt' }),
+    ).not.toBeInTheDocument();
   });
 
   it('cizí nebo neexistující poptávka (404) ukáže nedostupnou poptávku', async () => {
@@ -350,7 +400,7 @@ describe('US-09 rozhodnutí o přijaté poptávce', () => {
       decidedAt: '2026-11-20T10:00:00.000Z',
     });
 
-  it('schválení odešle rozhodnutí se souhlasem a ukáže schválený stav bez odkazu na kontakt', async () => {
+  it('schválení odešle rozhodnutí se souhlasem a ukáže schválený stav s odkazem na kontakt', async () => {
     detailResponses(pending);
     const bodies = decisionRequests(() => decided('APPROVED'));
     renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
@@ -373,8 +423,8 @@ describe('US-09 rozhodnutí o přijaté poptávce', () => {
       screen.queryByRole('button', { name: 'Zamítnout' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('link', { name: /Zobrazit kontakt/ }),
-    ).not.toBeInTheDocument();
+      screen.getByRole('link', { name: 'Zobrazit kontakt' }),
+    ).toHaveAttribute('href', `/moje-poptavky/${inquiryId}/kontakt`);
   });
 
   it('zamítnutí odešle rozhodnutí bez souhlasu', async () => {

@@ -39,6 +39,10 @@ export const inquiryDetailPath = (
   inquiryId: string,
 ) => `${MY_INQUIRIES_PATH}/${direction}/${encodeURIComponent(inquiryId)}`;
 
+/** Kontakt protistrany schválené poptávky (UC-10); směr určí až odpověď serveru. */
+export const inquiryContactPath = (inquiryId: string) =>
+  `${MY_INQUIRIES_PATH}/${encodeURIComponent(inquiryId)}/kontakt`;
+
 export const INQUIRY_STATUS_LABEL: Record<InquiryRecordStatus, string> = {
   PENDING: 'Čeká na vyřízení',
   APPROVED: 'Schválená',
