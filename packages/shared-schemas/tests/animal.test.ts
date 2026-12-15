@@ -59,6 +59,8 @@ describe('katalogy plemen', () => {
     expect(animalSpeciesName('horse')).toBe('Kůň');
     expect(AnimalSpeciesSchema.safeParse('cat').success).toBe(false);
     expect(animalBreeds('cat')).toEqual([]);
+    // Druh, který v katalogu (už) není, se zobrazí beze změny místo prázdného popisku.
+    expect(animalSpeciesName('cat')).toBe('cat');
   });
 });
 

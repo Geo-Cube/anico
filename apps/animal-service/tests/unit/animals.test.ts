@@ -203,6 +203,26 @@ describe('animal profile write consistency', () => {
     expect(s.records.get(animal.id)).toEqual(animal);
   });
 
+  it('answers 409 when the animal is archived between attempts and removes the new photos', async () => {
+    const s = setup();
+    const animal = await s.create();
+    vi.mocked(s.repository.update).mockImplementationOnce(async () => {
+      // souběžná archivace: podmínka `active` zápis odmítne
+      s.records.set(animal.id, { ...animal, active: false });
+      return null;
+    });
+    await expect(
+      s.use.update(actor, animal.id, async () => ({
+        input: { name: 'Luna' },
+        uploads: [upload],
+      })),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(s.repository.update).toHaveBeenCalledTimes(1);
+    expect(s.files.size).toBe(0);
+    expect(s.variantFiles.size).toBe(0);
+    expect(s.records.get(animal.id)).toEqual({ ...animal, active: false });
+  });
+
   it.each(['create', 'update'] as const)(
     'reconciles a lost %s acknowledgement when the uploaded photos were persisted',
     async (operation) => {

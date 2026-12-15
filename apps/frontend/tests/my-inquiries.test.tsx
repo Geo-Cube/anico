@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { animalId, dogBreed, offerId } from './fixtures';
+import { heldResponse, settle } from './helpers';
 import { renderApp, withoutRetry } from './render-app';
 import { server, useApprovedBreeder } from './server';
 
@@ -545,4 +546,705 @@ describe('US-09 rozhodnutí o přijaté poptávce', () => {
       expect(detailCalls()).toBe(2);
     },
   );
+
+  const consentRequired =
+    'Souhlas se zpřístupněním kontaktních údajů je povinný. Zaškrtněte souhlas nebo zvolte Zrušit.';
+
+  async function openDialog(button: 'Schválit poptávku' | 'Zamítnout') {
+    await userEvent.click(await screen.findByRole('button', { name: button }));
+    return screen.findByRole('dialog');
+  }
+
+  /** Poptávka zůstala čekající a vlastník o ní může dál rozhodnout. */
+  function expectStillPending() {
+    expect(screen.getByText('Čeká na vyřízení')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Zamítnout' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Schválit poptávku' }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole('link', { name: 'Zobrazit kontakt' }),
+    ).not.toBeInTheDocument();
+  }
+
+  it('A2: schválení bez souhlasu označí souhlas jako povinný a nic neodešle; po zaškrtnutí schválí', async () => {
+    detailResponses(pending);
+    const bodies = decisionRequests(() => decided('APPROVED'));
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+    const dialog = await openDialog('Schválit poptávku');
+    const consent = within(dialog).getByRole('checkbox');
+    expect(consent).not.toBeChecked();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+    );
+
+    expect(within(dialog).getByText(consentRequired)).toBeVisible();
+    expect(consent).toHaveAttribute('aria-invalid', 'true');
+    await settle();
+    expect(bodies).toEqual([]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await userEvent.click(consent);
+    expect(within(dialog).queryByText(consentRequired)).not.toBeInTheDocument();
+    expect(consent).not.toHaveAttribute('aria-invalid');
+
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+    );
+    expect(await screen.findByText('Schválená')).toBeVisible();
+    expect(bodies).toEqual([{ decision: 'APPROVED', consent: true }]);
+  });
+
+  it('A1: Zrušit u schválení zavře dialog bez požadavku a znovu otevřený dialog nemá zaškrtnutý souhlas', async () => {
+    detailResponses(pending);
+    const bodies = decisionRequests(() => decided('APPROVED'));
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+    let dialog = await openDialog('Schválit poptávku');
+    // Chyba povinného souhlasu se po zrušení také nesmí vrátit.
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+    );
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zrušit' }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expectStillPending();
+
+    dialog = await openDialog('Schválit poptávku');
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    expect(within(dialog).queryByText(consentRequired)).not.toBeInTheDocument();
+
+    // Escape zavře dialog stejně jako Zrušit.
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    dialog = await openDialog('Schválit poptávku');
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+
+    await settle();
+    expect(bodies).toEqual([]);
+  });
+
+  it.each(['Zrušit', '{Escape}'])(
+    'A1: zamítnutí zrušené přes %s nic neodešle a poptávka dál čeká',
+    async (how) => {
+      detailResponses(pending);
+      const bodies = decisionRequests(() => decided('REJECTED'));
+      renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+      const dialog = await openDialog('Zamítnout');
+      if (how === 'Zrušit')
+        await userEvent.click(
+          within(dialog).getByRole('button', { name: 'Zrušit' }),
+        );
+      else await userEvent.keyboard(how);
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      );
+      expectStillPending();
+      await settle();
+      expect(bodies).toEqual([]);
+    },
+  );
+
+  it('hlášku o úspěšném rozhodnutí lze zavřít; stav zůstane', async () => {
+    detailResponses(pending);
+    decisionRequests(() => decided('REJECTED'));
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+    const dialog = await openDialog('Zamítnout');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zamítnout poptávku' }),
+    );
+    const notice = await screen.findByText(
+      'Poptávka byla zamítnuta. Kontaktní údaje zůstávají skryté.',
+    );
+    expect(notice).toBeVisible();
+    expect(screen.getByText(/Zamítnuto:/)).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Zavřít zprávu' }),
+    );
+
+    expect(
+      screen.queryByText(
+        'Poptávka byla zamítnuta. Kontaktní údaje zůstávají skryté.',
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Zamítnutá')).toBeVisible();
+  });
+
+  it('upozornění na mezitím vyřízenou poptávku lze zavřít', async () => {
+    detailResponses(pending, {
+      ...pending,
+      status: 'APPROVED',
+      decidedAt: '2026-11-19T10:00:00.000Z',
+    });
+    decisionRequests(() =>
+      HttpResponse.json(
+        { error: 'Inquiry has already been decided' },
+        { status: 409 },
+      ),
+    );
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+    const dialog = await openDialog('Zamítnout');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zamítnout poptávku' }),
+    );
+    expect(
+      await screen.findByText(/Poptávka už byla mezitím vyřízena/),
+    ).toBeVisible();
+    expect(await screen.findByText('Schválená')).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Zavřít zprávu' }),
+    );
+
+    expect(
+      screen.queryByText(/Poptávka už byla mezitím vyřízena/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Schválená')).toBeVisible();
+  });
+
+  it.each([
+    [
+      400,
+      () => HttpResponse.json({ error: 'Validation failed' }, { status: 400 }),
+      'Údaje pro potvrzení nejsou platné.',
+    ],
+    [
+      403,
+      () =>
+        HttpResponse.json(
+          { error: 'Breeder is not verified' },
+          { status: 403 },
+        ),
+      'Nejdřív musí být ověřen váš chovatelský účet. Bez ověření nelze poptávky vyřizovat.',
+    ],
+    [
+      404,
+      () => HttpResponse.json({ error: 'Inquiry not found' }, { status: 404 }),
+      'Poptávka nebo nabídka nebyla nalezena.',
+    ],
+    [
+      500,
+      () =>
+        HttpResponse.json({ error: 'Internal server error' }, { status: 500 }),
+      'Rozhodnutí se nepodařilo uložit. Nic nebylo uloženo; zkuste to prosím znovu.',
+    ],
+    [
+      'výpadek sítě',
+      () => HttpResponse.error(),
+      'Rozhodnutí se nepodařilo uložit. Nic nebylo uloženo; zkuste to prosím znovu.',
+    ],
+  ])(
+    'chyba %s při schválení zůstane v otevřeném dialogu a poptávka dál čeká',
+    async (_, failure, text) => {
+      const detailCalls = detailResponses(pending);
+      let failures = 1;
+      const bodies = decisionRequests(() =>
+        failures-- > 0 ? failure() : decided('APPROVED'),
+      );
+      renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+      const dialog = await openDialog('Schválit poptávku');
+      await userEvent.click(within(dialog).getByRole('checkbox'));
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+      );
+
+      expect(await within(dialog).findByText(text)).toBeVisible();
+      expect(screen.getByRole('dialog')).toBe(dialog);
+      // Chyba se neřeší znovunačtením detailu ani tichou změnou stavu.
+      expect(detailCalls()).toBe(1);
+      expect(
+        within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+      ).toBeEnabled();
+      expect(bodies).toHaveLength(1);
+
+      // Opakování ze stejného dialogu rozhodnutí uloží.
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+      );
+      expect(await screen.findByText('Schválená')).toBeVisible();
+      expect(bodies).toEqual([
+        { decision: 'APPROVED', consent: true },
+        { decision: 'APPROVED', consent: true },
+      ]);
+    },
+  );
+
+  it('chyba zamítnutí se po zrušení a novém otevření dialogu nezobrazí', async () => {
+    detailResponses(pending);
+    decisionRequests(() =>
+      HttpResponse.json({ error: 'Internal server error' }, { status: 500 }),
+    );
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+    const failure =
+      'Rozhodnutí se nepodařilo uložit. Nic nebylo uloženo; zkuste to prosím znovu.';
+
+    let dialog = await openDialog('Zamítnout');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zamítnout poptávku' }),
+    );
+    expect(await within(dialog).findByText(failure)).toBeVisible();
+
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Zrušit' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expectStillPending();
+
+    dialog = await openDialog('Zamítnout');
+    expect(within(dialog).queryByText(failure)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Schválit poptávku', 'Schvaluji…'],
+    ['Zamítnout', 'Zamítám…'],
+  ] as const)(
+    'během ukládání (%s) dialog nejde zavřít a druhé rozhodnutí neodejde',
+    async (button, saving) => {
+      detailResponses(pending);
+      const held = heldResponse(() =>
+        decided(button === 'Zamítnout' ? 'REJECTED' : 'APPROVED'),
+      );
+      let requests = 0;
+      server.use(
+        http.patch(decisionEndpoint, () => {
+          requests++;
+          return held.handler();
+        }),
+      );
+      renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+
+      const dialog = await openDialog(button);
+      if (button === 'Schválit poptávku') {
+        await userEvent.click(within(dialog).getByRole('checkbox'));
+        await userEvent.click(
+          within(dialog).getByRole('button', { name: 'Schválit poptávku' }),
+        );
+      } else {
+        await userEvent.click(
+          within(dialog).getByRole('button', { name: 'Zamítnout poptávku' }),
+        );
+      }
+
+      const pendingButton = await within(dialog).findByRole('button', {
+        name: saving,
+      });
+      expect(pendingButton).toBeDisabled();
+      expect(
+        within(dialog).getByRole('button', { name: 'Zrušit' }),
+      ).toBeDisabled();
+      await userEvent.click(pendingButton);
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('dialog')).toBe(dialog);
+
+      held.release();
+      await held.done;
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      );
+      expect(
+        await screen.findByText(
+          button === 'Zamítnout' ? 'Zamítnutá' : 'Schválená',
+        ),
+      ).toBeVisible();
+      expect(requests).toBe(1);
+    },
+  );
+});
+
+describe('US-08 detail přijaté poptávky podle stavu', () => {
+  const receivedDetail = (
+    overrides: Partial<ReceivedInquiryDetail>,
+  ): ReceivedInquiryDetail => ({
+    ...detailBase,
+    status: 'PENDING',
+    decidedAt: null,
+    senderVerified: true,
+    ...overrides,
+  });
+
+  function showDetail(detail: ReceivedInquiryDetail) {
+    server.use(
+      http.get(`${receivedEndpoint}/${inquiryId}`, () =>
+        HttpResponse.json(detail),
+      ),
+    );
+    renderApp(`/moje-poptavky/prijate/${inquiryId}`, withoutRetry());
+    return screen.findByRole('heading', { name: 'Zpráva zájemce' });
+  }
+
+  function expectNoActions() {
+    expect(
+      screen.queryByRole('button', { name: 'Schválit poptávku' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Zamítnout' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Zobrazit kontakt' }),
+    ).not.toBeInTheDocument();
+  }
+
+  it('čekající: nabídne rozhodnutí, kontakt ne, a vysvětlí, že se zpřístupní po schválení', async () => {
+    await showDetail(receivedDetail({}));
+
+    expect(screen.getByText('Čeká na vyřízení')).toBeVisible();
+    expect(
+      screen.getByText('Údaje o zájemci se zpřístupní po schválení poptávky.'),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /Kontaktní údaje zájemce zatím nejsou dostupné\. Zpřístupní se oběma stranám po schválení poptávky\./,
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Zamítnout' })).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Schválit poptávku' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Zobrazit kontakt' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Schváleno:|Zamítnuto:/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'zamítnutá',
+      receivedDetail({
+        status: 'REJECTED',
+        decidedAt: '2026-11-13T09:00:00.000Z',
+      }),
+      'Zamítnutá',
+      'Poptávka byla zamítnuta. Kontaktní údaje zájemce nebyly zpřístupněny.',
+    ],
+    [
+      'vypršelá',
+      receivedDetail({
+        status: 'EXPIRED',
+        expiredReason: 'OFFER_EXPIRED',
+        offer: { ...detailBase.offer, status: 'EXPIRED' },
+      }),
+      'Vypršela',
+      'Poptávka vypršela. Kontaktní údaje zájemce nebyly zpřístupněny.',
+    ],
+  ])(
+    '%s: bez rozhodnutí i kontaktu, kontakty zůstávají skryté',
+    async (_, detail, label, notice) => {
+      await showDetail(detail);
+
+      expect(screen.getByText(label)).toBeVisible();
+      expect(screen.getByText(notice)).toBeVisible();
+      expect(
+        screen.getByText('Kontaktní údaje zůstávají skryté.'),
+      ).toBeVisible();
+      expectNoActions();
+    },
+  );
+
+  it('zamítnutá ukáže čas rozhodnutí', async () => {
+    await showDetail(
+      receivedDetail({
+        status: 'REJECTED',
+        decidedAt: '2026-11-13T09:00:00.000Z',
+      }),
+    );
+    expect(screen.getByText(/Zamítnuto:/)).toBeVisible();
+  });
+
+  it('vypršelá ukáže důvod podle stavu nabídky', async () => {
+    await showDetail(
+      receivedDetail({
+        status: 'EXPIRED',
+        expiredReason: 'OFFER_WITHDRAWN',
+        offer: { ...detailBase.offer, status: 'WITHDRAWN' },
+      }),
+    );
+    expect(screen.getByText('Nabídka byla stažena')).toBeVisible();
+  });
+
+  it.each(['WITHDRAWN', 'EXPIRED'] as const)(
+    'čekající poptávka k nabídce ve stavu %s rozhodnutí nenabídne (A4)',
+    async (offerStatus) => {
+      await showDetail(
+        receivedDetail({ offer: { ...detailBase.offer, status: offerStatus } }),
+      );
+
+      expect(screen.getByText('Čeká na vyřízení')).toBeVisible();
+      expectNoActions();
+    },
+  );
+
+  it('zájemce bez ověření nemá odznak Ověřený chovatel', async () => {
+    await showDetail(receivedDetail({ senderVerified: false }));
+
+    expect(screen.queryByText('Ověřený chovatel')).not.toBeInTheDocument();
+  });
+});
+
+describe('US-08 Moje poptávky – záložky a stavy seznamu', () => {
+  const emptyReceived = () =>
+    listRequests(receivedEndpoint, () =>
+      HttpResponse.json({ items: [], pendingCount: 0, nextCursor: null }),
+    );
+
+  it.each([
+    [2, 'Přijaté (2 čekají)'],
+    [4, 'Přijaté (4 čekají)'],
+    [5, 'Přijaté (5 čeká)'],
+    [21, 'Přijaté (21 čeká)'],
+  ])('počet %i čekajících má správný tvar', async (pendingCount, name) => {
+    listRequests(receivedEndpoint, () =>
+      HttpResponse.json({
+        items: [receivedItem('64f000000000000000000002')],
+        pendingCount,
+        nextCursor: null,
+      }),
+    );
+    renderApp('/moje-poptavky');
+
+    expect(await screen.findByRole('tab', { name })).toBeInTheDocument();
+  });
+
+  it('přepnutí záložky změní adresu, drobečkovou navigaci i seznam; počet čekajících zůstane', async () => {
+    listRequests(receivedEndpoint, () =>
+      HttpResponse.json({
+        items: [receivedItem('64f000000000000000000002')],
+        pendingCount: 1,
+        nextCursor: null,
+      }),
+    );
+    listRequests(sentEndpoint, () =>
+      HttpResponse.json({
+        items: [sentItem('64f000000000000000000003')],
+        nextCursor: null,
+      }),
+    );
+    const { router } = renderApp('/moje-poptavky');
+    const breadcrumb = () =>
+      screen.getByRole('navigation', { name: 'Drobečková navigace' });
+
+    expect(
+      await screen.findByRole('row', { name: /Rex z Modrého údolí/ }),
+    ).toBeVisible();
+    expect(within(breadcrumb()).getByText('Přijaté')).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Odeslané' }));
+
+    expect(
+      await screen.findByRole('row', { name: /Aron ze Skalky/ }),
+    ).toBeVisible();
+    expect(router.state.location.search).toBe('?tab=odeslane');
+    expect(screen.getByRole('tab', { name: 'Odeslané' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(within(breadcrumb()).getByText('Odeslané')).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(
+      screen.queryByRole('row', { name: /Rex z Modrého údolí/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', { name: 'Přijaté (1 čeká)' }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: /Přijaté/ }));
+
+    expect(
+      await screen.findByRole('row', { name: /Rex z Modrého údolí/ }),
+    ).toBeVisible();
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('neznámá záložka v adrese otevře přijaté', async () => {
+    emptyReceived();
+    renderApp('/moje-poptavky?tab=nesmysl');
+
+    const title = await screen.findByRole('heading', {
+      name: 'Zatím nemáte žádné přijaté poptávky',
+    });
+    expect(
+      within(title.parentElement!).getByRole('link', { name: 'Moje nabídky' }),
+    ).toHaveAttribute('href', '/moje-nabidky');
+  });
+
+  it('prázdné odeslané nabídnou odkaz na Nabídky', async () => {
+    emptyReceived();
+    listRequests(sentEndpoint, () =>
+      HttpResponse.json({ items: [], nextCursor: null }),
+    );
+    renderApp('/moje-poptavky?tab=odeslane');
+
+    const title = await screen.findByRole('heading', {
+      name: 'Zatím jste neodeslali žádnou poptávku',
+    });
+    expect(
+      within(title.parentElement!).getByRole('link', { name: 'Nabídky' }),
+    ).toHaveAttribute('href', '/nabidky');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('odeslané ukážou stav i důvod vypršení podle nabídky', async () => {
+    emptyReceived();
+    listRequests(sentEndpoint, () =>
+      HttpResponse.json({
+        items: [
+          sentItem('64f000000000000000000002', {
+            status: 'APPROVED',
+            animal: {
+              name: 'Bella',
+              species: 'dog',
+              breedId: dogBreed.id,
+            },
+          }),
+          sentItem('64f000000000000000000003', {
+            status: 'EXPIRED',
+            expiredReason: 'OFFER_EXPIRED',
+          }),
+        ],
+        nextCursor: null,
+      }),
+    );
+    renderApp('/moje-poptavky?tab=odeslane');
+
+    const expiredRow = await screen.findByRole('row', {
+      name: /Aron ze Skalky/,
+    });
+    expect(within(expiredRow).getByText('Vypršela')).toBeVisible();
+    expect(
+      within(expiredRow).getByText('Platnost nabídky skončila'),
+    ).toBeVisible();
+    const approvedRow = screen.getByRole('row', { name: /Bella/ });
+    expect(within(approvedRow).getByText('Schválená')).toBeVisible();
+    expect(
+      within(approvedRow).queryByText(/Nabídka byla stažena|skončila/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Načíst další' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('přijaté: odznak jen u ověřeného zájemce', async () => {
+    listRequests(receivedEndpoint, () =>
+      HttpResponse.json({
+        items: [
+          receivedItem('64f000000000000000000002'),
+          receivedItem('64f000000000000000000003', {
+            animalName: 'Mia od Rybníka',
+            senderVerified: false,
+          }),
+        ],
+        pendingCount: 2,
+        nextCursor: null,
+      }),
+    );
+    renderApp('/moje-poptavky');
+
+    const unverified = await screen.findByRole('row', {
+      name: /Mia od Rybníka/,
+    });
+    expect(
+      within(unverified).queryByText('Ověřený chovatel'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole('row', { name: /Rex z Modrého údolí/ }),
+      ).getByText('Ověřený chovatel'),
+    ).toBeVisible();
+  });
+
+  it('chyba první stránky nabídne opakování, které seznam načte', async () => {
+    let failures = 1;
+    const befores = listRequests(receivedEndpoint, () =>
+      failures-- > 0
+        ? HttpResponse.json({ error: 'Service unavailable' }, { status: 503 })
+        : HttpResponse.json({
+            items: [receivedItem('64f000000000000000000002')],
+            pendingCount: 1,
+            nextCursor: null,
+          }),
+    );
+    renderApp('/moje-poptavky', withoutRetry());
+
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    expect(
+      screen.queryByText('Zatím nemáte žádné přijaté poptávky'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(retry);
+
+    expect(
+      await screen.findByRole('row', { name: /Rex z Modrého údolí/ }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Zkusit znovu' }),
+    ).not.toBeInTheDocument();
+    expect(befores).toEqual([null, null]);
+  });
+
+  it('chyba další stránky ponechá načtené řádky a opakování načte právě ji', async () => {
+    const cursor = 'mi0abc.64f000000000000000000002';
+    let failures = 1;
+    const befores = listRequests(receivedEndpoint, (before) => {
+      if (!before)
+        return HttpResponse.json({
+          items: [receivedItem('64f000000000000000000002')],
+          pendingCount: 2,
+          nextCursor: cursor,
+        });
+      return failures-- > 0
+        ? HttpResponse.json({ error: 'Service unavailable' }, { status: 503 })
+        : HttpResponse.json({
+            items: [
+              receivedItem('64f000000000000000000003', {
+                animalName: 'Mia od Rybníka',
+              }),
+            ],
+            pendingCount: 2,
+            nextCursor: null,
+          });
+    });
+    renderApp('/moje-poptavky', withoutRetry());
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Načíst další' }),
+    );
+
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    expect(
+      screen.getByRole('row', { name: /Rex z Modrého údolí/ }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Načíst další' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(retry);
+
+    expect(
+      await screen.findByRole('row', { name: /Mia od Rybníka/ }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('row', { name: /Rex z Modrého údolí/ }),
+    ).toBeVisible();
+    expect(befores).toEqual([null, cursor, cursor]);
+  });
 });

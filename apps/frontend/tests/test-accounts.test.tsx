@@ -288,4 +288,77 @@ describe('selhání testovacích účtů', () => {
       }),
     ).toBeEnabled();
   });
+
+  it('nepovedený návrat z testovacího účtu oznámí v pruhu a účet ponechá', async () => {
+    const asTester: Session = {
+      ...sessionFor(['breeder'], { canUseTestAccounts: true }),
+      identity: tester.identity,
+      csrfToken: 'tester-csrf',
+      canManageAccounts: false,
+      // aktér bez jména (např. účet založený jen s e-mailem)
+      testAccountActor: {
+        userId: admin.identity.userId,
+        givenName: null,
+        familyName: null,
+      },
+    };
+    server.use(
+      http.get('/api/auth/session', () => HttpResponse.json(asTester)),
+      http.post('/api/auth/test-accounts/return', () =>
+        HttpResponse.json({ error: 'INTERNAL' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp('/');
+    const banner = await screen.findByRole('region', {
+      name: 'Testovací účet',
+    });
+    expect(banner).toHaveTextContent(
+      'Testovací účet Testovací Chovatel. Přepnuto z účtu administrátora.',
+    );
+    await user.click(
+      within(banner).getByRole('button', { name: 'Vrátit se do svého účtu' }),
+    );
+    expect(
+      await within(banner).findByText(/Návrat se nepodařil, zkuste to znovu\./),
+    ).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Testovací účet' })).toBe(banner);
+  });
+});
+
+describe('založení testovacího účtu s e-mailem', () => {
+  it('odešle oříznutý e-mail', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get('/api/auth/session', () =>
+        HttpResponse.json(
+          sessionFor(['breeder', 'admin'], { canUseTestAccounts: true }),
+        ),
+      ),
+      http.get('/api/auth/test-accounts', () =>
+        HttpResponse.json({ accounts: [] }),
+      ),
+      http.post('/api/auth/test-accounts', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(tester, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/testovaci-ucty');
+    await user.type(await screen.findByLabelText(/^Jméno/), 'Testovací');
+    await user.type(screen.getByLabelText(/^Příjmení/), 'Chovatel');
+    await user.type(screen.getByLabelText(/^E-mail/), '  tester@anico.test ');
+    await user.click(screen.getByRole('button', { name: 'Založit účet' }));
+    expect(
+      await screen.findByText('Testovací účet Testovací Chovatel je založený.'),
+    ).toBeVisible();
+    expect(bodies).toEqual([
+      {
+        givenName: 'Testovací',
+        familyName: 'Chovatel',
+        email: 'tester@anico.test',
+        admin: false,
+      },
+    ]);
+  });
 });

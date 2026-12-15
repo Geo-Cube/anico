@@ -249,6 +249,60 @@ describe('Perzistence nabídek v MongoDB', () => {
     });
   });
 
+  describe('UC-09 podmíněný zápis rozhodnutí', () => {
+    const decide = (offerId: string, inquiryId: string, ownerUserId: string) =>
+      mongooseOffersRepository(fixture.connection).decideInquiry({
+        offerId,
+        inquiryId,
+        ownerUserId,
+        decision: 'REJECTED',
+        decidedAt: NOW,
+      });
+
+    it('rozliší důvod nezapsaného rozhodnutí a nic nezmění', async () => {
+      const animalId = await createAnimal();
+      const inquiry = fixture.storedInquiry(stranger.userId, 'PENDING');
+      const decided = fixture.storedInquiry(stranger.userId, 'APPROVED', NOW);
+      const offerId = await storeOffer(animalId, {
+        inquiries: [inquiry, decided],
+      });
+      const withdrawnOfferId = await storeOffer(animalId, {
+        withdrawn: true,
+        inquiries: [fixture.storedInquiry(stranger.userId, 'PENDING')],
+      });
+      const inquiryId = inquiry._id.toString();
+      const before = await storedOffers(animalId);
+
+      expect(await decide('not-an-id', inquiryId, owner.userId)).toEqual({
+        kind: 'offer_not_found',
+      });
+      expect(await decide(offerId, 'not-an-id', owner.userId)).toEqual({
+        kind: 'inquiry_not_found',
+      });
+      expect(
+        await decide(new Types.ObjectId().toString(), inquiryId, owner.userId),
+      ).toEqual({ kind: 'offer_not_found' });
+      expect(await decide(offerId, inquiryId, stranger.userId)).toEqual({
+        kind: 'forbidden',
+      });
+      expect(
+        await decide(offerId, new Types.ObjectId().toString(), owner.userId),
+      ).toEqual({ kind: 'inquiry_not_found' });
+      expect(
+        await decide(offerId, decided._id.toString(), owner.userId),
+      ).toEqual({ kind: 'already_decided' });
+      expect(await decide(withdrawnOfferId, inquiryId, owner.userId)).toEqual({
+        kind: 'offer_not_active',
+      });
+      // poptávka se nedá rozhodnout přes jinou (vlastní, aktivní) nabídku
+      const otherOfferId = await storeOffer(await createAnimal());
+      expect(await decide(otherOfferId, inquiryId, owner.userId)).toEqual({
+        kind: 'inquiry_not_found',
+      });
+      expect(await storedOffers(animalId)).toEqual(before);
+    });
+  });
+
   it('UC07-MIG-1 obnoví indexy poptávek opakovaně a beze změny dat', async () => {
     const animalId = await createAnimal();
     await storeOffer(animalId);

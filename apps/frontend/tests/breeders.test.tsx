@@ -584,3 +584,166 @@ describe('administrace ověření chovatelů', () => {
     click.mockRestore();
   });
 });
+
+describe('administrace ověření chovatelů – chyby a neúplné údaje', () => {
+  it('nenačtené počty na přehledu nabídnou opakování', async () => {
+    let calls = 0;
+    server.use(
+      http.get(`${api}/summary`, () =>
+        ++calls <= 2
+          ? HttpResponse.json({ error: 'Internal' }, { status: 500 })
+          : HttpResponse.json({
+              pending: 1,
+              returned: 0,
+              approved: 0,
+              rejected: 0,
+            }),
+      ),
+    );
+    renderApp('/administrace/chovatele');
+    expect(
+      await screen.findByText('Počet se nepodařilo načíst.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /vráceny? k doplnění/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Zkusit znovu/ }));
+    expect(
+      await screen.findByText('1 žádost čeká na posouzení'),
+    ).toBeInTheDocument();
+  });
+
+  it('výpadek načtení detailu žádosti nabídne opakování', async () => {
+    let calls = 0;
+    server.use(
+      http.get(`${api}/:id`, () =>
+        ++calls <= 2
+          ? HttpResponse.json({ error: 'Internal' }, { status: 500 })
+          : HttpResponse.json(pending),
+      ),
+    );
+    renderApp(`/administrace/chovatele/zadosti/${pending.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Zkusit znovu/ }),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Schválit ověření' }),
+    ).toBeInTheDocument();
+  });
+
+  it('chybějící jméno, e-mail a stanici označí jako neuvedené', async () => {
+    server.use(
+      http.get(`${api}/:id`, () =>
+        HttpResponse.json({
+          ...pending,
+          breeder: {
+            ...pending.breeder,
+            firstName: null,
+            lastName: null,
+            emailAddress: null,
+            breedingStationName: null,
+            breedingStationNumber: null,
+          },
+        }),
+      ),
+    );
+    renderApp(`/administrace/chovatele/zadosti/${pending.id}`);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Neuvedené jméno' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('E-mail neuveden')).toBeInTheDocument();
+    expect(screen.getAllByText('Neuvedeno')).toHaveLength(2);
+  });
+
+  it('bez jména frontu pojmenuje chovatele e-mailem', async () => {
+    server.use(
+      http.get(api, () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...pending,
+              breeder: { ...pending.breeder, firstName: null, lastName: null },
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp('/administrace/chovatele/zadosti');
+    expect(
+      await screen.findByRole('rowheader', { name: 'karel@example.test' }),
+    ).toBeInTheDocument();
+  });
+
+  it('vlastní rozhodnutí označí „(vy)“', async () => {
+    server.use(
+      http.get(`${api}/:id`, () =>
+        HttpResponse.json({
+          ...rejectedByOther,
+          reviewedBy: sessionFor().identity.userId,
+        }),
+      ),
+    );
+    renderApp(`/administrace/chovatele/zadosti/${pending.id}`);
+    const reviewer = await screen.findByText(sessionFor().identity.userId);
+    expect(reviewer.closest('dd')).toHaveTextContent(
+      `${sessionFor().identity.userId} (vy)`,
+    );
+  });
+
+  it('zrušení zamítnutí i vrácení zavře dialog bez uložení; Zpět vrátí do fronty', async () => {
+    const decide = vi.fn(() => HttpResponse.json(pending));
+    server.use(http.post(`${api}/:id/decision`, decide));
+    const { router } = renderApp(
+      `/administrace/chovatele/zadosti/${pending.id}`,
+    );
+    for (const [open, title] of [
+      ['Zamítnout', 'Zamítnout žádost'],
+      ['Vrátit k doplnění', 'Vrátit žádost k doplnění'],
+    ] as const) {
+      await userEvent.click(await screen.findByRole('button', { name: open }));
+      const dialog = await screen.findByRole('dialog', { name: title });
+      await userEvent.type(within(dialog).getByRole('textbox'), 'Důvod');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Zrušit' }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      );
+    }
+    expect(decide).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Zpět na žádosti' }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        '/administrace/chovatele/zadosti',
+      ),
+    );
+    expect(router.state.location.search).toBe('?stav=PENDING');
+  });
+
+  it('409 bez platného uloženého stavu detail načte znovu a ukáže výsledek', async () => {
+    let decided = false;
+    server.use(
+      http.get(`${api}/:id`, () =>
+        HttpResponse.json(decided ? rejectedByOther : pending),
+      ),
+      http.post(`${api}/:id/decision`, () => {
+        decided = true;
+        return HttpResponse.json(
+          { error: 'Verification already decided' },
+          { status: 409 },
+        );
+      }),
+    );
+    renderApp(`/administrace/chovatele/zadosti/${pending.id}`);
+    await confirmApproval();
+    expect(
+      await screen.findByText(/Jiný administrátor už o této žádosti rozhodl/),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText('Nečitelný certifikát.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});

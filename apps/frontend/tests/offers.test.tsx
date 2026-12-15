@@ -10,6 +10,7 @@ import {
   offerListItemFixture as listItem,
   offerPhotoIds as photoIds,
 } from './fixtures';
+import { heldResponse } from './helpers';
 import { renderApp, withoutRetry } from './render-app';
 import {
   anonymous,
@@ -531,5 +532,116 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(
       await screen.findByRole('link', { name: 'Zpět na nabídky' }),
     ).toHaveAttribute('href', '/nabidky?regionId=praha');
+  });
+});
+
+describe('Detail nabídky – stavy (US-06)', () => {
+  it('výpadek služby po opakování nabídku zobrazí', async () => {
+    let failing = true;
+    server.use(
+      http.get(`/api/animal/offers/${offerId}`, () =>
+        failing
+          ? HttpResponse.json({ error: 'unavailable' }, { status: 503 })
+          : HttpResponse.json(offer()),
+      ),
+    );
+    open();
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    failing = false;
+    await userEvent.click(retry);
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Rex z Modrého údolí',
+      }),
+    ).toBeVisible();
+  });
+
+  it('nabídka s koncem platnosti ukáže datum konce', async () => {
+    respond(offer({ validTo: '2099-02-01T08:00:00.000Z' }));
+    open();
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Rex z Modrého údolí',
+    });
+    expect(screen.getByText(/Platí od/)).toHaveTextContent(
+      /Do:\s*1\. 2\. 2099/,
+    );
+    expect(screen.queryByText(/Bez omezení/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['ACTIVE', 'Aktivní'],
+    ['WITHDRAWN', 'Stažená'],
+  ] as const)(
+    'vlastní nabídka (%s) oznámí svůj stav a poptávku nenabídne',
+    async (status, label) => {
+      respond(
+        offer({
+          status,
+          canSendInquiry: false,
+          inquiryUnavailableReason: 'OWN_OFFER',
+        }),
+      );
+      open();
+      expect(
+        await screen.findByText(`Toto je vaše nabídka. Stav: ${label}.`),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole('link', { name: 'Odeslat poptávku' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+});
+
+describe('Vyhledání nabídek – rušení kritérií (US-05)', () => {
+  it('volby „Všechny“ kritéria zruší a Vyhledat je nepošle', async () => {
+    const queries: Record<string, string>[] = [];
+    server.use(
+      http.get('/api/animal/offers', ({ request }) => {
+        queries.push(Object.fromEntries(new URL(request.url).searchParams));
+        return page([listItem()]);
+      }),
+    );
+    const { router } = renderApp(
+      `/nabidky?species=dog&breedId=${dogBreed.id}&regionId=praha`,
+      withoutRetry(),
+    );
+    await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
+    await userEvent.selectOptions(select('Kraj'), '');
+    await userEvent.selectOptions(select('Plemeno'), '');
+    await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?species=dog'),
+    );
+    await userEvent.selectOptions(select('Druh'), '');
+    expect(select('Plemeno')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    await waitFor(() => expect(queries.at(-1)).toEqual({ limit: '20' }));
+  });
+
+  it('během načítání další stránky tlačítko zablokuje', async () => {
+    const next = heldResponse(() => page([]));
+    server.use(
+      http.get('/api/animal/offers', ({ request }) =>
+        new URL(request.url).searchParams.has('before')
+          ? next.handler()
+          : page([listItem()], offerId),
+      ),
+    );
+    renderApp('/nabidky', withoutRetry());
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Načíst další' }),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Načítám…' }),
+    ).toBeDisabled();
+    next.release();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Načítám…' }),
+      ).not.toBeInTheDocument(),
+    );
   });
 });

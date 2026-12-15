@@ -179,4 +179,153 @@ describe('OIDC protocol adapters', () => {
     ).toThrow('HTTPS');
     expect(() => authConfiguration({ NODE_ENV: 'production' })).toThrow();
   });
+  it('hides invalid values and requires an HTTPS issuer in production', () => {
+    for (const env of [
+      { AUTH_SESSION_SECONDS: '10' },
+      { AUTH_ISSUER: 'not-a-url-secret-value' },
+      { AUTH_DEVELOPMENT_ENABLED: 'yes' },
+    ])
+      expect(() => authConfiguration(env)).toThrow(
+        /^Invalid auth environment configuration; values hidden$/,
+      );
+    const production = {
+      NODE_ENV: 'production',
+      AUTH_PUBLIC_ORIGIN: 'https://anico.online',
+    };
+    expect(() =>
+      authConfiguration({
+        ...production,
+        AUTH_ISSUER: 'http://anico.online/api/auth',
+      }),
+    ).toThrow('Production auth issuer requires HTTPS');
+    expect(
+      authConfiguration({
+        ...production,
+        AUTH_ISSUER: 'https://anico.online/api/auth',
+      }).AUTH_ISSUER,
+    ).toBe('https://anico.online/api/auth');
+  });
+  it('fails before contacting the provider when its client secret is missing', async () => {
+    const requests: string[] = [];
+    const client = oidcProvider('google', { clientId: 'client-id' }, (url) => {
+      requests.push(String(url));
+      throw new Error('Unexpected provider request');
+    });
+    await expect(
+      client.authorize({
+        state: 's',
+        nonce: 'n',
+        verifier: 'v'.repeat(43),
+        callback: 'https://dev.example.test/api/auth/login/google/callback',
+      }),
+    ).rejects.toThrow('Missing provider secret');
+    expect(requests).toEqual([]);
+  });
+  it.each([
+    [
+      'without the user field',
+      undefined,
+      { givenName: 'Claim', familyName: null },
+    ],
+    [
+      'with only a first name',
+      JSON.stringify({ name: { firstName: 'Alice' } }),
+      { givenName: 'Alice', familyName: null },
+    ],
+    [
+      'with an unexpected profile shape',
+      JSON.stringify({ name: 'Alice Test' }),
+      { givenName: 'Claim', familyName: null },
+    ],
+  ])(
+    'keeps the verified Apple identity %s and takes only a valid posted name',
+    async (_, user, expected) => {
+      const keys = await generateKeyPair('RS256');
+      const jwk = {
+        ...(await exportJWK(keys.publicKey)),
+        kid: 'apple-key',
+        alg: 'RS256',
+        use: 'sig',
+      };
+      const issuer = 'https://appleid.apple.com';
+      const callback = 'https://dev.example.test/api/auth/login/apple/callback';
+      const folder = await mkdtemp(join(tmpdir(), 'anico-apple-key-'));
+      const file = join(folder, 'apple.pem');
+      await writeFile(
+        file,
+        await exportPKCS8(
+          (await generateKeyPair('ES256', { extractable: true })).privateKey,
+        ),
+      );
+      try {
+        const client = oidcProvider(
+          'apple',
+          {
+            clientId: 'client-id',
+            appleTeamId: 'test-team',
+            appleKeyId: 'test-key',
+            appleKeyFile: file,
+          },
+          async (url) => {
+            const href = String(url);
+            if (href.includes('.well-known'))
+              return Response.json({
+                issuer,
+                authorization_endpoint: 'https://idp.example.test/authorize',
+                token_endpoint: 'https://idp.example.test/token',
+                jwks_uri: 'https://idp.example.test/keys',
+                response_types_supported: ['code'],
+                subject_types_supported: ['public'],
+                id_token_signing_alg_values_supported: ['RS256'],
+                token_endpoint_auth_methods_supported: ['client_secret_post'],
+              });
+            if (href.endsWith('/keys')) return Response.json({ keys: [jwk] });
+            if (href.endsWith('/token'))
+              return Response.json({
+                token_type: 'Bearer',
+                access_token: 'provider-access-only',
+                expires_in: 300,
+                id_token: await new SignJWT({
+                  nonce: 'expected-nonce',
+                  given_name: 'Claim',
+                })
+                  .setProtectedHeader({ alg: 'RS256', kid: 'apple-key' })
+                  .setIssuer(issuer)
+                  .setSubject('apple-subject')
+                  .setAudience('client-id')
+                  .setIssuedAt()
+                  .setExpirationTime('5m')
+                  .sign(keys.privateKey),
+              });
+            throw new Error('Unexpected provider request');
+          },
+        );
+        const params = new URLSearchParams({
+          state: 'expected-state',
+          code: 'authorization-code',
+        });
+        if (user !== undefined) params.set('user', user);
+        const identity = await client.exchange({
+          state: 'expected-state',
+          nonce: 'expected-nonce',
+          verifier: 'v'.repeat(43),
+          callback,
+          response: new Request(callback, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params,
+          }),
+        });
+        expect(identity).toMatchObject({
+          provider: 'apple',
+          issuer,
+          subject: 'apple-subject',
+          email: null,
+          ...expected,
+        });
+      } finally {
+        await rm(folder, { recursive: true, force: true });
+      }
+    },
+  );
 });

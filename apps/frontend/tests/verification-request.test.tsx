@@ -247,6 +247,34 @@ describe('žádost o ověření chovatele (WF 02/03)', () => {
     },
   );
 
+  it('příliš dlouhé jméno a číslo stanice ani prázdné osvědčení neodešle', async () => {
+    const submit = vi.fn(() => HttpResponse.json({}, { status: 500 }));
+    server.use(http.post(submitPath, submit));
+    const user = userEvent.setup({ applyAccept: false });
+    renderApp();
+    const send = await screen.findByRole('button', { name: 'Odeslat žádost' });
+    // Mimo nativní omezení pole (např. vložení skriptem nebo starším prohlížečem).
+    fireEvent.change(control('Jméno'), { target: { value: 'J'.repeat(101) } });
+    fireEvent.change(control('Číslo chovatelské stanice'), {
+      target: { value: '1'.repeat(51) },
+    });
+    await user.upload(
+      certificateInput(),
+      new File([], 'prazdny.pdf', { type: 'application/pdf' }),
+    );
+    expect(screen.getByText('Soubor je prázdný.')).toBeVisible();
+    await user.click(send);
+    expect(control('Jméno')).toHaveAccessibleDescription(
+      'Jméno může mít nejvýše 100 znaků.',
+    );
+    expect(control('Číslo chovatelské stanice')).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'Číslo chovatelské stanice může mít nejvýše 50 znaků.',
+      ),
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('při výpadku nabídne opakování a formulář ponechá', async () => {
     storeAccount({ ...unsubmittedAccount, ...profile });
     const submit = vi

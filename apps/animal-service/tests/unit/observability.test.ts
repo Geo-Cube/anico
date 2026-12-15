@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync } from 'node:zlib';
@@ -6,11 +7,22 @@ import type { ErrorEvent, Log } from '@sentry/node';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import {
+  captureServerError,
   closeObservability,
   initObservability,
   scrubEvent,
   scrubLog,
 } from '../../src/observability.js';
+
+/**
+ * Chyba vzniklá mimo tělo testu: SDK k rámcům zásobníku přikládá okolní řádky zdrojového
+ * kódu, které by jinak obsahovaly literály tajemství z ostatních volání v testu.
+ */
+const serverFailure = (secret: string) =>
+  new Promise<Error>((resolve) =>
+    setImmediate(() => resolve(new TypeError(`token=${secret}`))),
+  );
+const eventSecret = randomUUID();
 
 function failedRequestEvent(): ErrorEvent {
   return {
@@ -139,6 +151,64 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
     }
   });
 
+  it('při potlačení nechá beze změny atributy, které nejsou chybou, a chybě bez typu dá typ Error', () => {
+    const attributes = {
+      plain: 'db failed',
+      notJson: '{token=log-secret',
+      count: 3,
+      nothing: null,
+      payload: { id: 7 },
+      untyped: { message: 'boom token=log-secret' },
+      stackOnly: { stack: 'Error\n    at x (/app/x.js:1:1)' },
+    };
+    const log = scrubLog(
+      { level: 'error', message: 'Request failed', attributes },
+      true,
+    );
+
+    expect(log?.attributes).toEqual({
+      plain: 'db failed',
+      notJson: '{token=log-secret',
+      count: 3,
+      nothing: null,
+      payload: { id: 7 },
+      untyped: { type: 'Error', stack: undefined },
+      stackOnly: { type: 'Error', stack: '    at x (/app/x.js:1:1)' },
+    });
+    expect(log?.message).toBe('Request failed');
+  });
+
+  it('neúplné záznamy projdou bez pádu a bez doplněných údajů', () => {
+    const bare: Log = { level: 'info', message: 'started' };
+    expect(scrubLog(bare, true)).toBe(bare);
+    expect(
+      scrubLog(
+        {
+          level: 'info',
+          message: 'request completed',
+          attributes: { req: { method: 'GET' }, res: {} },
+        },
+        false,
+      )?.attributes,
+    ).toEqual({
+      req: { method: 'GET', url: undefined },
+      res: { statusCode: undefined },
+    });
+
+    const event = scrubEvent(
+      {
+        type: undefined,
+        request: { headers: { cookie: 'cookie-secret' } },
+        exception: { values: [{ value: 'token=event-secret' }] },
+      },
+      true,
+    );
+    expect(event.request).toEqual({});
+    expect(event.exception?.values).toEqual([{ value: 'Error' }]);
+    const withoutRequest = scrubEvent({ type: undefined, message: 'x' }, true);
+    expect(withoutRequest).not.toHaveProperty('request');
+  });
+
   // Poslední test: inicializuje globálního klienta SDK.
   it('skutečné Pino přes SDK neodešle zprávu chyby ani s cause', async () => {
     const received: string[] = [];
@@ -175,6 +245,7 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
         'Request failed',
       );
       logger.error(new Error('token=TAJNE3'));
+      captureServerError(await serverFailure(eventSecret));
       await closeObservability(2000);
     } finally {
       await new Promise((resolve) => ingest.close(resolve));
@@ -183,7 +254,10 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
     const sent = received.join('\n');
     // Logy skutečně odešly; jinak by test prošel i naprázdno.
     expect(sent.match(/"auto\.log\.pino"/g)).toHaveLength(3);
+    // Výjimka zachycená serverem prošla `beforeSend`: odešel jen její typ.
+    expect(sent).toContain('"type":"TypeError","value":"TypeError"');
     expect(sent).toContain('Request failed');
     expect(sent).not.toMatch(/TAJNE|DB failed/);
+    expect(sent).not.toContain(eventSecret);
   });
 });

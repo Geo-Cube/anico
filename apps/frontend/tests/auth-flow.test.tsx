@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/query-client';
+import { heldResponse } from './helpers';
 import { renderApp } from './render-app';
-import { anonymous, server, sessionFor } from './server';
+import { anonymous, approvedAccount, server, sessionFor } from './server';
 
 /** Navigace prohlížeče mimo aplikaci (jsdom ji neumí); ostatní vlastnosti zůstanou. */
 function stubLocation(overrides: Partial<Location>) {
@@ -380,5 +381,119 @@ describe('session loading', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Můj účet' })).toBeVisible(),
     );
+  });
+});
+
+describe('account page and user menu', () => {
+  it('shows the stored breeder profile in place of the login identity', async () => {
+    signedIn();
+    server.use(
+      http.get('/api/breeder/breeders/me', () =>
+        HttpResponse.json({
+          ...approvedAccount,
+          firstName: 'Jana',
+          lastName: 'Dvořáková',
+          emailAddress: 'chov@example.test',
+        }),
+      ),
+    );
+    renderApp('/ucet');
+    expect(await screen.findByText('Jana Dvořáková')).toBeVisible();
+    expect(screen.getByText('chov@example.test')).toBeVisible();
+    expect(screen.queryByText('jana@example.test')).not.toBeInTheDocument();
+  });
+
+  it('names an identity without name and e-mail generically', async () => {
+    const session = sessionFor();
+    signedIn({
+      ...session,
+      identity: {
+        ...session.identity,
+        givenName: null,
+        familyName: null,
+        email: null,
+      },
+    });
+    renderApp('/ucet');
+    await screen.findByRole('heading', { name: 'Můj účet' });
+    const profile = screen.getByText('Jméno a příjmení').closest('dl')!;
+    expect(within(profile).getByText('Uživatel AniCo')).toBeVisible();
+    expect(within(profile).getByText('—')).toBeVisible();
+    expect(
+      screen.getByRole('button', {
+        name: 'Uživatelská nabídka: Uživatel AniCo',
+      }),
+    ).toBeVisible();
+  });
+
+  it('does not offer linking where accounts cannot be managed', async () => {
+    signedIn(sessionFor(['breeder'], { canManageAccounts: false }));
+    renderApp('/ucet');
+    expect(
+      await screen.findByText(/Při místním vývoji se propojení nespravuje/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /^Propojit/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens the account page from the user menu', async () => {
+    signedIn();
+    const { router } = renderApp('/');
+    await screen.findByRole('heading', { name: /Vítejte/ });
+    await userEvent.click(
+      screen.getByRole('button', { name: /Uživatelská nabídka/ }),
+    );
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Můj účet' }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Můj účet' }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/ucet');
+  });
+
+  it('blocks a second logout while the first one is running', async () => {
+    signedIn();
+    const logout = heldResponse(() => new HttpResponse(null, { status: 204 }));
+    const calls = vi.fn();
+    server.use(
+      http.post('/api/auth/logout', () => {
+        calls();
+        return logout.handler();
+      }),
+    );
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Vítejte/ });
+    const menu = screen.getByRole('button', { name: /Uživatelská nabídka/ });
+    await userEvent.click(menu);
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Odhlásit se' }),
+    );
+    await userEvent.click(menu);
+    const pending = await screen.findByRole('menuitem', { name: 'Odhlašuji…' });
+    expect(pending).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(pending);
+    server.use(http.get('/api/auth/session', anonymous));
+    logout.release();
+    expect(await screen.findByText('Odhlášení proběhlo.')).toBeInTheDocument();
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('login without a return path', () => {
+  it('does not add returnTo for the home page', async () => {
+    const { router } = renderApp('/');
+    await screen.findByRole('heading', { name: 'Přihlášení' });
+    expect(router.state.location.pathname).toBe('/prihlaseni');
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('leads a signed-in visitor with a failed callback back to the home page', async () => {
+    signedIn();
+    renderApp('/prihlaseni?error=LOGIN_FAILED');
+    expect(
+      await screen.findByRole('link', { name: 'Pokračovat do aplikace' }),
+    ).toHaveAttribute('href', '/');
   });
 });

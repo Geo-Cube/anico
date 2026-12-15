@@ -87,6 +87,50 @@ describe('database lifecycle against isolated temporary MongoDB', () => {
     ).toBe('applied');
     expect(await locks().countDocuments()).toBe(0);
   });
+  it('applies migrations, hides seed error details and releases the lock when the seed fails', async () => {
+    const change = migration(async (c) => {
+      await c.db!.collection('probe').insertOne({ value: 1 });
+    });
+    const failure = seedDatabase(
+      connection,
+      [change],
+      async () => {
+        throw new Error('seed failed for tajny@example.test');
+      },
+      target(),
+    );
+    await expect(failure).rejects.toMatchObject({
+      code: 'SEED_FAILED',
+      message: 'Seed failed; details hidden; idempotent seed may be repeated',
+    });
+    await expect(failure).rejects.not.toThrow(/tajny/);
+    expect(
+      (await migrationStatus(connection, [change])).migrations[0]?.state,
+    ).toBe('applied');
+    expect(await locks().countDocuments()).toBe(0);
+    // opakovaný seed znovu nespustí už provedenou migraci
+    await seedDatabase(connection, [change], async () => {}, target());
+    expect(await connection.db!.collection('probe').countDocuments()).toBe(1);
+  });
+  it('refuses to run without a connected database and hides lock errors other than a held lock', async () => {
+    const change = migration(async () => {});
+    const unconnected = mongoose.createConnection();
+    await expect(migrateDatabase(unconnected, [change])).rejects.toMatchObject({
+      code: 'NOT_CONNECTED',
+    });
+    const closed = await mongoose
+      .createConnection(mongo.getUri(), { dbName: connection.name })
+      .asPromise();
+    await closed.close();
+    const failure = migrateDatabase(closed, [change]);
+    await expect(failure).rejects.toMatchObject({
+      code: 'LOCK_FAILED',
+      message: 'Cannot acquire database lock; details hidden',
+    });
+    expect(
+      (await migrationStatus(connection, [change])).migrations[0]?.state,
+    ).toBe('pending');
+  });
   it('serializes migrations, seed and reset without stealing a held lock', async () => {
     let entered!: () => void;
     let release!: () => void;

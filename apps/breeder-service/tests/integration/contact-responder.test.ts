@@ -22,10 +22,13 @@ import {
 } from '@anico/shared-schemas';
 import { prepareTestBroker } from '../../../../scripts/prepare-test-broker.mjs';
 import type { BreederContact } from '../../src/modules/breeders/domain/breeder.js';
+import { getBreederContact } from '../../src/modules/breeders/application/get-breeder-contact.js';
 import {
+  configuredContactResponder,
   natsContactResponder,
   type ContactResponder,
 } from '../../src/modules/breeders/infrastructure/nats-contact-responder.js';
+import { inMemoryBreeders } from '../support/in-memory.js';
 
 const password = 'a'.repeat(64);
 const logger = { warn: () => undefined, error: () => undefined };
@@ -49,8 +52,9 @@ describe('contact responder over real NATS', () => {
   let broker: ChildProcess | undefined, admin: NatsConnection | undefined;
   let responder: ContactResponder | undefined;
   // oprávnění `breeder-publisher` odpovídají brokeru v infrastructure/src/dev-events.ts;
-  // `contactAllowed: false` je broker se starou konfigurací bez odběru dotazů na kontakt
-  const writeConfig = (contactAllowed: boolean) =>
+  // `contactAllowed: false` je broker se starou konfigurací bez odběru dotazů na kontakt;
+  // `publisherPassword` jiné než u klienta simuluje rotaci credentials na brokeru
+  const writeConfig = (contactAllowed: boolean, publisherPassword = password) =>
     writeFile(
       join(folder, 'server.json'),
       JSON.stringify({
@@ -60,7 +64,7 @@ describe('contact responder over real NATS', () => {
             { user: 'admin', password },
             {
               user: 'breeder-publisher',
-              password,
+              password: publisherPassword,
               permissions: {
                 publish: { allow: [BREEDER_VERIFIED_SUBJECT] },
                 subscribe: {
@@ -218,4 +222,234 @@ describe('contact responder over real NATS', () => {
       { timeout: 10_000, interval: 100 },
     );
   }, 20_000);
+
+  // Surová odpověď bez parsování schématem: schéma by případná nadbytečná pole zahodilo.
+  const askRaw = async (payload: string, timeout: number) =>
+    (
+      await admin!.request(BREEDER_CONTACT_SUBJECT, payload, { timeout })
+    ).json();
+  const credentials = () => ({
+    server,
+    user: 'breeder-publisher' as const,
+    password,
+  });
+  const answering = (current: ContactResponder) => {
+    responder = current;
+    return vi.waitFor(
+      () =>
+        expect(ask(randomUUID(), 500)).resolves.toMatchObject({
+          schemaVersion: 1,
+        }),
+      { timeout: 5_000, interval: 50 },
+    );
+  };
+
+  it('replies with only the four contact fields of a verified breeder and nothing for unverified or unknown ones', async () => {
+    const repository = inMemoryBreeders();
+    const verifiedId = randomUUID();
+    const pendingId = randomUUID();
+    for (const breederId of [verifiedId, pendingId]) {
+      await repository.provision({
+        breederId,
+        firstName: 'Olga',
+        lastName: 'Vlastníková',
+        emailAddress: 'olga@example.test',
+      });
+    }
+    const submission = {
+      firstName: 'Olga',
+      lastName: 'Vlastníková',
+      emailAddress: 'olga.stanice@example.test',
+      breedingStationName: 'Od Olgy',
+      breedingStationNumber: 'SENTINEL-CISLO-STANICE',
+      breedingStationCertificate: { fileName: 'a.pdf', fileReference: 'f1' },
+    };
+    const submitted = await repository.submitVerification(
+      verifiedId,
+      submission,
+    );
+    await repository.submitVerification(pendingId, submission);
+    await repository.decideVerification(
+      submitted!.verificationRequest!.requestId,
+      {
+        decision: 'APPROVED',
+        revision: 1,
+        reviewedBy: randomUUID(),
+        reviewedAt: new Date(),
+      },
+    );
+    await answering(
+      natsContactResponder({
+        credentials: credentials(),
+        findContact: getBreederContact(repository),
+        logger,
+      }),
+    );
+
+    const reply = await askRaw(
+      JSON.stringify({ schemaVersion: 1, breederId: verifiedId }),
+      2_000,
+    );
+    expect(reply).toStrictEqual({
+      schemaVersion: 1,
+      found: true,
+      contact: {
+        firstName: 'Olga',
+        lastName: 'Vlastníková',
+        emailAddress: 'olga.stanice@example.test',
+        breedingStationName: 'Od Olgy',
+      },
+    });
+    expect(JSON.stringify(reply)).not.toContain('SENTINEL-CISLO-STANICE');
+    for (const breederId of [pendingId, randomUUID()]) {
+      await expect(
+        askRaw(JSON.stringify({ schemaVersion: 1, breederId }), 2_000),
+      ).resolves.toStrictEqual({ schemaVersion: 1, found: false });
+    }
+  });
+
+  it('leaves malformed requests unanswered without looking anything up and keeps serving valid ones', async () => {
+    const error = vi.fn();
+    const findContact = vi.fn(async () => contact);
+    await answering(
+      natsContactResponder({
+        credentials: credentials(),
+        findContact,
+        logger: { warn: () => undefined, error },
+      }),
+    );
+    findContact.mockClear();
+
+    for (const payload of [
+      'not json',
+      JSON.stringify({ schemaVersion: 1 }),
+      JSON.stringify({ schemaVersion: 2, breederId: randomUUID() }),
+    ]) {
+      await expect(askRaw(payload, 300)).rejects.toThrow(/timeout/i);
+    }
+    expect(findContact).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(3);
+    expect(error).toHaveBeenCalledWith(
+      'Invalid breeder contact request ignored',
+    );
+
+    const breederId = randomUUID();
+    await expect(ask(breederId, 2_000)).resolves.toStrictEqual({
+      schemaVersion: 1,
+      found: true,
+      contact,
+    });
+    expect(findContact).toHaveBeenCalledWith(breederId);
+  });
+
+  it('does not answer "not found" when the profile lookup fails, so the requester reports unavailability', async () => {
+    const error = vi.fn();
+    const failing = randomUUID();
+    await answering(
+      natsContactResponder({
+        credentials: credentials(),
+        findContact: async (breederId) => {
+          if (breederId === failing) throw new Error('database down');
+          return null;
+        },
+        logger: { warn: () => undefined, error },
+      }),
+    );
+
+    await expect(ask(failing, 300)).rejects.toThrow(/timeout/i);
+    expect(error).toHaveBeenCalledWith(
+      'Breeder contact lookup failed; request left unanswered',
+    );
+    // jiný dotaz stejná instance dál obslouží
+    await expect(ask(randomUUID(), 2_000)).resolves.toStrictEqual({
+      schemaVersion: 1,
+      found: false,
+    });
+  });
+
+  it('keeps retrying an unreachable broker and close() ends the backoff wait immediately', async () => {
+    const warn = vi.fn();
+    const current = natsContactResponder({
+      credentials: {
+        ...credentials(),
+        server: `nats://127.0.0.1:${await freePort()}`,
+      },
+      findContact: async () => contact,
+      logger: { warn, error: () => undefined },
+    });
+    responder = current;
+    // po třetím neúspěchu čeká responder 1 s před dalším pokusem
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(3), {
+      timeout: 5_000,
+      interval: 20,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'Contact broker unavailable; retrying with backoff',
+    );
+    // Backoff běží na skutečných časovačích spolu se skutečným socketem, falešné časovače
+    // by připojování nerozhýbaly; zavření musí doběhnout zřetelně dřív než 1s pauza.
+    const started = performance.now();
+    await current.close();
+    responder = undefined;
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('reconnects with the rotated credentials after the broker drops the connection', async () => {
+    const warn = vi.fn();
+    await answering(
+      natsContactResponder({
+        credentials: credentials(),
+        findContact: async () => contact,
+        logger: { warn, error: () => undefined },
+      }),
+    );
+    try {
+      await writeConfig(true, 'b'.repeat(64));
+      broker!.kill('SIGHUP');
+      await vi.waitFor(
+        () =>
+          expect(warn).toHaveBeenCalledWith(
+            'Contact broker connection closed; reconnecting',
+          ),
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      await writeConfig(true);
+      broker!.kill('SIGHUP');
+    }
+    await vi.waitFor(
+      () =>
+        expect(ask(randomUUID(), 500)).resolves.toStrictEqual({
+          schemaVersion: 1,
+          found: true,
+          contact,
+        }),
+      { timeout: 10_000, interval: 100 },
+    );
+  }, 20_000);
+
+  it('runs only when the credentials file is configured', async () => {
+    const options = { findContact: async () => contact, logger };
+    expect(configuredContactResponder({}, options)).toBeUndefined();
+    expect(
+      configuredContactResponder(
+        { BREEDER_VERIFICATION_BROKER_FILE: join(folder, 'missing.json') },
+        options,
+      ),
+    ).toBeUndefined();
+    const file = join(folder, 'broker.json');
+    await writeFile(file, JSON.stringify(credentials()), { mode: 0o600 });
+    await answering(
+      configuredContactResponder(
+        { BREEDER_VERIFICATION_BROKER_FILE: file },
+        options,
+      )!,
+    );
+    await expect(ask(randomUUID(), 2_000)).resolves.toStrictEqual({
+      schemaVersion: 1,
+      found: true,
+      contact,
+    });
+  });
 });

@@ -115,6 +115,22 @@ describe('stav ověření chovatele', () => {
     ).toHaveAttribute('href', '/overeni-chovatele');
   });
 
+  it('u opravené žádosti ukáže i datum posledního odeslání', async () => {
+    respondWith(
+      reviewedAccount('PENDING', {
+        revision: 2,
+        lastSubmittedAt: '2026-03-10T12:00:00.000Z',
+      }),
+    );
+    renderApp();
+    const last = await screen.findByText('Naposledy odesláno');
+    expect(last.nextElementSibling?.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-03-10T12:00:00.000Z',
+    );
+    expect(screen.getByText('Žádost podána')).toBeVisible();
+  });
+
   it('ověřenému chovateli umožní pokračovat ke zvířatům', async () => {
     respondWith(reviewedAccount('APPROVED'));
     server.use(

@@ -368,6 +368,23 @@ describe('registration publisher with actual MongoDB and NATS JetStream', () => 
     expect(closed).toBe(true);
     expect((await stored(user.userId))?.registration.status).toBe('published');
   });
+  it('refuses to publish after shutdown instead of reconnecting to the broker', async () => {
+    const [first, second] = await Promise.all([register(), register()]);
+    const event = (user: typeof first) =>
+      UserRegisteredEventSchema.parse(user.registration?.event);
+    const p = publisher();
+    await p.publish(event(first));
+    await p.close();
+    await expect(p.publish(event(second))).rejects.toThrow('Publisher closed');
+    const never = publisher();
+    await never.close();
+    await expect(never.publish(event(second))).rejects.toThrow(
+      'Publisher closed',
+    );
+    expect(
+      (await manager.streams.info(registrationStream)).state.messages,
+    ).toBe(1);
+  });
   it('is disabled for ordinary development and rejects invalid enabled configuration without exposing values', () => {
     expect(configuredRegistrationPublisher({})).toBeUndefined();
     expect(() =>

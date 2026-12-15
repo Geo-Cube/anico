@@ -1,6 +1,6 @@
 import type { Animal, MyOffer, Offer } from '@anico/shared-schemas';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/query-client';
@@ -1002,5 +1002,270 @@ describe('Moje nabídky a stažení (US-04)', () => {
         screen.queryByText('Nabídka zvířete Argo byla stažena.'),
       ).not.toBeInTheDocument(),
     );
+  });
+});
+
+describe('Zveřejnění nabídky – chyby a opravy (US-04)', () => {
+  /** Vyplní kraj a odešle formulář pro zvíře z adresy. */
+  async function submitWithRegion(user: UserEvent) {
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+  }
+
+  it('nenačtená zvířata nabídnou opakování, které formulář načte', async () => {
+    let fail = true;
+    server.use(
+      http.get('/api/animal/animals', () =>
+        fail
+          ? HttpResponse.json({ error: 'unavailable' }, { status: 503 })
+          : HttpResponse.json({ items: [animalFixture()], nextCursor: null }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(newFormPath, withoutRetry());
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    expect(
+      screen.queryByRole('button', { name: 'Zveřejnit nabídku' }),
+    ).not.toBeInTheDocument();
+    fail = false;
+    await user.click(retry);
+    expect(
+      await screen.findByRole('combobox', { name: /Zvíře/ }),
+    ).toBeVisible();
+  });
+
+  it('začátek v minulosti neodešle a návrat na Ihned chybu odstraní a odešle', async () => {
+    const body = vi.fn();
+    server.use(
+      http.post('/api/animal/offers', async ({ request }) => {
+        body(await request.json());
+        return HttpResponse.json(created(), { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(
+      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+    );
+    await user.type(
+      screen.getByLabelText(/Datum a čas začátku/),
+      '2020-01-01T09:00',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    expect(
+      screen.getByText('Začátek platnosti nesmí být v minulosti.'),
+    ).toBeVisible();
+    expect(body).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'Ihned' }));
+    expect(
+      screen.queryByText('Začátek platnosti nesmí být v minulosti.'),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla zveřejněna.'),
+    ).toBeVisible();
+    expect(body).toHaveBeenCalledWith({
+      animalId,
+      regionId: 'plzensky',
+      validTo: null,
+      message: null,
+    });
+  });
+
+  it('serverem odmítnutý začátek při volbě Ihned ukáže u volby začátku', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          { error: 'Validation failed', issues: [{ path: ['validFrom'] }] },
+          { status: 400 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    await submitWithRegion(user);
+    const fieldset = screen.getByRole('group', { name: 'Začátek platnosti' });
+    expect(
+      await within(fieldset).findByText(
+        'Začátek platnosti nesmí být v minulosti.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('chyba 400 bez rozpoznaného pole ukáže obecnou hlášku', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json(
+          {
+            error: 'Validation failed',
+            issues: [null, 'x', { message: 'bez cesty' }, { path: ['owner'] }],
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    await submitWithRegion(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Údaje nabídky nejsou platné. Zkontrolujte formulář.',
+    );
+  });
+
+  it('archivované zvíře (409) vysvětlí, že ho nejdřív musí obnovit', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json({ error: 'Animal is archived' }, { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    await submitWithRegion(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Zvíře je archivované a nelze ho měnit. Nejdřív ho obnovte v detailu zvířete.',
+    );
+    expect(
+      screen.queryByRole('link', { name: /Zobrazit/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('chybu zveřejnění lze zavřít a úprava formuláře ji také skryje', async () => {
+    server.use(
+      http.post('/api/animal/offers', () =>
+        HttpResponse.json({ error: 'unavailable' }, { status: 503 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+    const failure =
+      'Nabídku se nepodařilo zveřejnit. Služba je dočasně nedostupná, zkuste to znovu.';
+
+    await submitWithRegion(user);
+    expect(await screen.findByText(failure)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Zavřít zprávu' }));
+    expect(screen.queryByText(failure)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    expect(await screen.findByText(failure)).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Zpráva' }), 'A');
+    expect(screen.queryByText(failure)).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Kraj/ })).toHaveValue(
+      'plzensky',
+    );
+  });
+});
+
+describe('Moje nabídky – zprávy a dialog (US-04)', () => {
+  it('potvrzení zveřejnění lze zavřít a z historie se nevrátí', async () => {
+    let items: MyOffer[] = [];
+    server.use(
+      http.get('/api/animal/offers/mine', () =>
+        HttpResponse.json({ items, nextCursor: null }),
+      ),
+      http.post('/api/animal/offers', () => {
+        items = [myOffer()];
+        return HttpResponse.json(created(), { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    const { router } = renderApp(formPath, withoutRetry());
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'plzensky',
+    );
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla zveřejněna.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Zavřít zprávu' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Nabídka zvířete Argo byla zveřejněna.'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(router.state.location.pathname).toBe('/moje-nabidky');
+    expect(router.state.location.state).toBeNull();
+  });
+
+  it('hlášku o stažení lze zavřít', async () => {
+    mine([myOffer()]);
+    server.use(
+      http.post(`/api/animal/offers/${offerId}/withdraw`, () =>
+        HttpResponse.json(created({ status: 'WITHDRAWN', canWithdraw: false })),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', withoutRetry());
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Stáhnout nabídku',
+      }),
+    );
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla stažena.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Zavřít zprávu' }));
+    expect(
+      screen.queryByText('Nabídka zvířete Argo byla stažena.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('nabídka s koncem platnosti ukáže datum konce místo „Bez omezení“', async () => {
+    mine([myOffer({ validTo: '2099-02-01T08:00:00.000Z' })]);
+    renderApp('/moje-nabidky', withoutRetry());
+    const list = await screen.findByRole('list', { name: 'Moje nabídky' });
+    expect(list).toHaveTextContent(/Do:\s*1\. 2\. 2099/);
+    expect(list).not.toHaveTextContent('Bez omezení');
+  });
+
+  it('Escape zavře potvrzení stažení bez stažení, během stahování ne', async () => {
+    mine([myOffer()]);
+    const withdraw = heldResponse(() =>
+      HttpResponse.json(created({ status: 'WITHDRAWN', canWithdraw: false })),
+    );
+    const calls = vi.fn();
+    server.use(
+      http.post(`/api/animal/offers/${offerId}/withdraw`, () => {
+        calls();
+        return withdraw.handler();
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/moje-nabidky', withoutRetry());
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Stáhnout nabídku' }),
+    );
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(calls).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Stáhnout nabídku' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Stáhnout nabídku',
+      }),
+    );
+    await waitFor(() => expect(calls).toHaveBeenCalledOnce());
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    withdraw.release();
+    expect(
+      await screen.findByText('Nabídka zvířete Argo byla stažena.'),
+    ).toBeVisible();
   });
 });

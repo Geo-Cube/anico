@@ -192,4 +192,48 @@ describe('monitoring on dev.anico.online', () => {
     });
     expect(raw).not.toMatch(/jana|issues|"path"/);
   });
+
+  it('strips queries from stack frames and custom breadcrumbs and reports errors without a component stack', async () => {
+    captureEnvelopes();
+    Sentry.addBreadcrumb({ category: 'ui.click', message: 'Uložit' });
+    Sentry.addBreadcrumb({
+      category: 'anico.custom',
+      data: { url: '/zvirata?token=secret#frag', count: 2 },
+    });
+    const error = new Error('Handler failed');
+    error.stack = [
+      'Error: Handler failed',
+      '    at save (http://localhost:3000/assets/index.js?token=secret:10:5)',
+      '    at click (http://localhost:3000/assets/vendor.js#access_token=x:20:7)',
+    ].join('\n');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    handlers.onCaughtError!(error, { componentStack: undefined });
+
+    await Sentry.flush(2000);
+    expect(envelopes).toHaveLength(1);
+    const [{ items, raw }] = envelopes as [Envelope];
+    const event = items[0]!.payload;
+    const frames = event.exception.values
+      .flatMap(
+        (value: { stacktrace?: { frames: { filename: string }[] } }) =>
+          value.stacktrace?.frames ?? [],
+      )
+      .map(({ filename }: { filename: string }) => filename);
+    expect(frames).toEqual(
+      expect.arrayContaining([
+        'http://localhost:3000/assets/index.js',
+        'http://localhost:3000/assets/vendor.js',
+      ]),
+    );
+    expect(event.breadcrumbs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ category: 'ui.click', message: 'Uložit' }),
+        expect.objectContaining({
+          category: 'anico.custom',
+          data: { url: '/zvirata', count: 2 },
+        }),
+      ]),
+    );
+    expect(raw).not.toMatch(/secret|access_token|frag/);
+  });
 });

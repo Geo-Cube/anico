@@ -200,6 +200,59 @@ describe('US-08 HTTP poptávky', () => {
     ).toHaveLength(3);
   });
 
+  it('pages the sent list through several decided inquiries after the pending ones without gaps or repeats', async () => {
+    const pending = await submittedInquiry();
+    const approved = await submittedInquiry();
+    const rejected = await submittedInquiry();
+    for (const [record, submittedAt] of [
+      [pending, at(-3 * HOUR)],
+      [approved, at(-2 * HOUR)],
+      [rejected, at(-HOUR)],
+    ] as const)
+      await animals().updateOne(
+        {
+          _id: new Types.ObjectId(record.animalId),
+          'offers._id': new Types.ObjectId(record.offerId),
+        },
+        { $set: { 'offers.$.inquiries.0.submittedAt': submittedAt } },
+      );
+    await request(fixture.fixed)
+      .patch(
+        `/offers/${approved.offerId}/inquiries/${approved.inquiryId}/decision`,
+      )
+      .set(auth(owner))
+      .send({ decision: 'APPROVED', consent: true })
+      .expect(200);
+    await request(fixture.fixed)
+      .patch(
+        `/offers/${rejected.offerId}/inquiries/${rejected.inquiryId}/decision`,
+      )
+      .set(auth(owner))
+      .send({ decision: 'REJECTED' })
+      .expect(200);
+
+    const pages: { id: string; status: string }[][] = [];
+    let before: string | null | undefined;
+    do {
+      const page = SentInquiryListSchema.parse(
+        (
+          await sentList()
+            .query({ limit: 1, ...(before && { before }) })
+            .expect(200)
+        ).body,
+      );
+      pages.push(page.items);
+      before = page.nextCursor;
+    } while (before && pages.length < 5);
+
+    expect(pages.flat().map(({ id, status }) => [id, status])).toEqual([
+      [pending.inquiryId, 'PENDING'],
+      [rejected.inquiryId, 'REJECTED'],
+      [approved.inquiryId, 'APPROVED'],
+    ]);
+    expect(pages).toHaveLength(3);
+  });
+
   it('keeps the sent-list order of the first page while inquiries expire, are decided or withdrawn', async () => {
     const expiring = await submittedInquiry(stranger, {
       validTo: at(10 * MINUTE),
@@ -429,6 +482,11 @@ describe('US-08 HTTP poptávky', () => {
         .set(auth(reader))
         .expect(reader === unverified ? 403 : reader === stranger ? 200 : 404);
     }
+    // majitel nabídky není odesílatel: odeslaná poptávka pro něj neexistuje
+    await request(fixture.fixed)
+      .get(`/inquiries/sent/${inquiryId}`)
+      .set(auth(owner))
+      .expect(404, { error: 'Inquiry not found' });
 
     await request(fixture.fixed).get('/inquiries/received').expect(401);
     await request(fixture.fixed)

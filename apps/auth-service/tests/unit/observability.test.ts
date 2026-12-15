@@ -6,11 +6,23 @@ import type { ErrorEvent, Log } from '@sentry/node';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import {
+  captureServerError,
   closeObservability,
   initObservability,
   scrubEvent,
   scrubLog,
 } from '../../src/observability.js';
+
+/**
+ * Neočekávaná 5xx chyba. Volá se z `setImmediate`, aby zásobník (a kontext zdrojových
+ * řádků, který SDK k rámcům přikládá) neobsahoval literály testu s tajemstvími.
+ */
+function failUnexpectedly(done: () => void) {
+  captureServerError(
+    new TypeError(['mongodb://user', 'event', 'secret@db'].join(':')),
+  );
+  done();
+}
 
 function failedRequestEvent(): ErrorEvent {
   return {
@@ -139,6 +151,62 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
     }
   });
 
+  it('události bez requestu, URL nebo typu výjimky ošetří bez úniku zprávy', () => {
+    const event = scrubEvent(
+      {
+        type: undefined,
+        request: { headers: { authorization: 'Bearer header-secret' } },
+        exception: { values: [{ value: 'token=event-secret' }] },
+      },
+      true,
+    );
+    expect(event.request).toEqual({});
+    expect(event.exception?.values).toEqual([{ value: 'Error' }]);
+    expect(scrubEvent({ type: undefined }, true)).toEqual({ type: undefined });
+  });
+
+  it('při potlačení zahladí jen hodnoty ve tvaru chyby a jiné atributy ponechá', () => {
+    const plain: Log = { level: 'info', message: 'started' };
+    expect(scrubLog(plain, true)).toBe(plain);
+
+    const message = 'lookup failed token=attr-secret';
+    const log = scrubLog(
+      {
+        level: 'error',
+        message: 'Request failed',
+        attributes: {
+          note: 'plain text',
+          broken: '{not json',
+          count: 3,
+          empty: null,
+          meta: { requestId: 'r1' },
+          err: { message },
+          crash: { stack: 'Error: boom\n    at run (/app/x.js:1:1)' },
+          req: { method: 'GET' },
+          res: {},
+          msg: message,
+        },
+      },
+      true,
+    );
+
+    expect(log?.attributes).toEqual({
+      note: 'plain text',
+      broken: '{not json',
+      count: 3,
+      empty: null,
+      meta: { requestId: 'r1' },
+      err: { type: 'Error', stack: undefined },
+      crash: { type: 'Error', stack: '    at run (/app/x.js:1:1)' },
+      req: { method: 'GET', url: undefined },
+      res: { statusCode: undefined },
+      msg: 'Error',
+    });
+    expect(JSON.stringify(log)).not.toMatch(/attr-secret/);
+    // Vlastní zpráva logu chybu neopakuje, proto zůstává.
+    expect(log?.message).toBe('Request failed');
+  });
+
   // Poslední test: inicializuje globálního klienta SDK.
   it('skutečné Pino přes SDK neodešle zprávu chyby ani s cause', async () => {
     const received: string[] = [];
@@ -175,6 +243,9 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
         'Request failed',
       );
       logger.error(new Error('token=TAJNE3'));
+      await new Promise<void>((resolve) =>
+        setImmediate(failUnexpectedly, resolve),
+      );
       await closeObservability(2000);
     } finally {
       await new Promise((resolve) => ingest.close(resolve));
@@ -184,6 +255,8 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
     // Logy skutečně odešly; jinak by test prošel i naprázdno.
     expect(sent.match(/"auto\.log\.pino"/g)).toHaveLength(3);
     expect(sent).toContain('Request failed');
-    expect(sent).not.toMatch(/TAJNE|DB failed/);
+    // Neočekávaná 5xx chyba odešla jako událost jen s typem.
+    expect(sent).toContain('"type":"TypeError","value":"TypeError"');
+    expect(sent).not.toMatch(/TAJNE|DB failed|event:secret/);
   });
 });

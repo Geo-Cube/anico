@@ -399,6 +399,36 @@ describe('UC-07 formulář poptávky (WF 01)', () => {
     },
   );
 
+  it('neočekávaný stav 429 ukáže obecnou chybu a zpráva v poli zůstane', async () => {
+    answerWith(error(429, { error: 'Too many requests' }));
+    renderApp(formPath);
+
+    await writeAndSubmit('Zajímá mě krytí.');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Služba je dočasně nedostupná, zkuste to znovu.',
+    );
+    expect(await messageField()).toHaveValue('Zajímá mě krytí.');
+    expect(await messageField()).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('400 s chybou zprávy bez kódu označí pole jako povinné', async () => {
+    answerWith(
+      error(400, {
+        error: 'Validation failed',
+        issues: [{ path: ['message'] }],
+      }),
+    );
+    renderApp(formPath);
+
+    await writeAndSubmit('Zajímá mě krytí.');
+
+    expect(
+      await screen.findByText('Napište zprávu pro majitele nabídky.'),
+    ).toBeInTheDocument();
+    expect(await messageField()).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('chybu ve formuláři lze zavřít', async () => {
     answerWith(() => HttpResponse.error());
     renderApp(formPath);
@@ -643,6 +673,27 @@ describe('UC-07 odeslaná poptávka (WF 02)', () => {
       screen.getByRole('link', { name: 'Zpět na nabídky' }),
     ).toHaveAttribute('href', '/nabidky?regionId=praha');
     expect(screen.queryByText('Luna')).not.toBeInTheDocument();
+  });
+
+  it('výpadek načtení nabídne opakování, po kterém se poptávka zobrazí', async () => {
+    let failures = 1;
+    server.use(
+      http.get(sentEndpoint, () =>
+        failures-- > 0
+          ? HttpResponse.json({ error: 'Unavailable' }, { status: 503 })
+          : HttpResponse.json(inquiry),
+      ),
+    );
+    renderApp(sentPath, withoutRetry());
+
+    const retry = await screen.findByRole('button', { name: 'Zkusit znovu' });
+    expect(screen.queryByText('Luna')).not.toBeInTheDocument();
+    await userEvent.click(retry);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Odeslaná poptávka' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Luna')).toBeInTheDocument();
   });
 
   it('poptávku v cache jiného účtu nepoužije a načte ji z API pod přihlášeným účtem', async () => {
