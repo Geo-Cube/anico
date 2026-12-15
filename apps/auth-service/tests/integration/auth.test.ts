@@ -378,6 +378,103 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       )?.identityAudit,
     ).toHaveLength(1);
   });
+  it('surfaces storage failures during registration and linking instead of treating them as duplicates', async () => {
+    const primary = await login();
+    // Validátor, který odmítne každý zápis: chyba úložiště jiná než duplicitní klíč.
+    await connection.db!.command({
+      collMod: 'users',
+      validator: { rejectEveryWrite: { $exists: true } },
+    });
+    const identity = {
+      provider: 'microsoft' as const,
+      issuer: 'https://microsoft.example.test',
+      subject: 'storage-failure',
+      email: null,
+      givenName: null,
+      familyName: null,
+    };
+    await expect(repo.register(identity)).rejects.toMatchObject({
+      code: 121,
+    });
+    const link = repo.linkIdentity(primary.identity.userId, identity);
+    await expect(link).rejects.toMatchObject({ code: 121 });
+    await expect(link).rejects.not.toMatchObject({ status: 409 });
+    expect(await connection.db!.collection('users').countDocuments()).toBe(1);
+    expect(await repo.linkedProviders(primary.identity.userId)).toEqual([
+      'google',
+    ]);
+  });
+  it('lists the provider of a legacy account without identities and nothing for an unknown user', async () => {
+    const userId = randomUUID();
+    await connection.db!.collection('users').insertOne({
+      userId,
+      provider: 'microsoft',
+      issuer: 'https://microsoft.example.test',
+      subject: 'legacy',
+      roles: ['breeder'],
+      status: 'active',
+    });
+    expect(await repo.linkedProviders(userId)).toEqual(['microsoft']);
+    expect(await repo.linkedProviders(randomUUID())).toEqual([]);
+  });
+  it('rejects a provider response that carries an identity of another provider', async () => {
+    const start = await request(app).get('/login/google').expect(302);
+    const state = new URL(start.headers.location!).searchParams.get('state');
+    provider = 'microsoft';
+    failedLogin(
+      await request(app)
+        .get('/login/google/callback')
+        .query({ state, code: 'x' })
+        .set('Cookie', firstCookie(start)),
+      '/prihlaseni',
+      'LOGIN_FAILED',
+    );
+    expect(await connection.db!.collection('users').countDocuments()).toBe(0);
+    expect(await connection.db!.collection('sessions').countDocuments()).toBe(
+      0,
+    );
+  });
+  it.each([
+    ['disabled', { status: 'disabled' }],
+    ['seeded fixture', { fixture: true }],
+  ])(
+    'refuses to open a session for a %s account on the next login',
+    async (_, change) => {
+      const signed = await login();
+      await connection
+        .db!.collection('users')
+        .updateOne({ userId: signed.identity.userId }, { $set: change });
+      await connection.db!.collection('sessions').deleteMany({});
+      const start = await request(app).get('/login/google').expect(302);
+      const state = new URL(start.headers.location!).searchParams.get('state');
+      failedLogin(
+        await request(app)
+          .get('/login/google/callback')
+          .query({ state, code: 'x' })
+          .set('Cookie', firstCookie(start)),
+        '/prihlaseni',
+        'ACCOUNT_DISABLED',
+      );
+      expect(await connection.db!.collection('sessions').countDocuments()).toBe(
+        0,
+      );
+    },
+  );
+  it('forwards only single-valued callback parameters to the provider', async () => {
+    const start = await request(app).get('/login/google').expect(302);
+    const state = new URL(start.headers.location!).searchParams.get('state')!;
+    await request(app)
+      .get(
+        `/login/google/callback?state=${state}&code=x&scope=a&scope=b&iss=https%3A%2F%2Fprovider.example.test`,
+      )
+      .set('Cookie', firstCookie(start))
+      .expect(303);
+    expect(received).toBeInstanceOf(URL);
+    const forwarded = (received as URL).searchParams;
+    expect(forwarded.get('code')).toBe('x');
+    expect(forwarded.get('iss')).toBe('https://provider.example.test');
+    expect(forwarded.has('scope')).toBe(false);
+  });
   it('migrates legacy identities without changing owner data and is repeatable', async () => {
     const userId = randomUUID();
     await connection.db!.collection('users').insertOne({

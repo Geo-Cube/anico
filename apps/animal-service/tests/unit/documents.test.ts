@@ -4,6 +4,7 @@ import { AnimalDocumentTypeSchema } from '@anico/shared-schemas';
 import { documentUseCases } from '../../src/modules/documents/application/documents.js';
 import type { AnimalDocumentsRepository } from '../../src/modules/documents/domain/ports.js';
 import type { FileStorage } from '../../src/files/file-storage.js';
+import type { WarnLogger } from '../../src/modules/animal/application/verified-breeder.js';
 import {
   approvedDocumentTypes,
   documentsState,
@@ -57,6 +58,7 @@ function fakeFiles() {
 function useCases(
   repository: Partial<AnimalDocumentsRepository>,
   files: FileStorage,
+  logger: WarnLogger = { warn: () => undefined },
 ) {
   let id = 0;
   return documentUseCases({
@@ -71,7 +73,7 @@ function useCases(
     files,
     verification: { isVerified: async () => true },
     newId: () => String(++id).padStart(24, '0'),
-    logger: { warn: () => undefined },
+    logger,
   });
 }
 
@@ -126,6 +128,136 @@ describe('document submission keeps files and records consistent', () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(attempts).toBe(3);
     expect(stored.size).toBe(0);
+  });
+
+  it('removes already stored files when storing a later file of the submission fails', async () => {
+    const { files, stored } = fakeFiles();
+    const save = files.save;
+    let saves = 0;
+    let writes = 0;
+    const documents = useCases(
+      {
+        saveVersions: async () => {
+          writes++;
+          return true;
+        },
+      },
+      {
+        ...files,
+        save: async (input) => {
+          if (saves++ === 1) throw new Error('GridFS unavailable');
+          return save(input);
+        },
+      },
+    );
+
+    await expect(documents.submit(owner, ANIMAL_ID, uploads)).rejects.toThrow(
+      'GridFS unavailable',
+    );
+    expect(stored.size).toBe(0);
+    expect(writes).toBe(0);
+  });
+
+  it('reports the original failure and warns when an orphan file cannot be removed', async () => {
+    const { files, stored } = fakeFiles();
+    const warnings: [object, string][] = [];
+    const documents = useCases(
+      { saveVersions: async () => false },
+      {
+        ...files,
+        delete: async () => {
+          throw new TypeError('delete failed');
+        },
+      },
+      { warn: (details, message) => void warnings.push([details, message]) },
+    );
+
+    await expect(
+      documents.submit(owner, ANIMAL_ID, uploads),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(stored.size).toBe(2);
+    expect(warnings).toEqual([
+      [{ errorName: 'TypeError' }, 'Orphan document file cleanup failed'],
+      [{ errorName: 'TypeError' }, 'Orphan document file cleanup failed'],
+    ]);
+  });
+
+  const changes: [string, AnimalDocumentsRepository['load'], number][] = [
+    ['deleted', async () => null, 404],
+    [
+      'transferred',
+      async () => ({
+        ...emptyDocuments(),
+        animal: { ...emptyDocuments().animal, ownerUserId: 'someone-else' },
+      }),
+      404,
+    ],
+    ['archived', async () => ({ ...emptyDocuments(), active: false }), 409],
+  ];
+  it.each(changes)(
+    'refuses the write and removes stored files when the animal was %s meanwhile',
+    async (_change, changed, status) => {
+      const { files, stored } = fakeFiles();
+      let loads = 0;
+      let writes = 0;
+      const documents = useCases(
+        {
+          // první načtení ověří vlastníka, další (před zápisem) už vidí změnu
+          load: async (animalId) =>
+            loads++ < 1 ? emptyDocuments() : changed(animalId),
+          saveVersions: async () => {
+            writes++;
+            return true;
+          },
+        },
+        files,
+      );
+
+      await expect(
+        documents.submit(owner, ANIMAL_ID, uploads),
+      ).rejects.toMatchObject({ status });
+      expect(stored.size).toBe(0);
+      expect(writes).toBe(0);
+    },
+  );
+});
+
+describe('document download', () => {
+  it('fails as a server error instead of serving nothing when the stored file is missing', async () => {
+    const { files } = fakeFiles();
+    const documents = useCases(
+      {
+        load: async () => ({
+          ...emptyDocuments(),
+          versions: [
+            {
+              id: '0000000000000000000000aa',
+              documentType: 'PEDIGREE',
+              versionNumber: 1,
+              previousDocumentId: null,
+              isCurrent: true,
+              file: {
+                fileName: 'a.pdf',
+                fileReference: 'missing',
+                contentType: 'application/pdf',
+                size: 8,
+              },
+              assessmentStatus: 'PENDING',
+              submittedAt: new Date(0),
+              submittedBy: owner.userId,
+              reviewedBy: null,
+              reviewedAt: null,
+              rejectionReason: null,
+            },
+          ],
+        }),
+      },
+      files,
+    );
+
+    await expect(
+      documents.openFile(owner, ANIMAL_ID, '0000000000000000000000aa'),
+    ).rejects.toThrow('Stored document file is missing');
   });
 });
 

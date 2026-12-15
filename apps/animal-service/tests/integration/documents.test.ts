@@ -458,6 +458,23 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
     expect(staleDecision.body.current.id).toBe(v2.id);
   });
 
+  it('rejects a replacement without a file and keeps the rejected version current', async () => {
+    const animalId = await createAnimal();
+    const { body } = await submit(animalId, [{ type: 'PEDIGREE' }]).expect(201);
+    const v1 = body.documents[0].id as string;
+    await reject(animalId, v1);
+    const filesBefore = await storedFiles();
+
+    await request(app)
+      .post(`/animals/${animalId}/documents/${v1}/versions`)
+      .set(auth(owner))
+      .field('note', 'bez souboru')
+      .expect(400);
+
+    expect(await storedFiles()).toBe(filesBefore);
+    await replace(animalId, v1).expect(201);
+  });
+
   it('lets exactly one of two concurrent replacements of the same version win', async () => {
     const animalId = await createAnimal();
     const { body } = await submit(animalId, [{ type: 'PEDIGREE' }]).expect(201);
@@ -785,5 +802,11 @@ describe('UC-03 animal documents over HTTP with MongoDB and GridFS', () => {
       .get(`/animals/${animalId}/documents/000000000000000000000099/file`)
       .set(headers)
       .expect(404);
+    await request(app)
+      .get(`/animals/${animalId}/documents/000000000000000000000099/history`)
+      .set(headers)
+      .expect(404);
+    await replace(animalId, '000000000000000000000099').expect(404);
+    expect(await storedFiles()).toBe(0);
   });
 });

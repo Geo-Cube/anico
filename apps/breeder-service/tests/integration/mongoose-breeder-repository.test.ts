@@ -296,9 +296,13 @@ describe('mongooseBreederRepository', () => {
       expect(stored).toEqual(first);
     });
 
-    it('submit for unknown breeder returns null', async () => {
+    it('submit for unknown breeder returns null and creates nothing', async () => {
       expect(
         await repository.submitVerification('unknown', submission()),
+      ).toBeNull();
+      expect(await repository.findByBreederId('unknown')).toBeNull();
+      expect(
+        await repository.updateProfile('unknown', { firstName: 'Eva' }),
       ).toBeNull();
     });
 

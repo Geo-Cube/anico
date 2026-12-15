@@ -287,6 +287,19 @@ describe('UC-10 kontakt protistrany schválené poptávky', () => {
     },
   );
 
+  it('409 bez těla JSON (A1) ukáže obecný stav neschválené poptávky', async () => {
+    server.use(
+      http.get(endpoint, () => new HttpResponse('Conflict', { status: 409 })),
+    );
+    renderApp(contactPath, withoutRetry());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Kontakt není dostupný' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Poptávka není schválená.')).toBeInTheDocument();
+    expectNoInquiryData();
+  });
+
   it.each([
     [404, { error: 'Inquiry not found', code: 'INQUIRY_NOT_FOUND' }],
     [400, { error: 'Invalid inquiry id', code: 'INVALID_INQUIRY_ID' }],

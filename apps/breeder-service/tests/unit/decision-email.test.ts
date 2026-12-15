@@ -64,4 +64,22 @@ describe('decisionEmail', () => {
   it('throws when there is no request', () => {
     expect(() => decisionEmail(breeder(null))).toThrow();
   });
+
+  it.each(['APPROVED', 'REJECTED', 'RETURNED'] as const)(
+    'refuses to build a %s e-mail without a recipient',
+    (status) => {
+      expect(() =>
+        decisionEmail({ ...breeder(status, 'Důvod'), emailAddress: null }),
+      ).toThrow('Cannot build decision e-mail without a recipient');
+    },
+  );
+
+  it.each(['REJECTED', 'RETURNED'] as const)(
+    'states an unspecified reason instead of "null" for a %s request without one',
+    (status) => {
+      const email = decisionEmail(breeder(status));
+      expect(email.text).toContain('Důvod: neuveden');
+      expect(email.text).not.toContain('null');
+    },
+  );
 });

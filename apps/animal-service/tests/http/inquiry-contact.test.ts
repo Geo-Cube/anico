@@ -197,6 +197,23 @@ describe('UC-10 GET /inquiries/:inquiryId/contact (HTTP s MongoDB)', () => {
     );
   });
 
+  it('returns the contact of an approved inquiry stored without a decision time with decidedAt null', async () => {
+    contactBook.set(owner.userId, OWNER_CONTACT);
+    const animalId = await createAnimal(owner);
+    const inquiry = storedInquiry(stranger.userId, 'APPROVED', null);
+    await storeOffer(animalId, { inquiries: [inquiry] });
+
+    const res = await contactOf(inquiry._id.toString()).expect(200);
+
+    expect(InquiryContactSchema.parse(res.body).inquiry).toStrictEqual({
+      id: inquiry._id.toString(),
+      status: 'APPROVED',
+      submittedAt: FAR_PAST.toISOString(),
+      decidedAt: null,
+    });
+    expect(res.body.counterparty).toMatchObject(OWNER_CONTACT);
+  });
+
   it.each(['xyz', 'g'.repeat(24), 'a'.repeat(25)])(
     'answers 400 INVALID_INQUIRY_ID for %s',
     async (id) => {

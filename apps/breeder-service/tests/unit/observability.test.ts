@@ -6,6 +6,7 @@ import type { ErrorEvent, Log } from '@sentry/node';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import {
+  captureServerError,
   closeObservability,
   initObservability,
   scrubEvent,
@@ -139,6 +140,55 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
     }
   });
 
+  it('neúplné události a logy vyčistí bez pádu a bez úniku zprávy', () => {
+    const event = scrubEvent(
+      {
+        type: undefined,
+        request: { url: '/breeders/me?token=query-secret' },
+        exception: { values: [{ value: 'token=event-secret' }] },
+      },
+      true,
+    );
+    expect(event.request).toEqual({ url: '/breeders/me' });
+    expect(event.exception?.values).toEqual([{ value: 'Error' }]);
+    const bare = scrubEvent({ type: undefined, user: { id: 'u1' } }, true);
+    expect(bare).toEqual({ type: undefined });
+
+    const plain: Log = { level: 'info', message: 'started' };
+    expect(scrubLog(plain, true)).toEqual({
+      level: 'info',
+      message: 'started',
+    });
+
+    const message = 'token=log-secret';
+    const log = scrubLog(
+      {
+        level: 'error',
+        message: 'Request failed',
+        attributes: {
+          req: { method: 'GET', headers: { cookie: 'cookie-secret' } },
+          res: { headers: { 'set-cookie': 'cookie-secret' } },
+          // JSON-like text, který JSON není, zůstává (není to chyba)
+          note: '{not json',
+          err: { message },
+          frames: { stack: 'Error\n    at x (/app/a.js:1:1)' },
+          msg: 'Request failed',
+        },
+      },
+      true,
+    );
+    expect(log?.attributes).toEqual({
+      req: { method: 'GET', url: undefined },
+      res: { statusCode: undefined },
+      note: '{not json',
+      err: { type: 'Error', stack: undefined },
+      frames: { type: 'Error', stack: '    at x (/app/a.js:1:1)' },
+      msg: 'Request failed',
+    });
+    expect(log?.message).toBe('Request failed');
+    expect(JSON.stringify(log)).not.toMatch(/secret/);
+  });
+
   // Poslední test: inicializuje globálního klienta SDK.
   it('skutečné Pino přes SDK neodešle zprávu chyby ani s cause', async () => {
     const received: string[] = [];
@@ -175,15 +225,32 @@ describe('monitoring neodesílá osobní údaje ani tajemství', () => {
         'Request failed',
       );
       logger.error(new Error('token=TAJNE3'));
+      class PersistenceError extends Error {
+        override name = 'PersistenceError';
+      }
+      captureServerError(
+        new PersistenceError('token=TAJNE4 tajny@example.test'),
+      );
       await closeObservability(2000);
     } finally {
       await new Promise((resolve) => ingest.close(resolve));
     }
 
-    const sent = received.join('\n');
+    // Rámce zásobníku události nesou okolní řádky zdrojového kódu – tedy literály
+    // tohoto testu, ne data za běhu; únik se proto kontroluje bez nich.
+    const sent = received
+      .join('\n')
+      .replace(
+        /"(?:pre_context|post_context)":\[(?:"(?:[^"\\]|\\.)*",?)*\]|"context_line":"(?:[^"\\]|\\.)*"/g,
+        '',
+      );
     // Logy skutečně odešly; jinak by test prošel i naprázdno.
     expect(sent.match(/"auto\.log\.pino"/g)).toHaveLength(3);
     expect(sent).toContain('Request failed');
-    expect(sent).not.toMatch(/TAJNE|DB failed/);
+    // Neočekávaná chyba 5xx odešla jako událost jen s typem, bez zprávy.
+    expect(sent).toContain(
+      '"type":"PersistenceError","value":"PersistenceError"',
+    );
+    expect(sent).not.toMatch(/TAJNE|DB failed|tajny@example\.test/);
   });
 });

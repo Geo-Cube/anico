@@ -326,6 +326,63 @@ describe('database lifecycle against isolated temporary MongoDB', () => {
       });
     expect(await locks().countDocuments()).toBe(0);
   });
+  it('hides seed failure details, keeps applied migrations and releases the lock for a retry', async () => {
+    const change = migration(async (c) => {
+      await c.db!.collection('probe').insertOne({ value: 1 });
+    });
+    const failed = seedDatabase(
+      connection,
+      [change],
+      async () => {
+        throw new Error('mongodb://seed:seed-secret@db');
+      },
+      target(),
+    );
+    await expect(failed).rejects.toMatchObject({ code: 'SEED_FAILED' });
+    await expect(failed).rejects.not.toThrow(/seed-secret/);
+    expect((await history().findOne({ _id: change.id }))?.state).toBe(
+      'applied',
+    );
+    expect(await locks().countDocuments()).toBe(0);
+    await seedDatabase(
+      connection,
+      [change],
+      async (c) => {
+        await c.db!.collection('seeded').insertOne({ value: 1 });
+      },
+      target(),
+    );
+    expect(await connection.db!.collection('seeded').countDocuments()).toBe(1);
+  });
+  it('refuses to run migrations when the lock cannot be written, without exposing the driver error', async () => {
+    await connection.db!.createCollection(LOCKS, {
+      validator: { owner: { $type: 'int' } },
+    });
+    let ran = false;
+    const change = migration(async () => {
+      ran = true;
+    });
+    const failed = migrateDatabase(connection, [change]);
+    await expect(failed).rejects.toMatchObject({ code: 'LOCK_FAILED' });
+    await expect(failed).rejects.toThrow(
+      'Cannot acquire database lock; details hidden',
+    );
+    expect(ran).toBe(false);
+    expect(await history().countDocuments()).toBe(0);
+  });
+  it('reports an unopened connection with a fixed code instead of a driver crash', async () => {
+    const closed = mongoose.createConnection();
+    try {
+      await expect(migrationStatus(closed, [])).rejects.toMatchObject({
+        code: 'NOT_CONNECTED',
+      });
+      await expect(
+        migrateDatabase(closed, [migration(async () => {})]),
+      ).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    } finally {
+      await closed.close();
+    }
+  });
   it('generates migration stubs, normalizes CRLF checksums and rejects malformed modules', async () => {
     const path = await mkdtemp(join(tmpdir(), 'anico-migration-test-'));
     const folder = pathToFileURL(path + '/');

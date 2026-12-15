@@ -1,8 +1,13 @@
 import { MyAccountSchema } from '@anico/shared-schemas';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { breederHeaders, takeOverAndSubmit } from '../support/api.js';
-import { testApp } from '../support/app.js';
+import {
+  breederHeaders,
+  fixtureAuthenticate,
+  takeOverAndSubmit,
+} from '../support/api.js';
+import { serviceApp, testApp } from '../support/app.js';
+import { inMemoryBreeders, inMemoryFiles } from '../support/in-memory.js';
 
 describe('PATCH /breeders/me', () => {
   it('provisions identity and updates only requested fields before submission', async () => {
@@ -90,5 +95,46 @@ describe('PATCH /breeders/me', () => {
       .patch('/breeders/me')
       .send({ firstName: 'Jan' });
     expect(response.status).toBe(401);
+  });
+
+  it('answers 404 when the account disappears while the edit is being saved', async () => {
+    const breeders = inMemoryBreeders();
+    const app = serviceApp({
+      breeders: {
+        ...breeders,
+        updateProfile: async () => null,
+        findByBreederId: async () => null,
+      },
+      files: inMemoryFiles(),
+      notifier: { notifyDecision: async () => undefined },
+      authenticate: fixtureAuthenticate,
+    });
+    const response = await request(app)
+      .patch('/breeders/me')
+      .set(breederHeaders('b1'))
+      .send({ firstName: 'Jan' });
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Not found' });
+  });
+
+  it('answers 500 without storage details when saving fails', async () => {
+    const breeders = inMemoryBreeders();
+    const app = serviceApp({
+      breeders: {
+        ...breeders,
+        updateProfile: async () => {
+          throw new Error('mongo down for jan@example.test');
+        },
+      },
+      files: inMemoryFiles(),
+      notifier: { notifyDecision: async () => undefined },
+      authenticate: fixtureAuthenticate,
+    });
+    const response = await request(app)
+      .patch('/breeders/me')
+      .set(breederHeaders('b1'))
+      .send({ firstName: 'Jan' });
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Internal server error' });
   });
 });

@@ -1260,6 +1260,124 @@ describe('doklady zvířete – administrátor', () => {
     );
   });
 
+  it('schválení s potvrzením vrátí do fronty se zprávou o schválení', async () => {
+    const adminId = sessionFor().identity.userId;
+    let decision: unknown;
+    server.use(
+      http.get(`${api}/animals/:id/documents/:documentId/history`, () =>
+        HttpResponse.json({
+          ...history,
+          animal: {
+            ...reviewedAnimal,
+            birthDate: '2022-05-14',
+            microchipNumber: '203098100123456',
+          },
+          // první verzi zamítl přihlášený administrátor
+          versions: [
+            { ...rejectedV1, reviewedBy: adminId },
+            ...history.versions.slice(1),
+          ],
+        }),
+      ),
+      http.post(
+        `${api}/animals/:id/documents/:documentId/decision`,
+        async ({ request }) => {
+          decision = await request.json();
+          return HttpResponse.json({
+            ...pendingV3,
+            ...reviewed,
+            assessmentStatus: 'APPROVED',
+          });
+        },
+      ),
+    );
+    const { router } = renderApp(
+      `/administrace/chovatele/doklady/${animal.id}/${pendingV3.id}`,
+    );
+    expect(await screen.findByText('14. května 2022')).toBeInTheDocument();
+    expect(screen.getByText('203098100123456')).toHaveTextContent(
+      'Shodu lze ověřit na cmku.cz.',
+    );
+    const versions = within(
+      screen.getByRole('list', { name: 'Historie verzí' }),
+    ).getAllByRole('listitem');
+    expect(versions.at(-1)).toHaveTextContent(`${adminId} (vy)`);
+    expect(versions[1]).not.toHaveTextContent('(vy)');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Schválit doklad' }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Potvrdit schválení',
+      }),
+    );
+    expect(
+      await screen.findByText(
+        'Doklad Průkaz původu zvířete Luna byl schválen.',
+      ),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(
+      '/administrace/chovatele/doklady',
+    );
+    expect(decision).toMatchObject({ decision: 'APPROVED' });
+  });
+
+  it('výpadek fronty dokladů nabídne opakování, které frontu načte', async () => {
+    let failures = 2;
+    server.use(
+      http.get(`${api}/document-reviews`, () =>
+        failures-- > 0
+          ? HttpResponse.json({ error: 'Unavailable' }, { status: 503 })
+          : HttpResponse.json({ items: [review] }),
+      ),
+    );
+    renderApp('/administrace/chovatele/doklady');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Zkusit znovu' }),
+    );
+    expect(
+      await screen.findByRole('rowheader', { name: /Luna/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('frontu bez jména chovatele označí neznámým chovatelem s ID účtu', async () => {
+    server.use(
+      http.get(`${api}/document-reviews`, () =>
+        HttpResponse.json({
+          items: [{ ...review, animal: { ...reviewedAnimal, owner: null } }],
+        }),
+      ),
+    );
+    renderApp('/administrace/chovatele/doklady');
+    const row = (
+      await screen.findByRole('rowheader', { name: /Luna/ })
+    ).closest('tr')!;
+    expect(row).toHaveTextContent(`Neznámý chovatel${animal.ownerUserId}`);
+  });
+
+  it('při plné frontě (500) přehled ukáže „500+“ a fronta vysvětlí omezení', async () => {
+    const items = Array.from({ length: 500 }, (_, index) => ({
+      ...review,
+      document: {
+        ...pendingV3,
+        id: index.toString(16).padStart(24, 'e'),
+      },
+    }));
+    server.use(
+      http.get(`${api}/document-reviews`, () => HttpResponse.json({ items })),
+    );
+    renderApp('/administrace/chovatele');
+    expect(
+      await screen.findByText('500+ dokladů čeká na posouzení'),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('link', { name: 'Zobrazit doklady' }),
+    );
+    expect(
+      await screen.findByText(/Zobrazuji 500 nejdéle čekajících dokladů/),
+    ).toBeInTheDocument();
+  });
+
   describe('náhled fotografií (UC-03-10)', () => {
     const detailPath = `/administrace/chovatele/doklady/${animal.id}/${pendingV3.id}`;
     const previewPath = `${detailPath}/fotografie`;
@@ -1551,5 +1669,121 @@ describe('doklady zvířete – administrátor', () => {
         screen.queryByRole('heading', { name: 'Fotografie zvířete' }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('doklady zvířete – chovatel, chyby a archivace', () => {
+  it('výpadek seznamu dokladů na detailu zvířete nabídne opakování', async () => {
+    let failures = 2;
+    server.use(
+      http.get(`${api}/animals/:id/documents`, () =>
+        failures-- > 0
+          ? HttpResponse.json({ error: 'Unavailable' }, { status: 503 })
+          : HttpResponse.json(list),
+      ),
+    );
+    renderApp(`/zvirata/${animal.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Zkusit znovu' }),
+    );
+    expect(
+      await screen.findByRole('listitem', {
+        name: 'Průkaz původu: pruk-v2.pdf',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('výpadek historie dokladu nabídne opakování, které historii načte', async () => {
+    let failures = 2;
+    server.use(
+      http.get(`${api}/animals/:id/documents/:documentId/history`, () =>
+        failures-- > 0
+          ? HttpResponse.json({ error: 'Unavailable' }, { status: 503 })
+          : HttpResponse.json(pedigreeHistory),
+      ),
+    );
+    renderApp(`/zvirata/${animal.id}/doklady/${rejectedV1.id}`);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Zkusit znovu' }),
+    );
+    expect(
+      await screen.findByRole('list', { name: 'Historie verzí' }),
+    ).toBeInTheDocument();
+  });
+
+  it('historie archivovaného zvířete doplnění nenabízí', async () => {
+    server.use(
+      http.get(`${api}/animals/:id`, () =>
+        HttpResponse.json({ ...animal, active: false }),
+      ),
+    );
+    renderApp(`/zvirata/${animal.id}/doklady/${rejectedV1.id}`);
+    const history = await screen.findByRole('list', { name: 'Historie verzí' });
+    expect(within(history).getAllByRole('listitem')).toHaveLength(2);
+    expect(
+      within(history).queryByRole('link', { name: /^Doplnit doklad/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['nahrání', 'doklady/nahrat'],
+    ['doplnění', `doklady/${rejectedV2.id}/doplnit`],
+  ])(
+    'stránka %s archivovaného zvířete vrátí na jeho detail',
+    async (_case, path) => {
+      server.use(
+        http.get(`${api}/animals/:id`, () =>
+          HttpResponse.json({ ...animal, active: false }),
+        ),
+      );
+      const { router } = renderApp(`/zvirata/${animal.id}/${path}`);
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(`/zvirata/${animal.id}`),
+      );
+      expect(await screen.findByText('Archivované zvíře')).toBeInTheDocument();
+    },
+  );
+
+  it('doklad čekající na posouzení doplnit nelze a vysvětlí proč', async () => {
+    server.use(
+      http.get(`${api}/animals/:id/documents/:documentId/history`, () =>
+        HttpResponse.json({
+          ...pedigreeHistory,
+          documentType: 'HEALTH_RESULTS',
+          versions: [pendingHealth],
+        }),
+      ),
+    );
+    renderApp(`/zvirata/${animal.id}/doklady/${pendingHealth.id}/doplnit`);
+    expect(
+      await screen.findByText(
+        'Doplnit lze jen zamítnutý doklad. Tento doklad čeká na posouzení nebo byl schválen.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Odeslat novou verzi' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('velikost souboru od 1 MiB uvede v MB, menší v kB', async () => {
+    server.use(
+      http.get(`${api}/animals/:id/documents/:documentId/history`, () =>
+        HttpResponse.json({
+          ...pedigreeHistory,
+          versions: [
+            {
+              ...rejectedV1,
+              file: { ...rejectedV1.file, size: 1.5 * 1024 * 1024 },
+            },
+            rejectedV2,
+          ],
+        }),
+      ),
+    );
+    renderApp(`/zvirata/${animal.id}/doklady/${rejectedV1.id}`);
+    const history = await screen.findByRole('list', { name: 'Historie verzí' });
+    const [newest, oldest] = within(history).getAllByRole('listitem');
+    expect(oldest).toHaveTextContent('pruk-v1.pdf (PDF · 1,5 MB)');
+    expect(newest).toHaveTextContent('pruk-v2.pdf (PDF · 2 kB)');
   });
 });

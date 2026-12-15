@@ -2,7 +2,10 @@ import { expect, it } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configuredVerificationPublisher } from '../../src/modules/breeders/infrastructure/nats-verification-publisher.js';
+import {
+  configuredVerificationPublisher,
+  natsVerificationPublisher,
+} from '../../src/modules/breeders/infrastructure/nats-verification-publisher.js';
 
 it('accepts the private broker or an exact loopback endpoint, never a remote development override', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'anico-broker-config-'));
@@ -55,4 +58,17 @@ it('accepts the private broker or an exact loopback endpoint, never a remote dev
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+it('refuses to publish after close without contacting the broker', async () => {
+  const publisher = natsVerificationPublisher({
+    // na tomto portu broker neběží; publish se k připojení nesmí dostat
+    server: 'nats://127.0.0.1:1',
+    user: 'breeder-publisher',
+    password: 'a'.repeat(64),
+  });
+  await publisher.close();
+  await expect(
+    publisher.publish({} as Parameters<typeof publisher.publish>[0]),
+  ).rejects.toThrow('Publisher closed');
 });

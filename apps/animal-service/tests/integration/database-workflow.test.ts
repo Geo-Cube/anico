@@ -191,6 +191,43 @@ describe('database lifecycle against isolated temporary MongoDB', () => {
       migrateDatabase(connection, [change], change.id),
     ).rejects.toMatchObject({ code: 'CHECKSUM_CHANGED' });
   });
+  it('hides seed failure details, keeps applied migrations and releases the lock', async () => {
+    const change = migration(async (c) => {
+      await c.db!.collection('probe').insertOne({ key: 'migrated' });
+    });
+    const failure = seedDatabase(
+      connection,
+      [change],
+      async () => {
+        throw new Error('private-seed-password');
+      },
+      target(),
+    );
+    await expect(failure).rejects.toMatchObject({ code: 'SEED_FAILED' });
+    await expect(failure).rejects.not.toThrow(/private-seed-password/);
+    expect(
+      (await migrationStatus(connection, [change])).migrations[0]?.state,
+    ).toBe('applied');
+    expect(await locks().countDocuments()).toBe(0);
+    // idempotentní seed lze zopakovat
+    await seedDatabase(connection, [change], async () => {}, target());
+    expect(await connection.db!.collection('probe').countDocuments()).toBe(1);
+  });
+  it('refuses to run without a connected database and hides lock errors', async () => {
+    const unopened = mongoose.createConnection();
+    await expect(migrateDatabase(unopened, [])).rejects.toMatchObject({
+      code: 'NOT_CONNECTED',
+    });
+    const closed = await mongoose
+      .createConnection(mongo.getUri(), { dbName: connection.name })
+      .asPromise();
+    await closed.close();
+    await expect(migrateDatabase(closed, [])).rejects.toMatchObject({
+      code: 'LOCK_FAILED',
+      message: 'Cannot acquire database lock; details hidden',
+    });
+    expect(await locks().countDocuments()).toBe(0);
+  });
   it('requires review of a running journal left after abrupt termination', async () => {
     const change = migration(async () => {});
     await history().insertOne({

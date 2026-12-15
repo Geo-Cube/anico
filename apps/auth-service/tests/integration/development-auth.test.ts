@@ -16,11 +16,19 @@ import {
   createAuthService,
   hash,
 } from '../../src/modules/auth/application/auth.js';
-import { createDevelopmentAuthService } from '../../src/modules/auth/application/development.js';
+import {
+  createDevelopmentAuthService,
+  type DevelopmentAuthService,
+} from '../../src/modules/auth/application/development.js';
 import { mongoAuthRepository } from '../../src/modules/auth/infrastructure/repository.js';
 import { mongoDevelopmentRepository } from '../../src/modules/auth/infrastructure/development-repository.js';
 import { identitySigner } from '../../src/modules/auth/infrastructure/signer.js';
 import { authRouter } from '../../src/modules/auth/http/router.js';
+import type {
+  AuthRepository,
+  Provider,
+  ProviderClient,
+} from '../../src/modules/auth/domain/auth.js';
 import { migrateDatabase } from '../../src/database/engine.js';
 import { loadMigrations } from '../../src/database/registry.js';
 
@@ -55,35 +63,36 @@ describe('local development authorization and PKCE', () => {
       'anico-api-dev',
     );
   });
-  beforeEach(async () => {
-    await connection.dropDatabase();
-    await migrateDatabase(connection, await loadMigrations());
-    now = new Date();
-    const users = mongoAuthRepository(connection);
+  let development: DevelopmentAuthService;
+  const developer: ProviderClient = {
+    async authorize(input) {
+      return 'https://idp.example.test/login?state=' + input.state;
+    },
+    async exchange() {
+      return {
+        provider: 'google',
+        issuer: 'https://accounts.google.com',
+        subject: 'developer',
+        email: 'developer@example.test',
+        givenName: 'Example',
+        familyName: 'Developer',
+      };
+    },
+  };
+  function build(
+    users: AuthRepository = mongoAuthRepository(connection),
+    providers: Partial<Record<Provider, ProviderClient>> = {
+      google: developer,
+    },
+  ) {
     auth = createAuthService({
       repository: users,
       publicOrigin: origin,
       sessionSeconds: 3600,
       now: () => now,
-      providers: {
-        google: {
-          async authorize(input) {
-            return 'https://idp.example.test/login?state=' + input.state;
-          },
-          async exchange() {
-            return {
-              provider: 'google',
-              issuer: 'https://accounts.google.com',
-              subject: 'developer',
-              email: 'developer@example.test',
-              givenName: 'Example',
-              familyName: 'Developer',
-            };
-          },
-        },
-      },
+      providers,
     });
-    const development = createDevelopmentAuthService({
+    development = createDevelopmentAuthService({
       auth,
       users,
       repository: mongoDevelopmentRepository(connection),
@@ -102,6 +111,12 @@ describe('local development authorization and PKCE', () => {
         sessionSeconds: 3600,
       }),
     });
+  }
+  beforeEach(async () => {
+    await connection.dropDatabase();
+    await migrateDatabase(connection, await loadMigrations());
+    now = new Date();
+    build();
   });
   afterAll(async () => {
     await connection?.close();
@@ -460,5 +475,113 @@ describe('local development authorization and PKCE', () => {
         AUTH_AUDIENCE: 'test',
       }),
     ).toThrow('loopback');
+  });
+  const requestId = (response: request.Response) =>
+    new URL(response.headers.location!, origin).searchParams.get('request')!;
+  it('approves one pending request exactly once even under concurrent submissions', async () => {
+    const signed = await login();
+    const id = requestId(await begin().expect(303));
+    const results = await Promise.all([
+      approve(signed, id),
+      approve(signed, id),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([303, 401]);
+    expect(
+      await connection.db!.collection('development_codes').countDocuments(),
+    ).toBe(1);
+  });
+  it('refuses native calls without a token, unparsable callbacks and malformed verifiers without burning the code', async () => {
+    await request(app)
+      .post('/development/identity')
+      .set('Origin', new URL(callback).origin)
+      .expect(401, { error: 'DEVELOPMENT_LOGIN_REQUIRED' });
+    await request(app)
+      .post('/development/logout')
+      .set('Origin', new URL(callback).origin)
+      .expect(401, { error: 'DEVELOPMENT_LOGIN_REQUIRED' });
+    await begin({ redirect_uri: 'not a url' }).expect(400, {
+      error: 'INVALID_DEVELOPMENT_REDIRECT',
+    });
+    const value = await code(await login());
+    await exchange(value, { code_verifier: 'too-short' }).expect(401, {
+      error: 'INVALID_DEVELOPMENT_CODE',
+    });
+    await exchange(value).expect(200);
+  });
+  it('validates request IDs and PKCE values in the service itself, not only in HTTP parsing', async () => {
+    await expect(development.pending('short')).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_DEVELOPMENT_REQUEST',
+    });
+    for (const input of [
+      { redirectUri: callback, state: 'short', challenge },
+      { redirectUri: callback, state, challenge: 'plain-verifier' },
+    ])
+      await expect(development.begin(input)).rejects.toMatchObject({
+        status: 400,
+        code: 'INVALID_DEVELOPMENT_REQUEST',
+      });
+    expect(
+      await connection.db!.collection('development_requests').countDocuments(),
+    ).toBe(0);
+  });
+  it('escapes the signed-in name on the consent page and falls back to a neutral label', async () => {
+    const signed = await login();
+    const consent = async () =>
+      (
+        await request(app)
+          .get('/development/consent')
+          .query({ request: requestId(await begin().expect(303)) })
+          .set('Cookie', signed.cookie)
+          .expect(200)
+      ).text;
+    const users = connection.db!.collection('users');
+    await users.updateOne(
+      { userId: signed.userId },
+      {
+        $set: {
+          givenName: '<img src=x onerror=alert(1)>',
+          familyName: `O'Brien & "Co"`,
+        },
+      },
+    );
+    const escaped = await consent();
+    expect(escaped).toContain(
+      'Přihlášen: &lt;img src=x onerror=alert(1)&gt; O&#39;Brien &amp; &quot;Co&quot;',
+    );
+    expect(escaped).not.toContain('<img');
+    await users.updateOne(
+      { userId: signed.userId },
+      { $set: { givenName: null, familyName: null } },
+    );
+    expect(await consent()).toContain('Přihlášen: uživatel AniCo');
+  });
+  it('offers Google and Microsoft sign-in on the consent page but never Apple', async () => {
+    build(undefined, {
+      google: developer,
+      microsoft: developer,
+      apple: developer,
+    });
+    const page = await request(app)
+      .get('/development/consent')
+      .query({ request: requestId(await begin().expect(303)) })
+      .expect(200);
+    expect(page.text).toContain('Přihlásit přes Google');
+    expect(page.text).toContain('Přihlásit přes Microsoft');
+    expect(page.text).toContain('/api/auth/login/microsoft?returnTo=');
+    expect(page.text).not.toContain('/api/auth/login/apple');
+  });
+  it('fails closed with a fixed 500 when the session store fails on the consent page', async () => {
+    build({
+      ...mongoAuthRepository(connection),
+      session: () => Promise.reject(new Error('mongodb://u:db-secret@db')),
+    });
+    const page = await request(app)
+      .get('/development/consent')
+      .query({ request: requestId(await begin().expect(303)) })
+      .set('Cookie', `__Host-anico-session=${'a'.repeat(43)}`)
+      .expect(500);
+    expect(page.body).toEqual({ error: 'Internal server error' });
+    expect(page.text).not.toContain('Povolit');
   });
 });

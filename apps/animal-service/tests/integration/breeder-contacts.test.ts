@@ -22,6 +22,7 @@ import {
 } from '@anico/shared-schemas';
 import { prepareTestBroker } from '../../../../scripts/prepare-test-broker.mjs';
 import {
+  configuredBreederContacts,
   natsBreederContacts,
   type ClosableBreederContacts,
 } from '../../src/modules/offers/infrastructure/nats-breeder-contacts.js';
@@ -46,6 +47,10 @@ describe('breeder contacts over real NATS', () => {
   let binary: string, folder: string, server: string, port: number;
   let broker: ChildProcess | undefined, admin: NatsConnection | undefined;
   let contacts: ClosableBreederContacts | undefined;
+  /** Tělo odpovědi „breeder-service“; `undefined` = na dotaz nikdo neodpoví. */
+  const found: BreederContactReply = { schemaVersion: 1, found: true, contact };
+  let reply: string | undefined = JSON.stringify(found);
+  const requests: unknown[] = [];
   // Broker přijme `animal-consumer` jen s heslem `accepted`; místo breeder-service odpovídá admin.
   async function start(accepted: string) {
     await writeFile(
@@ -91,12 +96,8 @@ describe('breeder contacts over real NATS', () => {
       queue: BREEDER_CONTACT_QUEUE,
       callback: (error, message) => {
         if (error) return;
-        const reply: BreederContactReply = {
-          schemaVersion: 1,
-          found: true,
-          contact,
-        };
-        message.respond(JSON.stringify(reply));
+        requests.push(message.json());
+        if (reply !== undefined) message.respond(reply);
       },
     });
     await admin.flush();
@@ -120,6 +121,8 @@ describe('breeder contacts over real NATS', () => {
   afterEach(async () => {
     await contacts?.close();
     contacts = undefined;
+    reply = JSON.stringify(found);
+    requests.length = 0;
     await stop();
   });
   afterAll(async () => {
@@ -152,4 +155,120 @@ describe('breeder contacts over real NATS', () => {
     await start(password);
     expect(await current.find(breederId)).toStrictEqual(contact);
   }, 30_000);
+
+  it('asks with the breeder id only and maps a reply without a verified profile to null', async () => {
+    await start(password);
+    reply = JSON.stringify({ schemaVersion: 1, found: false });
+    const breederId = randomUUID();
+    contacts = natsBreederContacts({
+      credentials: { server, user: 'animal-consumer', password },
+      timeoutMs: 500,
+    });
+
+    expect(await contacts.find(breederId)).toBeNull();
+    expect(requests).toStrictEqual([{ schemaVersion: 1, breederId }]);
+  });
+
+  it('rejects a reply outside the contract instead of passing extra personal data on', async () => {
+    await start(password);
+    reply = JSON.stringify({
+      ...found,
+      contact: { ...contact, breedingStationNumber: 'CZ-123' },
+    });
+    contacts = natsBreederContacts({
+      credentials: { server, user: 'animal-consumer', password },
+      timeoutMs: 500,
+    });
+
+    await expect(contacts.find(randomUUID())).rejects.toThrow(
+      /breedingStationNumber/,
+    );
+  });
+
+  it('fails the request when breeder-service does not answer in time', async () => {
+    await start(password);
+    reply = undefined;
+    contacts = natsBreederContacts({
+      credentials: { server, user: 'animal-consumer', password },
+      timeoutMs: 200,
+    });
+
+    await expect(contacts.find(randomUUID())).rejects.toThrow(/timeout/i);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('retries the connection on the next request after the broker was unreachable', async () => {
+    const current = natsBreederContacts({
+      credentials: { server, user: 'animal-consumer', password },
+      timeoutMs: 500,
+    });
+    contacts = current;
+    await expect(current.find(randomUUID())).rejects.toThrow();
+
+    await start(password);
+    expect(await current.find(randomUUID())).toStrictEqual(contact);
+  });
+
+  it('refuses further requests once closed', async () => {
+    await start(password);
+    const current = natsBreederContacts({
+      credentials: { server, user: 'animal-consumer', password },
+      timeoutMs: 500,
+    });
+    contacts = current;
+    expect(await current.find(randomUUID())).toStrictEqual(contact);
+
+    await current.close();
+    await expect(current.find(randomUUID())).rejects.toThrow(/closed/);
+    expect(requests).toHaveLength(1);
+  });
+
+  describe('configuredBreederContacts', () => {
+    it('without a configured file only warns and every request fails as unavailable', async () => {
+      const warnings: string[] = [];
+      const current = await configuredBreederContacts({
+        file: undefined,
+        logger: { warn: (message) => void warnings.push(message) },
+      });
+
+      expect(warnings).toEqual([
+        'ANIMAL_VERIFICATION_BROKER_FILE is not set; inquiry contacts are unavailable',
+      ]);
+      await expect(current.find(randomUUID())).rejects.toThrow(
+        'Breeder contacts are not configured',
+      );
+      await expect(current.close()).resolves.toBeUndefined();
+    });
+
+    it('reads the broker credentials from the file and asks breeder-service', async () => {
+      await start(password);
+      const file = join(folder, 'credentials.json');
+      await writeFile(
+        file,
+        JSON.stringify({ server, user: 'animal-consumer', password }),
+        { mode: 0o600 },
+      );
+      const warnings: string[] = [];
+      contacts = await configuredBreederContacts({
+        file,
+        logger: { warn: (message) => void warnings.push(message) },
+      });
+
+      expect(await contacts.find(randomUUID())).toStrictEqual(contact);
+      expect(warnings).toEqual([]);
+    });
+
+    it('rejects an invalid credentials file with a generic error', async () => {
+      const file = join(folder, 'invalid-credentials.json');
+      await writeFile(
+        file,
+        JSON.stringify({ server, user: 'admin', password }),
+        { mode: 0o600 },
+      );
+
+      await expect(
+        configuredBreederContacts({ file, logger: { warn: () => {} } }),
+      ).rejects.toThrow('Invalid animal verification broker credentials file');
+    });
+  });
 });
