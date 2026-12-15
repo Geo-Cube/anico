@@ -28,6 +28,10 @@ Stažení je nevratné, nabídku nelze upravit ani smazat.
   probíhá v MongoDB; přijaté `pendingCount` se počítá pro celou historii. První stránka
   odeslaných s další stránkou uloží dočasné pořadí do `sentInquiryOrders` (TTL 1 h)
   ([API kontrakt](../../../docs/US-08-API.md)).
+  UC-09 přidává `PATCH /offers/:offerId/inquiries/:inquiryId/decision` (`APPROVED` s povinným
+  `consent: true`, nebo `REJECTED`): `decideInquiry` ověří chovatele a repozitář zapíše stav
+  a `decidedAt` jedním `findOneAndUpdate` s filtrem na vlastníka zvířete, aktivní nabídku a `PENDING`.
+  Neúspěch rozliší na 404 (cizí i neexistující), 410 (nabídka není aktivní) a 409 (už vyřízeno).
   UC-06 přidává `GET /offers/:offerId` (detail) a `GET /offers/:offerId/photos/:photoId/file`.
   US-05 přidává `GET /offers` (vyhledávání aktivních nabídek): jedna agregace nad `animals`
   (`$lookup` do `verifiedBreeders` a `$match` jen ověřených vlastníků před `$unwind`/`$limit`,

@@ -72,8 +72,26 @@ Názvy polí jsou v camelCase podle konvence API. Odpovídají analýze takto: `
 ## Data
 
 Poptávka nese `status` (`PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`) a `decidedAt`. `APPROVED`/`REJECTED`
-a `decidedAt` zapíše vyřízení poptávky (UC-09), které zatím neexistuje. Testy proto schválenou poptávku
-zakládají přímo v databázi. Bez UC-09 vrací endpoint v provozu jen 404 nebo 409.
+a `decidedAt` zapisuje vyřízení poptávky (UC-09, `PATCH /offers/:offerId/inquiries/:inquiryId/decision`).
+Testy backendu kontaktu zakládají schválenou poptávku přímo v databázi, aby nezávisely na UC-09.
+
+## Frontend
+
+Implementace: [PR #78](https://github.com/Geo-Cube/anico/pull/78), modul `apps/frontend/src/features/inquiry-contact`.
+
+- Detail schválené poptávky (`/moje-poptavky/prijate/:inquiryId` i `/moje-poptavky/odeslane/:inquiryId`) nabízí
+  **Zobrazit kontakt**; u ostatních stavů tlačítko chybí. Po schválení v UC-09 se objeví hned.
+- Stránka kontaktu `/moje-poptavky/:inquiryId/kontakt` (`InquiryContactPage`, WF 01–02) je za
+  `VerifiedBreederGate`. Směr (Odeslané / Přijaté), nadpis a návrat určuje `counterparty.role` z odpovědi,
+  ne adresa. Ukáže jméno zvířete, kraj, štítek Schválená, čas odeslání a schválení; jméno a příjmení,
+  e-mail a název stanice protistrany; **Kopírovat e-mail** (při selhání rada zkopírovat ručně),
+  **Napsat e-mail** (`mailto:` jen s holou adresou), informaci o domluvě mimo aplikaci a **Zpět na poptávky**.
+- 409 `INQUIRY_NOT_APPROVED` ukáže jen aktuální stav poptávky (u čekající vysvětlí, že se kontakt
+  zpřístupní po schválení). 400 a 404 ukážou „Poptávka není dostupná“ bez jakýchkoli údajů, 403
+  nedostatečné oprávnění, 503 nedostupnost s opakováním.
+- Dotaz `['inquiries', 'contact', userId, inquiryId]` má `staleTime: 0` a stránka čeká na načtení v aktuálním
+  zobrazení (`isFetchedAfterMount`): kontakt ani akce se nikdy neukážou z cache předchozí návštěvy.
+- Testy: `apps/frontend/tests/inquiry-contact.test.tsx`, odkaz z detailu v `apps/frontend/tests/my-inquiries.test.tsx`.
 
 ## Testy
 

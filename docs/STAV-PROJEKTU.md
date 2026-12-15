@@ -82,17 +82,20 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   (jméno, příjmení, e-mail, název stanice) s `Cache-Control: no-store`
   ([návrh](design/uc-10-kontakt-po-schvaleni.md), [ADR-0010](adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
   Kontakt se čte z breeder-service přes NATS request-reply a nic se necachuje. Schválenou poptávku
-  zapíše až UC-09, do té doby endpoint vrací jen 404/409.
+  zapisuje UC-09 (níže).
   Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`);
   když image předběhne broker, responder po nasazení oprávnění obnoví odběr sám (do 30 s), bez restartu.
-- **UC-09 Vyřízení poptávky (frontend)** – [PR #76](https://github.com/Geo-Cube/anico/pull/76), větev
-  `feat/UC-09-approve-inquiry`: detail přijaté poptávky nabízí u čekající poptávky na aktivní nabídku
-  schválení (povinný souhlas) a zamítnutí přes `PATCH /api/animal/offers/:offerId/inquiries/:inquiryId/decision`.
+- **UC-09 Vyřízení poptávky** – [PR #76](https://github.com/Geo-Cube/anico/pull/76), začleněno do `dev`:
+  `PATCH /api/animal/offers/:offerId/inquiries/:inquiryId/decision` uloží `APPROVED` (povinný `consent: true`)
+  nebo `REJECTED` a `decidedAt` jedním podmíněným zápisem (vlastník zvířete, aktivní nabídka, stav `PENDING`).
+  Detail přijaté poptávky nabízí u čekající poptávky na aktivní nabídku schválení se souhlasem a zamítnutí.
   Při 409 (už vyřízeno) nebo 410 (nabídka skončila) se detail načte znovu a akce zmizí.
-- **UC-10 Kontakt po schválení poptávky (frontend)** – [PR #78](https://github.com/Geo-Cube/anico/pull/78), větev
-  `feature/uc10-kontakt-ui`: stránka `/moje-poptavky/:inquiryId/kontakt` ukáže účastníkovi schválené poptávky
+- **UC-10 Kontakt po schválení poptávky (frontend)** – [PR #78](https://github.com/Geo-Cube/anico/pull/78), začleněno
+  do `dev`: stránka `/moje-poptavky/:inquiryId/kontakt` ukáže účastníkovi schválené poptávky
   kontakt protistrany (WF 01 odesílatel, WF 02 majitel nabídky). Detail schválené poptávky v obou směrech
-  nabízí „Zobrazit kontakt“; u 409 stránka ukáže jen aktuální stav poptávky, 400/404 jako nedostupnou poptávku.
+  nabízí „Zobrazit kontakt“; u 409 stránka ukáže jen aktuální stav poptávky, 400/404 jako nedostupnou poptávku
+  ([návrh](design/uc-10-kontakt-po-schvaleni.md#frontend)).
+- Průchod UC-09 a UC-10 na devu zatím není ověřený.
 
 ## 4. Zbývá – implementace
 
@@ -149,8 +152,8 @@ jsou přihlášení uživatele aplikace.
 ## Nejbližší pořadí
 
 Opakovat CI a nasadit `dev` s PR #63 (§ 5) → PR dokumentace a testů US-05 (§ 3) → US-04 frontend → US-08 frontend (PR #71) → kolo
-testování na devu včetně prvního schválení, UC-02/UC-03, US-05 a US-06 → opravy nalezených chyb. E-maily,
-onboarding, Apple ani produkci nyní neřešíme.
+testování na devu včetně prvního schválení, UC-02/UC-03, US-05, US-06 a poptávek UC-07–UC-10 → opravy nalezených chyb.
+E-maily, onboarding, Apple ani produkci nyní neřešíme.
 
 [Auth kontrakt a příkazy](AUTENTIZACE.md) · [vývojářský návod](MANUAL-PRO-VYVOJARE.md) ·
 [lokální přihlášení](LOKALNI-PRIHLASENI.md) · [nasazování](NASAZOVANI.md) ·

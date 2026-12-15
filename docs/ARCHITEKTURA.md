@@ -4,7 +4,7 @@
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `apps/frontend`           | React UI, TypeScript, Vite                                                                                                  |
 | `apps/auth-service`       | OIDC přihlášení, účty, relace a role                                                                                        |
-| `apps/animal-service`     | Zvířata a fotografie UC-02, doklady UC-03, nabídky US-04–US-06, poptávky UC-07 a kontakt UC-10                              |
+| `apps/animal-service`     | Zvířata a fotografie UC-02, doklady UC-03, nabídky US-04–US-06, poptávky UC-07–UC-09 a kontakt UC-10                        |
 | `apps/breeder-service`    | Backend UC-01: profil a ověření chovatele; nasazený na devu, napojená UI administrace; odpovídá na dotaz na kontakt (UC-10) |
 | `packages/auth`           | Ověření aplikační identity v backendových službách                                                                          |
 | `apps/tvoje-service`      | Tvoje samostatná Express mikroservisa, Mongoose, Pino                                                                       |
