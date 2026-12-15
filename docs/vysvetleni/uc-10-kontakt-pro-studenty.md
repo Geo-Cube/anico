@@ -251,9 +251,9 @@ poptávek (US-08):
 **Migrace není potřeba.** Na tato pole neexistuje index ani databázový validátor. Starší poptávky pole
 `decidedAt` nemají a kód je čte jako `null`.
 
-**Důležitý důsledek:** samotné schvalování poptávek (UC-09) zatím neexistuje. Ve skutečném provozu proto
-dnes žádná poptávka `APPROVED` nebude a endpoint vrátí 409 nebo 404. Testy si schválenou poptávku vloží
-přímo do databáze. Až vznikne UC-09, endpoint začne vracet kontakty bez další změny.
+**Důsledek pro testy:** testy kontaktu si schválenou poptávku vkládají přímo do databáze, aby nezávisely
+na schvalování. V provozu poptávku schvaluje majitel nabídky (UC-09) a endpoint pak vrací kontakt bez
+další změny. Ve frontendu ho otevírá tlačítko **Zobrazit kontakt** v detailu schválené poptávky.
 
 ---
 

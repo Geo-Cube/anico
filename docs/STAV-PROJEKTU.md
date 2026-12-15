@@ -3,7 +3,7 @@
 **Stav k 29. 11. 2026.** Poslední úspěšné nasazení na dev je `2af9bd5` (merge PR #64), job `deploy-dev` 29. 11.
 prošel. Zdraví aplikací po tomto nasazení tu ověřené není; naposledy potvrzené `healthy` je release `eab2989`
 (PR #61). Všechny PR do #64 jsou v `dev`. Kód UC-01–UC-03, backend nabídek (US-04, US-05, US-06, UC-07),
-frontend detailu a vyhledávání nabídek jsou nasazené; frontend US-04 zatím není v `dev`. **Kolo testování
+frontend detailu a vyhledávání nabídek jsou nasazené; frontendy US-04 (PR #65) a US-08 (PR #75) jsou v `dev`. **Kolo testování
 v prohlížeči proti devu nemá zapsaný žádný výsledek**. Připravený kód nebo uložené credentials
 nejsou totéž jako ověřené nasazení.
 
@@ -31,31 +31,31 @@ nejsou totéž jako ověřené nasazení.
 Testy (unit, integrační, frontend na MSW) jsou zelené; chybí skutečný průchod proti devu.
 Scénáře a protokol: [testování na devu](qa/dev-testovani.md) – pokrývá UC-01–UC-03, US-05 (vyhledání nabídek) a US-06 (detail nabídky napříč rolemi).
 
-| Oblast                         | Co je hotové                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| UC-01 Ověření chovatele        | `breeder-service` (`/api/breeder`, DB `anico_breeder`): převzetí profilu, `PATCH /breeders/me` před prvním podáním, žádost s certifikátem, rozhodnutí admina včetně `RETURNED` ([ADR-0004](adr/0004-vraceni-zadosti-k-doplneni.md)), historie, OpenAPI                                                                                                                      |
-| UC-01 frontend                 | Administrace `/administrace/chovatele` (WF 04–09, PR #38) včetně **Vrátit k doplnění**, filtru Vrácené a historie verzí. Formulář žádosti `/overeni-chovatele` (WF 02–03) a **Doplnit žádost** s nepovinným novým certifikátem (PR #44). Stav ověření (WF 10, 11)                                                                                                           |
-| UC-02 Profily zvířat           | `animal-service` (`/api/animal`): profil a fotografie jedním zápisem ([ADR-0006](adr/0006-profil-a-fotografie-zvirete-jednim-zapisem.md)), jen pro ověřeného vlastníka (jinak 403, cizí 404). Frontend WF 01–08 (PR #39), odmítnutí neplatného data narození (PR #46)                                                                                                       |
-| UC-03 Doklady zvířat           | Podání, verze nad zamítnutou, stažení, historie, fronta a posouzení adminem ([ADR-0005](adr/0005-doklady-zvirat-vnorene-ve-zvireti.md)). Frontend chovatele i administrace WF 01–09 (PR #40); náhled fotografií zvířete při posouzení dokladu (PR #55)                                                                                                                      |
-| Projekce ověřených chovatelů   | Schválení → outbox `breeder.verified` → NATS → `verifiedBreeders` v animal-service ([ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md)). Přihlášení obou služeb k NATS ověřené; **první skutečné schválení až do animal API zatím není doložené**                                                                                                               |
-| US-04 Nabídky (backend)        | Modul `offers` v `animal-service` (PR #54): `POST /offers`, `GET /offers/mine`, `POST /offers/:offerId/withdraw`; nabídky vnořené ve zvířeti, stav odvozený z času, jedna `SCHEDULED`/`ACTIVE` nabídka na zvíře ([ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md), [návrh](design/uc-04-nabidky.md))                                                                      |
-| US-05 Vyhledávání (backend)    | `GET /offers` (PR #59): aktivní nabídky ověřeným chovatelům, filtry `species`, `breedId` (jen s odpovídajícím `species`), `regionId`, `sex`, řazení od nejnovější nabídky, stránkování `limit` + `before`/`nextCursor`, kontrakt `OfferListSchema` ([návrh](design/uc-05-vyhledavani-nabidek.md), [testovací plán](qa/uc-05-test-plan.md))                                  |
-| US-06 Detail nabídky           | `GET /offers/:offerId` a soubor fotografie nabídky (PR #57, [návrh](design/uc-06-detail-nabidky.md)); frontend `/nabidky/:offerId` napojený na API a úklid duplicit frontendu (PR #58, [plán](design/frontend-dry-a-uc-06.md)); tlačítko **Odeslat poptávku** podle `canSendInquiry` (PR #62)                                                                               |
-| UC-07 Odeslání poptávky        | Backend `POST /offers/:offerId/inquiries`, vnořené `animals.offers[].inquiries[]`, stav `PENDING` (PR #56, [příručka pro frontend](../apps/animal-service/docs/UC-07-FRONTEND.md)); frontend formulář a potvrzení (PR #62), E2E v `nabidky.spec.ts`                                                                                                                         |
-| US-08 Čtení poptávek (backend) | Stránkované seznamy a detail poptávek (PR #70, stabilní pořadí odeslaných PR #74); MongoDB řadí/limituje, přijatý `pendingCount` pokrývá celý seznam, ověření odesílatele jen pro stránku; expirace a její důvod odvozené z nabídky, přístup ověřen při čtení, bez identity/kontaktů protistrany ([API](../apps/animal-service/docs/US-08-API.md))                          |
-| US-08 frontend                 | PR #71: `/moje-poptavky` se záložkami Přijaté (počet čekajících z `pendingCount`) a Odeslané, **Načíst další** podle `nextCursor`, po 409 vypršelého kurzoru odeslaných znovu první stránka; detail `/moje-poptavky/prijate/:inquiryId` a `/moje-poptavky/odeslane/:inquiryId`; potvrzení UC-07 rozhodnuté poptávky (409) přesměruje na detail odeslané. Zatím není v `dev` |
-| US-05 frontend                 | `/nabidky` volá `GET /api/animal/offers` (PR #61 prototyp, PR #63 napojení): filtry v URL, **Vyhledat**/**Vymazat filtry**, **Načíst další**, prázdný a chybový stav; **Zpět na nabídky** z detailu, formuláře i potvrzení poptávky zachová filtry. Nasazeno s `2af9bd5`                                                                                                    |
-| US-04 frontend                 | `/moje-nabidky/nova` (výběr vlastního zvířete bez neukončené nabídky, `?animalId=` z detailu zvířete předvybere; kraj, začátek **Ihned** nebo zadaný, nepovinný konec a zpráva), `/moje-nabidky` (seznam ze `GET /offers/mine` se stavem, **Stáhnout nabídku** s potvrzením), odkaz v navigaci a na přehledu; 409 odkáže na stávající nabídku. Zatím není v `dev`           |
-| Testovací účty                 | Admin/owner založí účet bez Google/Microsoft a přepne se do něj (`/testovaci-ucty`, PR #43); jen na devu, pojistka v kódu i IaC. `npm run qa:fixtures` generuje soubory k nahrání                                                                                                                                                                                           |
-| API dokumentace                | OpenAPI + Swagger UI mimo produkci pro breeder, auth a animal (PR #42)                                                                                                                                                                                                                                                                                                      |
-| Auth za proxy                  | Allowlist důvěryhodných proxy pro IP limit (PR #51) je v releasu auth i v konfiguraci devu ([hranice důvěry](AUTENTIZACE.md#ip-limit-a-důvěra-proxy)); gateway nepředává session cookie backendům (PR #49)                                                                                                                                                                  |
+| Oblast                         | Co je hotové                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UC-01 Ověření chovatele        | `breeder-service` (`/api/breeder`, DB `anico_breeder`): převzetí profilu, `PATCH /breeders/me` před prvním podáním, žádost s certifikátem, rozhodnutí admina včetně `RETURNED` ([ADR-0004](adr/0004-vraceni-zadosti-k-doplneni.md)), historie, OpenAPI                                                                                                                                                      |
+| UC-01 frontend                 | Administrace `/administrace/chovatele` (WF 04–09, PR #38) včetně **Vrátit k doplnění**, filtru Vrácené a historie verzí. Formulář žádosti `/overeni-chovatele` (WF 02–03) a **Doplnit žádost** s nepovinným novým certifikátem (PR #44). Stav ověření (WF 10, 11)                                                                                                                                           |
+| UC-02 Profily zvířat           | `animal-service` (`/api/animal`): profil a fotografie jedním zápisem ([ADR-0006](adr/0006-profil-a-fotografie-zvirete-jednim-zapisem.md)), jen pro ověřeného vlastníka (jinak 403, cizí 404). Frontend WF 01–08 (PR #39), odmítnutí neplatného data narození (PR #46)                                                                                                                                       |
+| UC-03 Doklady zvířat           | Podání, verze nad zamítnutou, stažení, historie, fronta a posouzení adminem ([ADR-0005](adr/0005-doklady-zvirat-vnorene-ve-zvireti.md)). Frontend chovatele i administrace WF 01–09 (PR #40); náhled fotografií zvířete při posouzení dokladu (PR #55)                                                                                                                                                      |
+| Projekce ověřených chovatelů   | Schválení → outbox `breeder.verified` → NATS → `verifiedBreeders` v animal-service ([ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md)). Přihlášení obou služeb k NATS ověřené; **první skutečné schválení až do animal API zatím není doložené**                                                                                                                                               |
+| US-04 Nabídky (backend)        | Modul `offers` v `animal-service` (PR #54): `POST /offers`, `GET /offers/mine`, `POST /offers/:offerId/withdraw`; nabídky vnořené ve zvířeti, stav odvozený z času, jedna `SCHEDULED`/`ACTIVE` nabídka na zvíře ([ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md), [návrh](design/uc-04-nabidky.md))                                                                                                      |
+| US-05 Vyhledávání (backend)    | `GET /offers` (PR #59): aktivní nabídky ověřeným chovatelům, filtry `species`, `breedId` (jen s odpovídajícím `species`), `regionId`, `sex`, řazení od nejnovější nabídky, stránkování `limit` + `before`/`nextCursor`, kontrakt `OfferListSchema` ([návrh](design/uc-05-vyhledavani-nabidek.md), [testovací plán](qa/uc-05-test-plan.md)); dokumentace, scénáře DEV-UC05-1 až 6 a rozšířené testy v PR #64 |
+| US-06 Detail nabídky           | `GET /offers/:offerId` a soubor fotografie nabídky (PR #57, [návrh](design/uc-06-detail-nabidky.md)); frontend `/nabidky/:offerId` napojený na API a úklid duplicit frontendu (PR #58, [plán](design/frontend-dry-a-uc-06.md)); tlačítko **Odeslat poptávku** podle `canSendInquiry` (PR #62)                                                                                                               |
+| UC-07 Odeslání poptávky        | Backend `POST /offers/:offerId/inquiries`, vnořené `animals.offers[].inquiries[]`, stav `PENDING` (PR #56, [příručka pro frontend](../apps/animal-service/docs/UC-07-FRONTEND.md)); frontend formulář a potvrzení (PR #62), E2E v `nabidky.spec.ts`                                                                                                                                                         |
+| US-08 Čtení poptávek (backend) | Stránkované seznamy a detail poptávek (PR #70, stabilní pořadí odeslaných PR #74); MongoDB řadí/limituje, přijatý `pendingCount` pokrývá celý seznam, ověření odesílatele jen pro stránku; expirace a její důvod odvozené z nabídky, přístup ověřen při čtení, bez identity/kontaktů protistrany ([API](../apps/animal-service/docs/US-08-API.md))                                                          |
+| US-08 frontend                 | PR #71 a #75: `/moje-poptavky` se záložkami Přijaté (počet čekajících z `pendingCount`) a Odeslané, **Načíst další** podle `nextCursor`, po 409 vypršelého kurzoru odeslaných znovu první stránka; detail `/moje-poptavky/prijate/:inquiryId` a `/moje-poptavky/odeslane/:inquiryId`; potvrzení UC-07 rozhodnuté poptávky (409) přesměruje na detail odeslané. V `dev` přes PR #75                          |
+| US-05 frontend                 | `/nabidky` volá `GET /api/animal/offers` (PR #61 prototyp, PR #63 napojení): filtry v URL, **Vyhledat**/**Vymazat filtry**, **Načíst další**, prázdný a chybový stav; **Zpět na nabídky** z detailu, formuláře i potvrzení poptávky zachová filtry. Nasazeno s `2af9bd5`                                                                                                                                    |
+| US-04 frontend                 | `/moje-nabidky/nova` (výběr vlastního zvířete bez neukončené nabídky, `?animalId=` z detailu zvířete předvybere; kraj, začátek **Ihned** nebo zadaný, nepovinný konec a zpráva), `/moje-nabidky` (seznam ze `GET /offers/mine` se stavem, **Stáhnout nabídku** s potvrzením), odkaz v navigaci a na přehledu; 409 odkáže na stávající nabídku. V `dev` přes PR #65                                          |
+| Testovací účty                 | Admin/owner založí účet bez Google/Microsoft a přepne se do něj (`/testovaci-ucty`, PR #43); jen na devu, pojistka v kódu i IaC. `npm run qa:fixtures` generuje soubory k nahrání                                                                                                                                                                                                                           |
+| API dokumentace                | OpenAPI + Swagger UI mimo produkci pro breeder, auth a animal (PR #42)                                                                                                                                                                                                                                                                                                                                      |
+| Auth za proxy                  | Allowlist důvěryhodných proxy pro IP limit (PR #51) je v releasu auth i v konfiguraci devu ([hranice důvěry](AUTENTIZACE.md#ip-limit-a-důvěra-proxy)); gateway nepředává session cookie backendům (PR #49)                                                                                                                                                                                                  |
 
 Lokální zátěžové testy (`npm run test:load`, ruční workflow `Load tests`) existují; prahy jsou orientační,
 nikoli SLA ([zátěžové testy](../load/README.md)).
 
-## 3. Hotové ve větvi, čeká na merge
+## 3. Začleněno do `dev`, nasazení a průchod neověřené
 
-- **Sjednocení s aktuální byznys analýzou** – [PR #68](https://github.com/Geo-Cube/anico/pull/68):
+- **Sjednocení s aktuální byznys analýzou** – [PR #68](https://github.com/Geo-Cube/anico/pull/68), začleněno do `dev`:
   - zvíře s jakoukoli nabídkou nelze smazat (409 `Animal has offers`, [ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md) Změny);
   - stažení nabídky používá příznak `withdrawn`; přechodová verze dočasně zachovává a zapisuje `withdrawnAt`
     pro návrat na předchozí image, bez změny veřejného API;
@@ -72,27 +72,27 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
     až po připravenosti animal-service včetně odběratele ([ADR-0007](adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
   - před mergem je potřeba uložit [společný bod obnovy MongoDB a JetStreamu](DEV-NASAZENI.md#obnova-předchozího-celého-releasu-po-migracích-pr-68);
     po migracích se samotné staré image nespustí. Návrat obnovuje i data, ne jen kontejnery.
-- **Dokumentace a testy US-05** – větev `feature/us05-dokumentace-a-testy`, PR do `dev`: [návrh](design/uc-05-vyhledavani-nabidek.md),
-  [testovací plán](qa/uc-05-test-plan.md), scénáře DEV-UC05-1 až 6 v [protokolu devu](qa/dev-testovani.md), rozšířené
-  integrační, jednotkové, schémové, frontendové a E2E testy `GET /offers` a `/nabidky`.
-- Starší nezačleněné větve (`feat/add-animal`, `feature/animal-profile-ui`, `pr-do-dev` – dřívější verze UC-05)
-  mají po jednom commitu z 2.–25. 11.; podle názvů je nejspíš nahradily začleněné PR. Smazání jen po potvrzení autorů.
-- **UC-10 Kontakt po schválení poptávky (backend)** – větev `feature/us10-get-inquiries`:
+- **UC-10 Kontakt po schválení poptávky (backend)** – [PR #72](https://github.com/Geo-Cube/anico/pull/72), začleněno do `dev`:
   `GET /api/animal/inquiries/:inquiryId/contact` vrací účastníkovi schválené poptávky aktuální kontakt protistrany
   (jméno, příjmení, e-mail, název stanice) s `Cache-Control: no-store`
   ([návrh](design/uc-10-kontakt-po-schvaleni.md), [ADR-0010](adr/0010-kontakt-protistrany-pres-nats-request-reply.md)).
   Kontakt se čte z breeder-service přes NATS request-reply a nic se necachuje. Schválenou poptávku
-  zapíše až UC-09, do té doby endpoint vrací jen 404/409.
+  zapisuje UC-09 (níže).
   Před nasazením aplikací je nutné nasadit nová oprávnění brokeru (`npm run deploy:dev-events -w @anico/infrastructure`);
   když image předběhne broker, responder po nasazení oprávnění obnoví odběr sám (do 30 s), bez restartu.
-- **UC-09 Vyřízení poptávky (frontend)** – [PR #76](https://github.com/Geo-Cube/anico/pull/76), větev
-  `feat/UC-09-approve-inquiry`: detail přijaté poptávky nabízí u čekající poptávky na aktivní nabídku
-  schválení (povinný souhlas) a zamítnutí přes `PATCH /api/animal/offers/:offerId/inquiries/:inquiryId/decision`.
+- **UC-09 Vyřízení poptávky** – [PR #76](https://github.com/Geo-Cube/anico/pull/76), začleněno do `dev`:
+  `PATCH /api/animal/offers/:offerId/inquiries/:inquiryId/decision` uloží `APPROVED` (povinný `consent: true`)
+  nebo `REJECTED` a `decidedAt` jedním podmíněným zápisem (vlastník zvířete, aktivní nabídka, stav `PENDING`).
+  Detail přijaté poptávky nabízí u čekající poptávky na aktivní nabídku schválení se souhlasem a zamítnutí.
   Při 409 (už vyřízeno) nebo 410 (nabídka skončila) se detail načte znovu a akce zmizí.
-- **UC-10 Kontakt po schválení poptávky (frontend)** – [PR #78](https://github.com/Geo-Cube/anico/pull/78), větev
-  `feature/uc10-kontakt-ui`: stránka `/moje-poptavky/:inquiryId/kontakt` ukáže účastníkovi schválené poptávky
+- **UC-10 Kontakt po schválení poptávky (frontend)** – [PR #78](https://github.com/Geo-Cube/anico/pull/78), začleněno
+  do `dev`: stránka `/moje-poptavky/:inquiryId/kontakt` ukáže účastníkovi schválené poptávky
   kontakt protistrany (WF 01 odesílatel, WF 02 majitel nabídky). Detail schválené poptávky v obou směrech
-  nabízí „Zobrazit kontakt“; u 409 stránka ukáže jen aktuální stav poptávky, 400/404 jako nedostupnou poptávku.
+  nabízí „Zobrazit kontakt“; u 409 stránka ukáže jen aktuální stav poptávky, 400/404 jako nedostupnou poptávku
+  ([návrh](design/uc-10-kontakt-po-schvaleni.md#frontend)).
+- Nasazení těchto změn na dev ani jejich průchod v prohlížeči tu ověřené nejsou.
+- Starší nezačleněné větve (`feat/add-animal`, `feature/animal-profile-ui`, `pr-do-dev` – dřívější verze UC-05)
+  mají po jednom commitu z 2.–25. 11.; podle názvů je nejspíš nahradily začleněné PR. Smazání jen po potvrzení autorů.
 
 ## 4. Zbývá – implementace
 
@@ -113,8 +113,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 
 ## 5. Probíhá – ověření
 
-1. **Kolo testování UC-01–UC-03, US-04–US-06 a UC-07 na devu** podle [protokolu](qa/dev-testovani.md).
-   Výsledky v protokolu čekají na ruční ověření. US-04 až po nasazení jeho frontendu.
+1. **Kolo testování UC-01–UC-03, US-04–US-06 a poptávek UC-07–UC-10 na devu** podle [protokolu](qa/dev-testovani.md).
+   Výsledky v protokolu čekají na ruční ověření.
 2. **První skutečné schválení chovatele** a jeho propsání do animal API (projekce přes NATS) – součást kola.
 
 ## 6. Zatím neřešíme (rozhodnutí 9. 11. 2026)
@@ -148,9 +148,9 @@ jsou přihlášení uživatele aplikace.
 
 ## Nejbližší pořadí
 
-Opakovat CI a nasadit `dev` s PR #63 (§ 5) → PR dokumentace a testů US-05 (§ 3) → US-04 frontend → US-08 frontend (PR #71) → kolo
-testování na devu včetně prvního schválení, UC-02/UC-03, US-05 a US-06 → opravy nalezených chyb. E-maily,
-onboarding, Apple ani produkci nyní neřešíme.
+Ověřit, že aktuální `dev` je nasazený a zdravý → průchod v prohlížeči na devu: první schválení chovatele, UC-02/UC-03,
+US-04–US-06 a poptávky UC-07–UC-10 (odeslání, Moje poptávky, schválení a zamítnutí, kontakt) → opravy nalezených chyb.
+E-maily, onboarding, Apple ani produkci nyní neřešíme.
 
 [Auth kontrakt a příkazy](AUTENTIZACE.md) · [vývojářský návod](MANUAL-PRO-VYVOJARE.md) ·
 [lokální přihlášení](LOKALNI-PRIHLASENI.md) · [nasazování](NASAZOVANI.md) ·
