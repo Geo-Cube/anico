@@ -395,7 +395,7 @@ describe('contact responder over real NATS', () => {
     expect(warn).toHaveBeenCalledTimes(3);
   });
 
-  it('reconnects with the rotated credentials after the broker drops the connection', async () => {
+  it('reconnects and answers again after the broker restores the original password', async () => {
     const warn = vi.fn();
     await answering(
       natsContactResponder({
