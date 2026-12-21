@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from './render-app';
@@ -36,6 +36,22 @@ describe('mobilní menu', () => {
     );
 
     expect(router.state.location.pathname).toBe('/');
+    expect(
+      screen.getByRole('button', { name: 'Otevřít menu' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    expect(content()).not.toHaveAttribute('inert');
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('se po návratu v historii znovu neotevře', async () => {
+    const { router } = await openMenu();
+    await userEvent.click(
+      screen.getByRole('link', { name: 'AniCo – přehled' }),
+    );
+
+    await act(() => router.navigate(-1));
+
+    expect(router.state.location.pathname).toBe('/zvirata');
     expect(
       screen.getByRole('button', { name: 'Otevřít menu' }),
     ).toHaveAttribute('aria-expanded', 'false');

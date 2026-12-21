@@ -22,6 +22,9 @@ export function AppLayout() {
   // logo, user menu, history) closes it.
   const location = useLocation();
   const [openAt, setOpenAt] = useState<string | null>(null);
+  // Forget the panel once the location changes; a kept key would reopen it on
+  // a history step back to that entry.
+  if (openAt !== null && openAt !== location.key) setOpenAt(null);
   const menuOpen = openAt === location.key;
   const toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
