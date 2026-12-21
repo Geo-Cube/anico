@@ -7,8 +7,8 @@ import {
   type RegionId,
 } from '@anico/shared-schemas';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { PawPrint, SearchX } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { PawPrint, SearchX, SlidersHorizontal } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   breedLabel,
@@ -18,6 +18,7 @@ import {
   SPECIES_OPTIONS,
   speciesLabel,
 } from '@/features/animals/api';
+import { cn } from '@/shared/lib/cn';
 import { Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { controlClassName } from '@/shared/ui/field';
@@ -60,11 +61,38 @@ function FilterForm({
     event.preventDefault();
     onSearch(draft);
   };
+  // Below `lg` the criteria fold away so the offers start on the first screen.
+  const [open, setOpen] = useState(false);
+  const formId = useId();
+  const activeCount = Object.keys(filter).length;
   return (
     <Card className="p-5">
+      <div className="flex items-center justify-between gap-3 lg:hidden">
+        <h2 className="text-base font-semibold text-brand">
+          Filtrovat nabídky
+        </h2>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={formId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <SlidersHorizontal aria-hidden />
+          {open
+            ? 'Skrýt filtry'
+            : activeCount > 0
+              ? `Zobrazit filtry (${activeCount})`
+              : 'Zobrazit filtry'}
+        </Button>
+      </div>
       <form
+        id={formId}
         onSubmit={submit}
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className={cn(
+          'grid grid-cols-1 gap-4 max-lg:mt-5 sm:grid-cols-2 lg:grid-cols-4',
+          !open && 'max-lg:hidden',
+        )}
       >
         <div className="flex flex-col gap-1.5">
           <label htmlFor="offer-species" className="text-sm font-medium">
@@ -178,7 +206,7 @@ function OfferCard({
   const { animal } = offer;
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-2xl">
-      <div className="relative aspect-[16/11] bg-muted">
+      <div className="relative aspect-[16/11] overflow-hidden bg-muted">
         {animal.primaryPhotoId ? (
           <img
             src={offerPhotoUrl(offer.id, animal.primaryPhotoId, 'thumbnail')}
@@ -200,7 +228,7 @@ function OfferCard({
       </div>
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div>
-          <h2 className="truncate text-lg font-semibold text-brand">
+          <h2 className="line-clamp-2 text-lg font-semibold break-words text-brand">
             {animal.name}
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -268,7 +296,7 @@ export function OfferSearchPage() {
         </StatePanel>
       )}
       {offers.length > 0 && (
-        <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {offers.map((offer) => (
             <li key={offer.id}>
               <OfferCard offer={offer} search={search} />

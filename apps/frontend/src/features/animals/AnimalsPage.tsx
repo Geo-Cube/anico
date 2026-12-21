@@ -13,7 +13,7 @@ import {
   SearchX,
   SlidersHorizontal,
 } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { cn } from '@/shared/lib/cn';
 import { formatWeightKg } from '@/shared/lib/format';
@@ -103,109 +103,136 @@ function FilterPanel({
     const { [key]: _removed, ...rest } = filter;
     return rest;
   };
+  // Below `lg` the filters fold away so the animals start on the first screen.
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const activeCount = Object.keys(filter).length;
   return (
-    <Card className="space-y-6 rounded-2xl p-5 lg:sticky lg:top-24">
-      <div className="flex items-center justify-between">
+    <Card className="rounded-2xl p-5 lg:sticky lg:top-24">
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-brand">
           Filtrovat zvířata
         </h2>
         <SlidersHorizontal
-          className="size-4 text-muted-foreground"
+          className="size-4 text-muted-foreground max-lg:hidden"
           aria-hidden
         />
+        <Button
+          variant="outline"
+          size="sm"
+          className="lg:hidden"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <SlidersHorizontal aria-hidden />
+          {open
+            ? 'Skrýt filtry'
+            : activeCount > 0
+              ? `Zobrazit filtry (${activeCount})`
+              : 'Zobrazit filtry'}
+        </Button>
       </div>
-      <ChoiceChips<'true'>
-        label="Archivace"
-        value={filter.archived ?? ''}
-        options={[
-          ['', 'Aktivní'],
-          ['true', 'Archivovaná'],
-        ]}
-        onChange={(next) =>
-          onChange(next ? { ...filter, archived: next } : without('archived'))
-        }
-      />
-      <ChoiceChips<AnimalSpecies>
-        label="Druh zvířete"
-        value={species ?? ''}
-        options={[['', 'Všechny'], ...SPECIES_OPTIONS]}
-        onChange={(next) => {
-          // plemeno patří k druhu, změna druhu ho proto vždy zruší
-          const { species: _species, breedId: _breed, ...rest } = filter;
-          onChange(next ? { ...rest, species: next } : rest);
-        }}
-      />
-      <div className="space-y-2.5">
-        <label htmlFor="filter-breed" className={cn(eyebrowClassName, 'block')}>
-          Plemeno
-        </label>
-        <select
-          id="filter-breed"
-          className={controlClassName}
-          value={breedId ?? ''}
-          disabled={!species || !breeds.data}
-          aria-describedby={species ? undefined : 'filter-breed-hint'}
-          onChange={(event) =>
+      <div
+        id={panelId}
+        className={cn('mt-6 space-y-6', !open && 'max-lg:hidden')}
+      >
+        <ChoiceChips<'true'>
+          label="Archivace"
+          value={filter.archived ?? ''}
+          options={[
+            ['', 'Aktivní'],
+            ['true', 'Archivovaná'],
+          ]}
+          onChange={(next) =>
+            onChange(next ? { ...filter, archived: next } : without('archived'))
+          }
+        />
+        <ChoiceChips<AnimalSpecies>
+          label="Druh zvířete"
+          value={species ?? ''}
+          options={[['', 'Všechny'], ...SPECIES_OPTIONS]}
+          onChange={(next) => {
+            // plemeno patří k druhu, změna druhu ho proto vždy zruší
+            const { species: _species, breedId: _breed, ...rest } = filter;
+            onChange(next ? { ...rest, species: next } : rest);
+          }}
+        />
+        <div className="space-y-2.5">
+          <label
+            htmlFor="filter-breed"
+            className={cn(eyebrowClassName, 'block')}
+          >
+            Plemeno
+          </label>
+          <select
+            id="filter-breed"
+            className={controlClassName}
+            value={breedId ?? ''}
+            disabled={!species || !breeds.data}
+            aria-describedby={species ? undefined : 'filter-breed-hint'}
+            onChange={(event) =>
+              onChange(
+                event.target.value
+                  ? { ...without('breedId'), breedId: event.target.value }
+                  : without('breedId'),
+              )
+            }
+          >
+            <option value="">
+              {species && breeds.isPending
+                ? 'Načítám plemena…'
+                : 'Všechna plemena'}
+            </option>
+            {breeds.data?.breeds.map((breed) => (
+              <option key={breed.id} value={breed.id}>
+                {breed.name}
+              </option>
+            ))}
+          </select>
+          {!species && (
+            <p id="filter-breed-hint" className="text-xs text-muted-foreground">
+              Nejdřív vyberte druh.
+            </p>
+          )}
+          {breeds.isError && (
+            <AnimalError
+              error={breeds.error}
+              onRetry={() => void breeds.refetch()}
+              retrying={breeds.isFetching}
+            />
+          )}
+        </div>
+        <ChoiceChips<AnimalSex>
+          label="Pohlaví"
+          value={sex ?? ''}
+          options={[['', 'Obě'], ...SEX_OPTIONS]}
+          onChange={(next) =>
+            onChange(next ? { ...without('sex'), sex: next } : without('sex'))
+          }
+        />
+        <ChoiceChips<AnimalDocumentsState>
+          label="Doklady"
+          value={documentsState ?? ''}
+          options={[['', 'Všechna'], ...DOCUMENTS_STATE_OPTIONS]}
+          onChange={(next) =>
             onChange(
-              event.target.value
-                ? { ...without('breedId'), breedId: event.target.value }
-                : without('breedId'),
+              next
+                ? { ...without('documentsState'), documentsState: next }
+                : without('documentsState'),
             )
           }
+        />
+        <Button
+          variant="outline"
+          className="w-full"
+          disabled={Object.keys(filter).length === 0}
+          onClick={() => onChange({})}
         >
-          <option value="">
-            {species && breeds.isPending
-              ? 'Načítám plemena…'
-              : 'Všechna plemena'}
-          </option>
-          {breeds.data?.breeds.map((breed) => (
-            <option key={breed.id} value={breed.id}>
-              {breed.name}
-            </option>
-          ))}
-        </select>
-        {!species && (
-          <p id="filter-breed-hint" className="text-xs text-muted-foreground">
-            Nejdřív vyberte druh.
-          </p>
-        )}
-        {breeds.isError && (
-          <AnimalError
-            error={breeds.error}
-            onRetry={() => void breeds.refetch()}
-            retrying={breeds.isFetching}
-          />
-        )}
+          <FilterX aria-hidden />
+          Vymazat filtry
+        </Button>
       </div>
-      <ChoiceChips<AnimalSex>
-        label="Pohlaví"
-        value={sex ?? ''}
-        options={[['', 'Obě'], ...SEX_OPTIONS]}
-        onChange={(next) =>
-          onChange(next ? { ...without('sex'), sex: next } : without('sex'))
-        }
-      />
-      <ChoiceChips<AnimalDocumentsState>
-        label="Doklady"
-        value={documentsState ?? ''}
-        options={[['', 'Všechna'], ...DOCUMENTS_STATE_OPTIONS]}
-        onChange={(next) =>
-          onChange(
-            next
-              ? { ...without('documentsState'), documentsState: next }
-              : without('documentsState'),
-          )
-        }
-      />
-      <Button
-        variant="outline"
-        className="w-full"
-        disabled={Object.keys(filter).length === 0}
-        onClick={() => onChange({})}
-      >
-        <FilterX aria-hidden />
-        Vymazat filtry
-      </Button>
     </Card>
   );
 }
@@ -218,7 +245,7 @@ function AnimalCard({ animal }: { animal: Animal }) {
   ].filter(Boolean);
   return (
     <Card className="group flex h-full flex-col overflow-hidden rounded-2xl transition hover:-translate-y-0.5 hover:shadow-[0_12px_32px_rgba(34,60,43,0.10)]">
-      <div className="relative aspect-[16/11] bg-muted">
+      <div className="relative aspect-[16/11] overflow-hidden bg-muted">
         {photo ? (
           <img
             src={photoUrl(animal.id, photo.id, 'thumbnail')}
@@ -241,7 +268,7 @@ function AnimalCard({ animal }: { animal: Animal }) {
       </div>
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div>
-          <h2 className="truncate text-lg font-semibold text-brand">
+          <h2 className="line-clamp-2 text-lg font-semibold break-words text-brand">
             {animal.name}
           </h2>
           <p className="text-xs text-muted-foreground">
@@ -322,7 +349,7 @@ export function AnimalsPage() {
         actions={addLink}
       />
       <ResultMessage />
-      <div className="grid items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
         <FilterPanel
           filter={filter}
           onChange={(next) => setParams(new URLSearchParams(next))}
@@ -330,7 +357,7 @@ export function AnimalsPage() {
         <div className="space-y-5">
           {query.isPending && (
             <div role="status" aria-label="Načítám zvířata…">
-              <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {[0, 1, 2].map((index) => (
                   <li key={index}>
                     <CardSkeleton />
@@ -370,7 +397,7 @@ export function AnimalsPage() {
             </StatePanel>
           )}
           {animals.length > 0 && (
-            <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {animals.map((animal) => (
                 <li key={animal.id}>
                   <AnimalCard animal={animal} />

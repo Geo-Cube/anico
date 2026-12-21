@@ -62,7 +62,13 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    /* Focused or scrolled-to fields stay clear of the sticky header. */
+    scroll-padding-top: 5.5rem;
+  }
   body {
     @apply bg-background font-sans text-foreground antialiased;
+    /* Long e-mails, names and ids wrap instead of widening narrow screens. */
+    overflow-wrap: break-word;
   }
 }

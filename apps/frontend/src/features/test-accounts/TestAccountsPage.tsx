@@ -8,6 +8,7 @@ import { isApiError } from '@/shared/lib/http';
 import { Alert } from '@/shared/ui/alert';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
+import { rowClassName, tdClassName } from '@/shared/ui/data-table';
 import { controlClassName, Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
 import {
@@ -60,7 +61,11 @@ function CreateTestAccountForm() {
   return (
     <Card className="p-6">
       <h2 className="mb-4 text-lg font-semibold">Nový testovací účet</h2>
-      <form onSubmit={submit} className="grid gap-4 md:grid-cols-3" noValidate>
+      <form
+        onSubmit={submit}
+        className="grid grid-cols-1 gap-4 md:grid-cols-3"
+        noValidate
+      >
         <Field id="test-given-name" label="Jméno" required>
           {(props) => (
             <input
@@ -144,49 +149,75 @@ function TestAccountList() {
       </p>
     );
   return (
-    <Card className="overflow-x-auto p-0">
+    <Card className="relative overflow-x-auto p-0">
       {switchAccount.isError && (
         <Alert variant="error" className="m-4">
           <p>{failureText(switchAccount.error)}</p>
         </Alert>
       )}
-      <table className="w-full text-left text-sm">
+      <table role="table" className="w-full text-left text-sm max-xl:block">
         <caption className="sr-only">Testovací účty</caption>
-        <thead className="border-b border-border text-muted-foreground">
-          <tr>
-            <th scope="col" className="px-4 py-3 font-medium">
+        <thead
+          role="rowgroup"
+          className="border-b border-border text-muted-foreground max-xl:hidden"
+        >
+          <tr role="row">
+            <th
+              role="columnheader"
+              scope="col"
+              className="px-4 py-3 font-medium"
+            >
               Jméno
             </th>
-            <th scope="col" className="px-4 py-3 font-medium">
+            <th
+              role="columnheader"
+              scope="col"
+              className="px-4 py-3 font-medium"
+            >
               E-mail
             </th>
-            <th scope="col" className="px-4 py-3 font-medium">
+            <th
+              role="columnheader"
+              scope="col"
+              className="px-4 py-3 font-medium"
+            >
               Role
             </th>
-            <th scope="col" className="px-4 py-3 font-medium">
+            <th
+              role="columnheader"
+              scope="col"
+              className="px-4 py-3 font-medium"
+            >
               Založeno
             </th>
-            <th scope="col" className="px-4 py-3">
+            <th role="columnheader" scope="col" className="px-4 py-3">
               <span className="sr-only">Akce</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className="max-xl:block">
           {accounts.data.map(({ identity, createdAt }) => {
             const current = identity.userId === session.identity.userId;
             const name = displayName(identity);
             return (
-              <tr
-                key={identity.userId}
-                className="border-b border-border last:border-0"
-              >
-                <td className="px-4 py-3 font-medium">{name}</td>
-                <td className="px-4 py-3">{identity.email}</td>
-                <td className="px-4 py-3">
+              <tr key={identity.userId} role="row" className={rowClassName}>
+                <td
+                  role="cell"
+                  data-label="Jméno"
+                  className={`${tdClassName} font-medium`}
+                >
+                  {name}
+                </td>
+                <td role="cell" data-label="E-mail" className={tdClassName}>
+                  {identity.email}
+                </td>
+                <td role="cell" data-label="Role" className={tdClassName}>
                   {identity.roles.map((role) => roleName[role]).join(', ')}
                 </td>
-                <td className="px-4 py-3">{formatDateTime(createdAt)}</td>
-                <td className="px-4 py-3 text-right">
+                <td role="cell" data-label="Založeno" className={tdClassName}>
+                  {formatDateTime(createdAt)}
+                </td>
+                <td role="cell" className={`${tdClassName} xl:text-right`}>
                   {current ? (
                     <span className="text-muted-foreground">Přihlášený</span>
                   ) : (

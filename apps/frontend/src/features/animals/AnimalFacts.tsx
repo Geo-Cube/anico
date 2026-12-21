@@ -39,11 +39,15 @@ export function AnimalFacts({ animal }: { animal: AnimalFactsData }) {
       <h2 className="mb-5 text-base font-semibold text-brand">
         Základní údaje
       </h2>
-      <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         {items.map(({ label, value, ...item }) => (
           <div
             key={label}
-            className={'wide' in item && item.wide ? 'sm:col-span-2' : ''}
+            className={
+              'wide' in item && item.wide
+                ? 'sm:col-span-2 lg:col-span-1 xl:col-span-2'
+                : ''
+            }
           >
             <dt className={eyebrowClassName}>{label}</dt>
             <dd

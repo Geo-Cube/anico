@@ -69,7 +69,7 @@ export function AccountPage() {
         <h2 className="text-sm font-semibold text-secondary-foreground">
           Profil
         </h2>
-        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+        <dl className="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs text-muted-foreground">Jméno a příjmení</dt>
             <dd className="mt-0.5 font-medium">{shownName}</dd>

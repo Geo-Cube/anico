@@ -97,7 +97,7 @@ export function LoginPage() {
     (provider) => provider !== 'apple' || window.location.protocol === 'https:',
   );
   return (
-    <main className="grid min-h-screen bg-card lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+    <main className="grid grid-cols-1 min-h-screen bg-card lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       {!error && state.loggedOut && (
         <PageNotice tone="success" onDismiss={dismissNotice}>
           Odhlášení proběhlo.

@@ -80,7 +80,7 @@ export function VerificationStatusCard() {
       </p>
       {reason && <p className="text-sm">Důvod: {reason}</p>}
       {verificationRequest && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)] gap-y-1 text-sm">
           <dt className="text-muted-foreground">Chovatelská stanice</dt>
           <dd>
             {breedingStationName ?? 'Neuvedeno'}

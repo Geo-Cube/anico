@@ -61,7 +61,7 @@ export function PhotoGallery({
     <div className="space-y-3">
       <div className="relative overflow-hidden rounded-2xl border border-border bg-muted">
         {failed.has(photo.id) ? (
-          <div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 text-muted-foreground">
+          <div className="flex aspect-[4/3] max-h-[70svh] flex-col items-center justify-center gap-2 text-muted-foreground">
             <ImageOff className="size-10" aria-hidden />
             <p className="text-sm">Fotografii se nepodařilo zobrazit.</p>
           </div>
@@ -72,7 +72,7 @@ export function PhotoGallery({
             onError={() =>
               setFailed((current) => new Set(current).add(photo.id))
             }
-            className="aspect-[4/3] w-full object-contain"
+            className="aspect-[4/3] max-h-[70svh] w-full object-contain"
           />
         )}
         {photo.isPrimary && (

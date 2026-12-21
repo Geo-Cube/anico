@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ButtonHTMLAttributes } from 'react';
+import type { ComponentProps } from 'react';
 import { cn } from '@/shared/lib/cn';
 
 /** Also usable on links: `<Link className={buttonVariants()} />`. */
@@ -28,7 +28,11 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+/** Row of form or dialog buttons: stacked full-width on phones, right-aligned from `sm`. */
+export const actionsClassName =
+  'flex flex-col-reverse gap-3 sm:flex-row sm:justify-end';
+
+export type ButtonProps = ComponentProps<'button'> &
   VariantProps<typeof buttonVariants>;
 
 export function Button({

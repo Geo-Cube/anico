@@ -92,7 +92,7 @@ export function VersionHistory({
             </h3>
             <AssessmentChip status={version.assessmentStatus} />
           </div>
-          <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
             <dt className="text-muted-foreground">Soubor</dt>
             <dd className="break-all">
               {version.file.fileName}{' '}

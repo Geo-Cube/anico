@@ -22,7 +22,7 @@ import {
 import { cn } from '@/shared/lib/cn';
 import { isApiError } from '@/shared/lib/http';
 import { Alert } from '@/shared/ui/alert';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { actionsClassName, Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { DateTime } from '@/shared/ui/date-time';
 import { controlClassName, Field } from '@/shared/ui/field';
@@ -223,7 +223,7 @@ export function VerificationRequestPage() {
       <div className="space-y-4">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex items-center gap-1.5 py-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" aria-hidden />
           Zpět na přehled
@@ -425,7 +425,7 @@ function RequestForm({
               Pole označená * jsou povinná.
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {FIELDS.map((field) => (
               <Field
                 key={field.key}
@@ -532,7 +532,7 @@ function RequestForm({
             {failure}
           </Alert>
         )}
-        <div className="flex justify-end gap-3">
+        <div className={actionsClassName}>
           <Button variant="outline" onClick={() => void navigate('/')}>
             Zrušit
           </Button>

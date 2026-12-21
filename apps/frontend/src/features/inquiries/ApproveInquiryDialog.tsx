@@ -4,7 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { regionName } from '@/features/offers/api';
 import { cn } from '@/shared/lib/cn';
-import { Button } from '@/shared/ui/button';
+import { actionsClassName, Button } from '@/shared/ui/button';
 import { DateTime } from '@/shared/ui/date-time';
 import { FieldError } from '@/shared/ui/field';
 
@@ -63,7 +63,7 @@ export function ApproveInquiryDialog({
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-foreground/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-xl outline-none">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-2xl border border-border bg-card p-4 sm:p-6 text-card-foreground shadow-xl outline-none">
           <Dialog.Title className="text-lg font-semibold text-brand">
             Schválit poptávku?
           </Dialog.Title>
@@ -148,7 +148,7 @@ export function ApproveInquiryDialog({
 
           {error && <FieldError>{error}</FieldError>}
 
-          <div className="flex justify-end gap-3 pt-1">
+          <div className={cn(actionsClassName, 'pt-1')}>
             <Button
               type="button"
               variant="outline"

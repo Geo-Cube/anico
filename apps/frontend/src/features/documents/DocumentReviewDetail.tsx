@@ -200,7 +200,7 @@ function ReviewPanel({
         <Alert variant="error">{decisionErrorText(decisionError)}</Alert>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="flex flex-col gap-4 p-6">
           <div className="flex flex-col gap-1">
             <p className={eyebrowClassName}>Zvíře</p>
@@ -210,7 +210,7 @@ function ReviewPanel({
               {breedLabel(animal)}
             </p>
           </div>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)] gap-y-2 text-sm">
             {animalFacts(animal).map(({ label, value }) => (
               <div key={label} className="contents">
                 <dt className="font-semibold">{label}</dt>
@@ -268,7 +268,7 @@ function ReviewPanel({
               <p className={eyebrowClassName}>Doklad</p>
               <h2 className="text-lg font-semibold">{typeLabel}</h2>
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)] gap-y-2 text-sm">
               <dt className="font-semibold">Soubor</dt>
               <dd className="break-all">
                 {target.file.fileName}{' '}
@@ -306,7 +306,7 @@ function ReviewPanel({
         />
       </Card>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <Button
           variant="outline"
           onClick={() => void navigate(QUEUE_PATH)}
@@ -315,7 +315,7 @@ function ReviewPanel({
           Zpět na doklady
         </Button>
         {pending && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
             <Button
               variant="destructive"
               onClick={() => {

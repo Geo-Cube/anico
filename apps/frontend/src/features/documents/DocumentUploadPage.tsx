@@ -12,7 +12,7 @@ import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
 import { plural } from '@/shared/lib/format';
 import { Alert } from '@/shared/ui/alert';
-import { Button } from '@/shared/ui/button';
+import { actionsClassName, Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { controlClassName } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -133,7 +133,7 @@ export function DocumentUploadPage() {
       <div className="space-y-4">
         <Link
           to={detail}
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex items-center gap-1.5 py-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" aria-hidden />
           Zpět na detail
@@ -307,7 +307,7 @@ export function DocumentUploadPage() {
               {documentErrorText(mutation.error)}
             </Alert>
           )}
-          <div className="flex justify-end gap-3">
+          <div className={actionsClassName}>
             <Button variant="outline" onClick={() => void navigate(detail)}>
               Zrušit
             </Button>

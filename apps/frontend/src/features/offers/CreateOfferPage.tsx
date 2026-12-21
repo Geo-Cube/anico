@@ -15,7 +15,7 @@ import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { actionsClassName, Button, buttonVariants } from '@/shared/ui/button';
 import { controlClassName, Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
 import { LoadingText, StatePanel } from '@/shared/ui/state-panel';
@@ -413,7 +413,7 @@ function OfferForm({
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium">Začátek platnosti</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 py-1">
               <input
                 type="radio"
                 name="offer-start"
@@ -423,7 +423,7 @@ function OfferForm({
               />
               Ihned
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 py-1">
               <input
                 type="radio"
                 name="offer-start"
@@ -511,7 +511,7 @@ function OfferForm({
             {outcome.text}
           </Alert>
         )}
-        <div className="flex justify-end gap-3">
+        <div className={actionsClassName}>
           <Button variant="outline" onClick={() => void navigate(cancelTo)}>
             Zrušit
           </Button>

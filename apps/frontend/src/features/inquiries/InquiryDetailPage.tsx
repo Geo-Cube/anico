@@ -308,13 +308,13 @@ function InquiryDetailView({
         <p className="pt-1">{footerNotice(direction, inquiry.status)}</p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <Link to={backUrl} className={buttonVariants({ variant: 'outline' })}>
           Zpět na poptávky
         </Link>
 
         {canDecide && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
             <Button
               type="button"
               variant="destructive"
