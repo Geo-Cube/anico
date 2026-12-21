@@ -8,6 +8,7 @@ import { isApiError } from '@/shared/lib/http';
 import { Alert } from '@/shared/ui/alert';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
+import { Checkbox } from '@/shared/ui/checkbox';
 import { rowClassName, tdClassName } from '@/shared/ui/data-table';
 import { controlClassName, Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -34,6 +35,7 @@ function CreateTestAccountForm() {
   const session = useCurrentSession();
   const client = useQueryClient();
   const [created, setCreated] = useState<string | null>(null);
+  const [formVersion, setFormVersion] = useState(0);
   const create = useMutation({
     mutationFn: (input: CreateTestAccountInput) =>
       createTestAccount(input, session.csrfToken),
@@ -55,13 +57,14 @@ function CreateTestAccountForm() {
         ...(email ? { email } : {}),
         admin: data.get('admin') === 'on',
       },
-      { onSuccess: () => form.reset() },
+      { onSuccess: () => setFormVersion((version) => version + 1) },
     );
   }
   return (
     <Card className="p-6">
       <h2 className="mb-4 text-lg font-semibold">Nový testovací účet</h2>
       <form
+        key={formVersion}
         onSubmit={submit}
         className="grid grid-cols-1 gap-4 md:grid-cols-3"
         noValidate
@@ -104,7 +107,7 @@ function CreateTestAccountForm() {
           )}
         </Field>
         <label className="flex items-center gap-2 text-sm md:col-span-3">
-          <input type="checkbox" name="admin" className="size-4" />
+          <Checkbox name="admin" />
           Také role administrátor (smí jen vlastník; např. pro souběh dvou
           administrátorů)
         </label>

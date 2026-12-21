@@ -196,6 +196,44 @@ describe('selhání testovacích účtů', () => {
     ).toBeChecked();
   });
 
+  it('po založení administrátora nemá další účet předvolenou roli administrátora', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get('/api/auth/session', () =>
+        HttpResponse.json(
+          sessionFor(['breeder', 'owner'], { canUseTestAccounts: true }),
+        ),
+      ),
+      http.get('/api/auth/test-accounts', () =>
+        HttpResponse.json({ accounts: [] }),
+      ),
+      http.post('/api/auth/test-accounts', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(tester, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/testovaci-ucty');
+    await fillForm(user);
+    const checkbox = () =>
+      screen.getByRole('checkbox', { name: /Také role administrátor/ });
+    const submit = () => screen.getByRole('button', { name: 'Založit účet' });
+    await user.click(checkbox());
+    await user.click(submit());
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Jméno/)).toHaveValue('');
+      expect(checkbox()).not.toBeChecked();
+    });
+    await fillForm(user);
+    await user.click(submit());
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { givenName: 'Testovací', familyName: 'Chovatel', admin: true },
+        { givenName: 'Testovací', familyName: 'Chovatel', admin: false },
+      ]),
+    );
+  });
+
   it('po odmítnutých údajích a výpadku projde opravený pokus a formulář se vyprázdní', async () => {
     const responses = [
       () =>

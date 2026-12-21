@@ -14,7 +14,7 @@ import { plural } from '@/shared/lib/format';
 import { Alert } from '@/shared/ui/alert';
 import { actionsClassName, Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { controlClassName } from '@/shared/ui/field';
+import { Select } from '@/shared/ui/select';
 import { PageHeader } from '@/shared/ui/page-header';
 import {
   DOCUMENT_ACCEPT,
@@ -24,6 +24,11 @@ import {
   fileProblem,
   submitDocuments,
 } from './api';
+
+const DOCUMENT_TYPE_OPTIONS = DOCUMENT_TYPES.map((type) => ({
+  value: type,
+  label: DOCUMENT_TYPE_LABEL[type],
+}));
 
 type Row = {
   key: number;
@@ -245,29 +250,19 @@ export function DocumentUploadPage() {
                                 *
                               </span>
                             </label>
-                            <select
+                            <Select
                               id={selectId}
                               aria-required
-                              aria-invalid={typeError ? true : undefined}
+                              {...(typeError && { 'aria-invalid': true })}
                               aria-describedby={
                                 typeError ? `${selectId}-error` : undefined
                               }
-                              className={controlClassName}
+                              className="w-full"
                               value={row.documentType}
-                              onChange={(event) =>
-                                setType(
-                                  row.key,
-                                  event.target.value as AnimalDocumentType | '',
-                                )
-                              }
-                            >
-                              <option value="">Vyberte typ</option>
-                              {DOCUMENT_TYPES.map((type) => (
-                                <option key={type} value={type}>
-                                  {DOCUMENT_TYPE_LABEL[type]}
-                                </option>
-                              ))}
-                            </select>
+                              onValueChange={(value) => setType(row.key, value)}
+                              options={DOCUMENT_TYPE_OPTIONS}
+                              placeholder="Vyberte typ"
+                            />
                             {typeError && (
                               <p
                                 id={`${selectId}-error`}

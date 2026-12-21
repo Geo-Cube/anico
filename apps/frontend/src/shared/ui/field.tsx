@@ -15,6 +15,9 @@ type ControlProps = {
   'aria-describedby'?: string;
 };
 
+/** Id of the visible `Field` label; controls that are not labelable elements use it in `aria-labelledby`. */
+export const fieldLabelId = (id: string) => `${id}-label`;
+
 /** Label, hint and error of one control; the control gets matching ARIA ids. */
 export function Field({
   id,
@@ -40,7 +43,24 @@ export function Field({
     .join(' ');
   return (
     <div className={cn('space-y-1.5', className)}>
-      <label htmlFor={id} className="block text-sm font-medium">
+      <label
+        id={fieldLabelId(id)}
+        htmlFor={id}
+        onClick={(event) => {
+          if (event.currentTarget.control) return;
+          const control = document.getElementById(id);
+          if (control?.getAttribute('role') === 'radiogroup') {
+            control
+              .querySelector<HTMLElement>(
+                '[role="radio"][aria-checked="true"]:not([aria-disabled="true"])',
+              )
+              ?.focus();
+          } else {
+            control?.focus();
+          }
+        }}
+        className="block text-sm font-medium"
+      >
         {label}
         {required && (
           <span className="text-destructive" aria-hidden>

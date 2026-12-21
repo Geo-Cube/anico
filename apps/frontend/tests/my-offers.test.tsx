@@ -5,7 +5,13 @@ import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/query-client';
 import { animalFixture, animalId, dogBreed, offerId } from './fixtures';
-import { heldResponse, settle } from './helpers';
+import {
+  chooseOption,
+  dateSegments,
+  heldResponse,
+  settle,
+  typeDate,
+} from './helpers';
 import { renderApp, withoutRetry } from './render-app';
 import {
   server,
@@ -105,9 +111,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     await user.click(
       await screen.findByRole('link', { name: 'Zveřejnit nabídku' }),
     );
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'jihomoravsky',
+      'Jihomoravský kraj',
+      user,
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Zpráva' }),
@@ -157,21 +164,16 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(
-      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+      screen.getByRole('radio', { name: /^Od zadaného data a času/ }),
     );
-    await user.type(
-      screen.getByLabelText(/Datum a čas začátku/),
-      '2099-01-01T09:00',
-    );
-    await user.type(
-      screen.getByLabelText('Konec platnosti'),
-      '2099-02-01T09:00',
-    );
+    await typeDate(/Datum a čas začátku/, '2099-01-01T09:00', user);
+    await typeDate(/Konec platnosti/, '2099-02-01T09:00', user);
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
     expect(
@@ -192,10 +194,8 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
 
-    await user.type(
-      await screen.findByLabelText('Konec platnosti'),
-      '2020-01-01T09:00',
-    );
+    await screen.findByRole('group', { name: /Konec platnosti/ });
+    await typeDate(/Konec platnosti/, '2020-01-01T09:00', user);
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
     expect(screen.getByText('Vyberte kraj.')).toBeVisible();
@@ -222,26 +222,54 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(
-      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+      screen.getByRole('radio', { name: /^Od zadaného data a času/ }),
     );
-    await user.type(
-      screen.getByLabelText(/Datum a čas začátku/),
-      '2099-01-01T09:00',
-    );
+    await typeDate(/Datum a čas začátku/, '2099-01-01T09:00', user);
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
     expect(
       await screen.findByText('Začátek platnosti nesmí být v minulosti.'),
     ).toBeVisible();
-    expect(screen.getByLabelText(/Datum a čas začátku/)).toHaveAttribute(
-      'aria-invalid',
-      'true',
+    expect(
+      screen.getByRole('group', { name: /Datum a čas začátku/ }),
+    ).toHaveAccessibleDescription(
+      expect.stringContaining('Začátek platnosti nesmí být v minulosti.'),
     );
+  });
+
+  it.each([
+    ['rozepsaný den', '{Backspace}{Backspace}'],
+    ['30. února', '30'],
+  ])('neodešle neplatný konec platnosti: %s', async (_case, keys) => {
+    const post = vi.fn(() => HttpResponse.json(created(), { status: 201 }));
+    server.use(http.post('/api/animal/offers', post));
+    const user = userEvent.setup();
+    renderApp(formPath, withoutRetry());
+
+    await chooseOption(
+      await screen.findByRole('combobox', { name: /Kraj/ }),
+      'Plzeňský kraj',
+      user,
+    );
+    await typeDate(/Konec platnosti/, '2099-02-15T09:00', user);
+    await user.click(dateSegments(/Konec platnosti/)[0]!);
+    await user.keyboard(keys);
+    await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
+
+    expect(screen.getByText('Zadejte platné datum a čas.')).toBeVisible();
+    expect(
+      screen.getByRole('group', { name: /Konec platnosti/ }),
+    ).toHaveAccessibleDescription(
+      expect.stringContaining('Zadejte platné datum a čas.'),
+    );
+    await settle();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -263,16 +291,17 @@ describe('Zveřejnění nabídky (US-04)', () => {
       );
       const user = userEvent.setup();
       renderApp(formPath, withoutRetry());
-      await user.selectOptions(
+      await chooseOption(
         await screen.findByRole('combobox', { name: /Kraj/ }),
-        'plzensky',
+        'Plzeňský kraj',
+        user,
       );
       await user.click(
         screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
       );
       expect(await screen.findByText(text)).toBeVisible();
-      expect(screen.getByRole('combobox', { name: /Kraj/ })).toHaveValue(
-        'plzensky',
+      expect(screen.getByRole('combobox', { name: /Kraj/ })).toHaveTextContent(
+        'Plzeňský kraj',
       );
     },
   );
@@ -282,9 +311,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     server.use(http.post('/api/animal/offers', post));
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     fireEvent.change(screen.getByRole('textbox', { name: 'Zpráva' }), {
       target: { value: 'x'.repeat(1001) },
@@ -319,9 +349,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     );
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
     expect(
@@ -349,9 +380,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
@@ -397,12 +429,13 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(
-      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+      screen.getByRole('radio', { name: /^Od zadaného data a času/ }),
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
@@ -441,13 +474,13 @@ describe('Zveřejnění nabídky (US-04)', () => {
       renderApp(formPath, withoutRetry());
 
       const region = await screen.findByRole('combobox', { name: /Kraj/ });
-      await user.selectOptions(region, 'plzensky');
+      await chooseOption(region, 'Plzeňský kraj', user);
       await user.click(
         screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
       );
 
       expect(await screen.findByRole('alert')).toHaveTextContent(text);
-      expect(region).toHaveValue('plzensky');
+      expect(region).toHaveTextContent('Plzeňský kraj');
     },
   );
 
@@ -460,9 +493,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     const { router } = renderApp(formPath, client);
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
     await screen.findByRole('button', { name: /Zveřejňuji…/ });
@@ -493,9 +527,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     const { router } = renderApp(formPath, client);
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
     const confirmation = /Nabídka zvířete Argo je naplánovaná od/;
@@ -524,22 +559,17 @@ describe('Zveřejnění nabídky (US-04)', () => {
       const user = userEvent.setup();
       renderApp(formPath, withoutRetry());
 
-      await user.selectOptions(
+      await chooseOption(
         await screen.findByRole('combobox', { name: /Kraj/ }),
-        'plzensky',
+        'Plzeňský kraj',
+        user,
       );
       await user.click(
-        screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+        screen.getByRole('radio', { name: /^Od zadaného data a času/ }),
       );
-      await user.type(
-        screen.getByLabelText(/Datum a čas začátku/),
-        '2027-03-28T02:30',
-      );
+      await typeDate(/Datum a čas začátku/, '2027-03-28T02:30', user);
       // 29. 3. 2099 je také den přechodu: konec se kontroluje stejně.
-      await user.type(
-        screen.getByLabelText('Konec platnosti'),
-        '2099-03-29T02:30',
-      );
+      await typeDate(/Konec platnosti/, '2099-03-29T02:30', user);
       await user.click(
         screen.getByRole('button', { name: 'Zveřejnit nabídku' }),
       );
@@ -549,9 +579,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
           'Tento čas v daný den neexistuje (přechod na letní čas). Zvolte jiný.',
         ),
       ).toHaveLength(2);
-      expect(screen.getByLabelText('Konec platnosti')).toHaveAttribute(
-        'aria-invalid',
-        'true',
+      expect(
+        screen.getByRole('group', { name: /Konec platnosti/ }),
+      ).toHaveAccessibleDescription(
+        expect.stringContaining('Tento čas v daný den neexistuje'),
       );
       expect(post).not.toHaveBeenCalled();
     } finally {
@@ -587,19 +618,25 @@ describe('Zveřejnění nabídky (US-04)', () => {
     renderApp(newFormPath, withoutRetry());
 
     const select = await screen.findByRole('combobox', { name: /Zvíře/ });
-    const options = within(select)
+    await user.click(select);
+    const options = within(await screen.findByRole('listbox'))
       .getAllByRole('option')
       .map((option) => option.textContent);
-    expect(options).toHaveLength(3);
-    expect(options[0]).toBe('Vyberte zvíře');
+    expect(select).toHaveTextContent('Vyberte zvíře');
+    expect(options).toHaveLength(2);
     expect(options.some((text) => text?.startsWith('Bára'))).toBe(true);
     expect(options.some((text) => text?.startsWith('Cid'))).toBe(true);
     expect(options.some((text) => text?.startsWith('Argo'))).toBe(false);
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument(),
+    );
 
-    await user.selectOptions(select, secondAnimalId);
-    await user.selectOptions(
+    await chooseOption(select, /^Bára/, user);
+    await chooseOption(
       screen.getByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
@@ -619,9 +656,10 @@ describe('Zveřejnění nabídky (US-04)', () => {
     const user = userEvent.setup();
     renderApp(newFormPath, withoutRetry());
 
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
 
@@ -640,9 +678,9 @@ describe('Zveřejnění nabídky (US-04)', () => {
     ]);
     renderApp(formPath, withoutRetry());
 
-    expect(await screen.findByRole('combobox', { name: /Zvíře/ })).toHaveValue(
-      animalId,
-    );
+    expect(
+      await screen.findByRole('combobox', { name: /Zvíře/ }),
+    ).toHaveTextContent('Argo');
   });
 
   it('bez zvířat odkáže na Moje zvířata', async () => {
@@ -706,10 +744,13 @@ describe('Zveřejnění nabídky (US-04)', () => {
             });
       }),
     );
+    const user = userEvent.setup();
     renderApp(newFormPath, withoutRetry());
 
-    const select = await screen.findByRole('combobox', { name: /Zvíře/ });
-    expect(within(select).getAllByRole('option')).toHaveLength(3);
+    await user.click(await screen.findByRole('combobox', { name: /Zvíře/ }));
+    expect(
+      within(await screen.findByRole('listbox')).getAllByRole('option'),
+    ).toHaveLength(2);
     expect(requests).toEqual([null, animalId]);
   });
 });
@@ -863,9 +904,9 @@ describe('Moje nabídky a stažení (US-04)', () => {
     );
 
     expect(router.state.location.pathname).toBe(newFormPath);
-    expect(await screen.findByRole('combobox', { name: /Zvíře/ })).toHaveValue(
-      '',
-    );
+    expect(
+      await screen.findByRole('combobox', { name: /Zvíře/ }),
+    ).toHaveTextContent('Vyberte zvíře');
   });
 
   it('stažená nabídka nezobrazuje čas stažení', async () => {
@@ -1008,9 +1049,10 @@ describe('Moje nabídky a stažení (US-04)', () => {
 describe('Zveřejnění nabídky – chyby a opravy (US-04)', () => {
   /** Vyplní kraj a odešle formulář pro zvíře z adresy. */
   async function submitWithRegion(user: UserEvent) {
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
   }
@@ -1047,24 +1089,22 @@ describe('Zveřejnění nabídky – chyby a opravy (US-04)', () => {
     );
     const user = userEvent.setup();
     renderApp(formPath, withoutRetry());
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(
-      screen.getByRole('radio', { name: 'Od zadaného data a času' }),
+      screen.getByRole('radio', { name: /^Od zadaného data a času/ }),
     );
-    await user.type(
-      screen.getByLabelText(/Datum a čas začátku/),
-      '2020-01-01T09:00',
-    );
+    await typeDate(/Datum a čas začátku/, '2020-01-01T09:00', user);
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
     expect(
       screen.getByText('Začátek platnosti nesmí být v minulosti.'),
     ).toBeVisible();
     expect(body).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('radio', { name: 'Ihned' }));
+    await user.click(screen.getByRole('radio', { name: /^Ihned/ }));
     expect(
       screen.queryByText('Začátek platnosti nesmí být v minulosti.'),
     ).not.toBeInTheDocument();
@@ -1157,8 +1197,8 @@ describe('Zveřejnění nabídky – chyby a opravy (US-04)', () => {
     expect(await screen.findByText(failure)).toBeVisible();
     await user.type(screen.getByRole('textbox', { name: 'Zpráva' }), 'A');
     expect(screen.queryByText(failure)).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: /Kraj/ })).toHaveValue(
-      'plzensky',
+    expect(screen.getByRole('combobox', { name: /Kraj/ })).toHaveTextContent(
+      'Plzeňský kraj',
     );
   });
 });
@@ -1177,9 +1217,10 @@ describe('Moje nabídky – zprávy a dialog (US-04)', () => {
     );
     const user = userEvent.setup();
     const { router } = renderApp(formPath, withoutRetry());
-    await user.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Kraj/ }),
-      'plzensky',
+      'Plzeňský kraj',
+      user,
     );
     await user.click(screen.getByRole('button', { name: 'Zveřejnit nabídku' }));
     expect(

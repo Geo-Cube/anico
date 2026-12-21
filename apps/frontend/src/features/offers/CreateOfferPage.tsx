@@ -9,15 +9,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Megaphone, PawPrint } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { breedLabel, speciesLabel } from '@/features/animals/api';
+import { breedLabel, photoUrl, speciesLabel } from '@/features/animals/api';
 import { AnimalError } from '@/features/animals/AnimalError';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
 import { actionsClassName, Button, buttonVariants } from '@/shared/ui/button';
+import { DateTimePicker } from '@/shared/ui/date-picker';
 import { controlClassName, Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
+import { SegmentedControl } from '@/shared/ui/segmented';
+import { Select } from '@/shared/ui/select';
 import { LoadingText, StatePanel } from '@/shared/ui/state-panel';
 import {
   createdOfferQuery,
@@ -39,7 +42,7 @@ import {
 
 /** Stejná tolerance jako `OFFER_START_TOLERANCE_MS` v animal-service. */
 const START_TOLERANCE_MS = 60_000;
-/** `datetime-local` jinak dovolí i šestimístný rok; server bere nejvýše rok 9999. */
+/** Horní mez výběru data a času; server bere nejvýše rok 9999. */
 const LATEST_LOCAL = '9999-12-31T23:59';
 
 type Draft = {
@@ -48,9 +51,9 @@ type Draft = {
   regionId: RegionId | '';
   /** Volba „Ihned“: začátek určí server časem vytvoření (`validFrom` se neposílá). */
   startNow: boolean;
-  /** Místní čas z `datetime-local`; použije se jen bez volby „Ihned“. */
+  /** Místní čas `YYYY-MM-DDTHH:mm` z výběru data a času (nebo `INCOMPLETE_DATE`); použije se jen bez volby „Ihned“. */
   validFrom: string;
-  /** Místní čas z `datetime-local`; prázdný = bez omezení. */
+  /** Místní čas z výběru data a času (nebo `INCOMPLETE_DATE`); prázdný = bez omezení. */
   validTo: string;
   message: string;
 };
@@ -69,7 +72,7 @@ type Problems = Partial<Record<OfferFormField, string>>;
 const LOCAL_INPUT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 /**
- * Okamžik z `datetime-local` v časové zóně prohlížeče. `Date` čas v mezeře při
+ * Okamžik z výběru data a času v časové zóně prohlížeče. `Date` čas v mezeře při
  * přechodu na letní čas (např. 28. 3. 2027 02:30 v Praze) tiše posune o hodinu;
  * takový čas neexistuje a formulář ho musí odmítnout, ne uložit jiný.
  */
@@ -96,6 +99,19 @@ function localInstant(local: string): number | 'invalid' | 'nonexistent' {
 }
 
 const INVALID_TIME = 'Zadejte platné datum a čas.';
+const START_OPTIONS = [
+  {
+    value: 'now',
+    label: 'Ihned',
+    description: 'Nabídka se zveřejní hned po odeslání.',
+  },
+  {
+    value: 'scheduled',
+    label: 'Od zadaného data a času',
+    description: 'Zveřejní se automaticky v zadaný čas.',
+  },
+] as const;
+
 const NONEXISTENT_TIME =
   'Tento čas v daný den neexistuje (přechod na letní čas). Zvolte jiný.';
 
@@ -370,20 +386,18 @@ function OfferForm({
           error={problems.animalId}
         >
           {(props) => (
-            <select
+            <Select
               {...props}
-              className={controlClassName}
               value={draft.animalId}
-              onChange={(event) => set('animalId', event.target.value)}
-            >
-              <option value="">Vyberte zvíře</option>
-              {animals.map((animal) => (
-                <option key={animal.id} value={animal.id}>
-                  {animal.name} · {speciesLabel(animal.species)} ·{' '}
-                  {breedLabel(animal)}
-                </option>
-              ))}
-            </select>
+              onValueChange={(value) => set('animalId', value)}
+              placeholder="Vyberte zvíře"
+              options={animals.map((animal) => ({
+                value: animal.id,
+                label: animal.name,
+                description: `${speciesLabel(animal.species)} · ${breedLabel(animal)}`,
+                icon: <AnimalThumbnail animal={animal} />,
+              }))}
+            />
           )}
         </Field>
         <Field
@@ -393,47 +407,31 @@ function OfferForm({
           error={problems.regionId}
         >
           {(props) => (
-            <select
+            <Select
               {...props}
-              className={controlClassName}
               value={draft.regionId}
-              onChange={(event) =>
-                set('regionId', event.target.value as RegionId | '')
-              }
-            >
-              <option value="">Vyberte kraj</option>
-              {regions().map((region) => (
-                <option key={region.id} value={region.id}>
-                  {region.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(value) => set('regionId', value)}
+              placeholder="Vyberte kraj"
+              options={regions().map((region) => ({
+                value: region.id,
+                label: region.name,
+              }))}
+            />
           )}
         </Field>
         <fieldset className="space-y-3">
-          <legend className="text-sm font-medium">Začátek platnosti</legend>
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            <label className="flex items-center gap-2 py-1">
-              <input
-                type="radio"
-                name="offer-start"
-                checked={draft.startNow}
-                onChange={() => set('startNow', true)}
-                className="accent-primary"
-              />
-              Ihned
-            </label>
-            <label className="flex items-center gap-2 py-1">
-              <input
-                type="radio"
-                name="offer-start"
-                checked={!draft.startNow}
-                onChange={() => set('startNow', false)}
-                className="accent-primary"
-              />
-              Od zadaného data a času
-            </label>
-          </div>
+          <legend id="offer-start-label" className="text-sm font-medium">
+            Začátek platnosti
+          </legend>
+          <SegmentedControl
+            variant="card"
+            aria-labelledby="offer-start-label"
+            value={draft.startNow ? 'now' : 'scheduled'}
+            onValueChange={(value) => set('startNow', value === 'now')}
+            options={START_OPTIONS}
+            // Rádia a segmenty data nejsou nativní prvky, `disabled` fieldsetu na ně nedosáhne.
+            disabled={mutation.isPending}
+          />
           {!draft.startNow && (
             <Field
               id="offer-valid-from"
@@ -443,13 +441,12 @@ function OfferForm({
               className="sm:max-w-xs"
             >
               {(props) => (
-                <input
+                <DateTimePicker
                   {...props}
-                  type="datetime-local"
                   max={LATEST_LOCAL}
-                  className={controlClassName}
+                  disabled={mutation.isPending}
                   value={draft.validFrom}
-                  onChange={(event) => set('validFrom', event.target.value)}
+                  onChange={(value) => set('validFrom', value)}
                 />
               )}
             </Field>
@@ -468,13 +465,12 @@ function OfferForm({
             error={problems.validTo}
           >
             {(props) => (
-              <input
+              <DateTimePicker
                 {...props}
-                type="datetime-local"
                 max={LATEST_LOCAL}
-                className={controlClassName}
+                disabled={mutation.isPending}
                 value={draft.validTo}
-                onChange={(event) => set('validTo', event.target.value)}
+                onChange={(value) => set('validTo', value)}
               />
             )}
           </Field>
@@ -522,5 +518,20 @@ function OfferForm({
         </div>
       </fieldset>
     </form>
+  );
+}
+
+function AnimalThumbnail({ animal }: { animal: Animal }) {
+  const primary = animal.photos.find((photo) => photo.isPrimary);
+  return primary ? (
+    <img
+      src={photoUrl(animal.id, primary.id, 'thumbnail')}
+      alt=""
+      className="size-8 shrink-0 rounded-md object-cover"
+    />
+  ) : (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <PawPrint className="size-4" aria-hidden />
+    </span>
   );
 }
