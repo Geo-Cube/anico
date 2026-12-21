@@ -6,6 +6,7 @@ import { regionName } from '@/features/offers/api';
 import { cn } from '@/shared/lib/cn';
 import { actionsClassName, Button } from '@/shared/ui/button';
 import { DateTime } from '@/shared/ui/date-time';
+import { Checkbox } from '@/shared/ui/checkbox';
 import { FieldError } from '@/shared/ui/field';
 
 const CONSENT_REQUIRED_MESSAGE =
@@ -106,21 +107,20 @@ export function ApproveInquiryDialog({
                   : 'border-input bg-card hover:bg-muted/40',
               )}
             >
-              <input
+              <Checkbox
                 id={consentId}
-                type="checkbox"
                 checked={consentChecked}
                 disabled={isSaving}
                 aria-required="true"
-                aria-invalid={consentError ? true : undefined}
+                {...(consentError && { 'aria-invalid': true })}
                 aria-describedby={consentError ? consentErrorId : undefined}
-                onChange={(event) => {
-                  setConsentChecked(event.target.checked);
-                  if (event.target.checked && consentError) {
+                onCheckedChange={(checked) => {
+                  setConsentChecked(checked);
+                  if (checked && consentError) {
                     setConsentError(null);
                   }
                 }}
-                className="mt-0.5 size-4 accent-primary"
+                className="mt-0.5"
               />
               <span>
                 Souhlasím se zpřístupněním svých kontaktních údajů tomuto

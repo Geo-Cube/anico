@@ -10,7 +10,13 @@ import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/query-client';
 import { animalFixture, dogBreed as breed, primaryPhotoId } from './fixtures';
-import { heldResponse, settle } from './helpers';
+import {
+  chooseOption,
+  dateSegments,
+  heldResponse,
+  settle,
+  typeDate,
+} from './helpers';
 import { renderApp } from './render-app';
 import {
   server,
@@ -53,21 +59,37 @@ const field = (name: string) => screen.getByRole('textbox', { name });
 const select = (name: string) => screen.getByRole('combobox', { name });
 const button = (name: string) => screen.getByRole('button', { name });
 
-/** Vyplní povinné údaje nového zvířete (WF 02). */
-async function fillProfile() {
-  await screen.findByRole('option', { name: breed.name });
-  await userEvent.type(field('Jméno'), 'Argo');
-  await userEvent.selectOptions(select('Plemeno'), breed.id);
+/** Plemena jsou načtená, jakmile jde jejich výběr otevřít. */
+const breedsLoaded = () =>
+  waitFor(() => expect(select('Plemeno')).toBeEnabled());
+
+/** Názvy nabízených plemen: otevře výběr, přečte položky a zase ho zavře. */
+async function breedNames() {
+  await userEvent.click(select('Plemeno'));
+  const names = within(await screen.findByRole('listbox'))
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument(),
+  );
+  return names;
 }
 
-/**
- * Prohlížeč nepřevoditelné datum (31. 2. 2024) neodešle: hodnota pole je prázdná
- * a `validity.badInput` pravdivé. jsdom `badInput` nepodporuje, proto se doplní.
- */
-function enterUnreadableDate(input: HTMLElement) {
-  fireEvent.change(input, { target: { value: '' } });
-  Object.defineProperty(input, 'validity', { value: { badInput: true } });
+/** Vyplní povinné údaje nového zvířete (WF 02). */
+async function fillProfile() {
+  await breedsLoaded();
+  await userEvent.type(field('Jméno'), 'Argo');
+  await chooseOption(select('Plemeno'), breed.name);
 }
+
+/** Rozepsané datum (jen měsíc a rok) je neúplné, nikoli prázdné. */
+async function enterUnreadableDate() {
+  await userEvent.click(dateSegments('Datum narození')[0]!);
+  await userEvent.keyboard('{Backspace}{Backspace}');
+}
+
+const dateField = () => screen.getByRole('group', { name: 'Datum narození' });
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -177,11 +199,11 @@ describe('Moje zvířata (WF 01)', () => {
     expect(select('Plemeno')).toBeDisabled();
 
     await userEvent.click(screen.getByRole('radio', { name: 'Kůň' }));
-    await screen.findByRole('option', { name: horseBreed.name });
-    expect(
-      screen.queryByRole('option', { name: breed.name }),
-    ).not.toBeInTheDocument();
-    await userEvent.selectOptions(select('Plemeno'), horseBreed.id);
+    await breedsLoaded();
+    const names = await breedNames();
+    expect(names).toContain(horseBreed.name);
+    expect(names).not.toContain(breed.name);
+    await chooseOption(select('Plemeno'), horseBreed.name);
     await userEvent.click(screen.getByRole('radio', { name: 'Samice' }));
     await waitFor(() =>
       expect(Object.fromEntries(queries.at(-1)!)).toEqual({
@@ -197,7 +219,7 @@ describe('Moje zvířata (WF 01)', () => {
     await waitFor(() =>
       expect(router.state.location.search).toBe('?sex=female&species=dog'),
     );
-    expect(select('Plemeno')).toHaveValue('');
+    expect(select('Plemeno')).toHaveTextContent('Všechna plemena');
     await userEvent.click(button('Vymazat filtry'));
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
@@ -350,32 +372,29 @@ describe('ověřený chovatel', () => {
     await userEvent.click(
       within(alert).getByRole('button', { name: 'Zkusit znovu' }),
     );
-    await screen.findByRole('option', { name: horseBreed.name });
-    expect(select('Plemeno')).toBeEnabled();
+    await breedsLoaded();
   });
 });
 
 describe('Přidání zvířete (WF 02, 03)', () => {
   it('nabízí plemena jen vybraného druhu a změna druhu plemeno zruší', async () => {
     renderApp('/zvirata/nove');
-    await screen.findByRole('option', { name: breed.name });
-    expect(
-      screen.queryByRole('option', { name: horseBreed.name }),
-    ).not.toBeInTheDocument();
-    await userEvent.selectOptions(select('Plemeno'), breed.id);
-    await userEvent.selectOptions(select('Druh'), 'horse');
-    await screen.findByRole('option', { name: horseBreed.name });
-    expect(
-      screen.queryByRole('option', { name: breed.name }),
-    ).not.toBeInTheDocument();
-    expect(select('Plemeno')).toHaveValue('');
+    await breedsLoaded();
+    expect(await breedNames()).not.toContain(horseBreed.name);
+    await chooseOption(select('Plemeno'), breed.name);
+    await userEvent.click(screen.getByRole('radio', { name: 'Kůň' }));
+    await breedsLoaded();
+    const names = await breedNames();
+    expect(names).toContain(horseBreed.name);
+    expect(names).not.toContain(breed.name);
+    expect(select('Plemeno')).toHaveTextContent('Vyberte plemeno');
   });
 
   it('nepustí dál bez povinných údajů a ukáže české chyby u polí', async () => {
     const submit = vi.fn(() => HttpResponse.json(animal, { status: 201 }));
     server.use(http.post('/api/animal/animals', submit));
     renderApp('/zvirata/nove');
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.click(button('Pokračovat na fotografie'));
     expect(field('Jméno')).toHaveAccessibleDescription(
       'Vyplňte jméno zvířete.',
@@ -397,22 +416,20 @@ describe('Přidání zvířete (WF 02, 03)', () => {
     try {
       renderApp('/zvirata/nove');
       await fillProfile();
-      const date = screen.getByLabelText('Datum narození');
       await userEvent.type(field('Hmotnost (kg)'), '0');
-      // jsdom zahodí neúplné datum, proto celá hodnota najednou místo psaní po znacích
-      fireEvent.change(date, { target: { value: '2026-11-07' } });
+      await typeDate('Datum narození', '2026-11-07');
       await userEvent.click(button('Pokračovat na fotografie'));
-      expect(date).not.toHaveAccessibleDescription(
-        'Datum narození nesmí být v budoucnosti.',
+      expect(dateField()).not.toHaveAccessibleDescription(
+        expect.stringContaining('Datum narození nesmí být v budoucnosti.'),
       );
       expect(field('Hmotnost (kg)')).toHaveAccessibleDescription(
         'Hmotnost musí být větší než 0 kg.',
       );
 
-      fireEvent.change(date, { target: { value: '2026-11-08' } });
+      await typeDate('Datum narození', '2026-11-08');
       await userEvent.click(button('Pokračovat na fotografie'));
-      expect(date).toHaveAccessibleDescription(
-        'Datum narození nesmí být v budoucnosti.',
+      expect(dateField()).toHaveAccessibleDescription(
+        expect.stringContaining('Datum narození nesmí být v budoucnosti.'),
       );
     } finally {
       vi.useRealTimers();
@@ -422,13 +439,17 @@ describe('Přidání zvířete (WF 02, 03)', () => {
   it('nepustí dál nepřevoditelné datum narození místo jeho tichého zahození', async () => {
     renderApp('/zvirata/nove');
     await fillProfile();
-    const date = screen.getByLabelText('Datum narození');
-    enterUnreadableDate(date);
+    await typeDate('Datum narození', '2024-02-15');
+    await enterUnreadableDate();
     await userEvent.click(button('Pokračovat na fotografie'));
-    expect(date).toHaveAccessibleDescription(
-      'Zadejte platné a úplné datum, nebo pole vymažte.',
+    expect(dateField()).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'Zadejte platné a úplné datum, nebo pole vymažte.',
+      ),
     );
-    await waitFor(() => expect(date).toHaveFocus());
+    await waitFor(() =>
+      expect(dateSegments('Datum narození')[0]).toHaveFocus(),
+    );
     expect(
       screen.queryByRole('heading', { name: 'Fotografie' }),
     ).not.toBeInTheDocument();
@@ -586,7 +607,7 @@ describe('Přidání zvířete (WF 02, 03)', () => {
 
   it('krok Fotografie nepustí bez povinných údajů a návrat zachová vyplněné', async () => {
     renderApp('/zvirata/nove');
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.click(button('Fotografie'));
     expect(field('Jméno')).toHaveAccessibleDescription(
       'Vyplňte jméno zvířete.',
@@ -601,7 +622,7 @@ describe('Přidání zvířete (WF 02, 03)', () => {
     await userEvent.click(button('Zpět na údaje'));
     await screen.findByRole('heading', { name: 'Údaje zvířete' });
     expect(field('Jméno')).toHaveValue('Argo');
-    expect(select('Plemeno')).toHaveValue(breed.id);
+    expect(select('Plemeno')).toHaveTextContent(breed.name);
   });
 
   it('odmítne fotografii nad 10 MiB a fotografie nad limit 10 na zvíře', async () => {
@@ -707,9 +728,9 @@ describe('Přidání zvířete (WF 02, 03)', () => {
       http.post('/api/animal/animals', submit),
     );
     renderApp('/zvirata/nove');
-    await screen.findByRole('option', { name: 'Nové' });
+    await breedsLoaded();
     await userEvent.type(field('Jméno'), 'Argo');
-    await userEvent.selectOptions(select('Plemeno'), 'nove-plemeno');
+    await chooseOption(select('Plemeno'), 'Nové');
     await userEvent.click(button('Pokračovat na fotografie'));
     await userEvent.click(button('Uložit zvíře'));
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -773,7 +794,7 @@ describe('Přidání zvířete (WF 02, 03)', () => {
     await userEvent.click(
       within(alert).getByRole('button', { name: 'Zkusit znovu' }),
     );
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     expect(button('Pokračovat na fotografie')).toBeEnabled();
   });
 });
@@ -789,7 +810,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Obec'));
     await userEvent.click(button('Fotografie'));
     await userEvent.click(button('Odebrat argo.jpg'));
@@ -812,7 +833,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Obec'));
     await userEvent.type(field('Obec'), 'Brno');
     await userEvent.click(button('Uložit změny'));
@@ -830,8 +851,8 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: nextBreed.name });
-    await userEvent.selectOptions(select('Plemeno'), nextBreed.id);
+    await breedsLoaded();
+    await chooseOption(select('Plemeno'), nextBreed.name);
     await userEvent.click(button('Uložit změny'));
     expect(await screen.findByRole('heading', { name: 'Argo' })).toBeVisible();
     expect(payload).toEqual({ species: 'dog', breedId: nextBreed.id });
@@ -841,7 +862,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
     const patch = vi.fn(() => HttpResponse.json(animal));
     server.use(http.patch('/api/animal/animals/:id', patch));
     const { router } = renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.click(button('Uložit změny'));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/zvirata/${animal.id}`),
@@ -854,7 +875,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
     server.use(http.patch('/api/animal/animals/:id', patch));
     const client = createQueryClient();
     const { router } = renderApp(`/zvirata/${animal.id}/upravit`, client);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Jméno'));
     await userEvent.type(field('Jméno'), 'Jiné jméno');
     await userEvent.click(button('Zrušit'));
@@ -890,7 +911,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
     const patch = vi.fn(() => HttpResponse.json(animal));
     server.use(http.patch('/api/animal/animals/:id', patch));
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Jméno'));
     await userEvent.click(button('Uložit změny'));
     expect(field('Jméno')).toHaveAccessibleDescription(
@@ -899,7 +920,10 @@ describe('Úprava zvířete (WF 05, 06)', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it('uložené datum narození nesmaže nepřevoditelným zadáním', async () => {
+  it.each([
+    ['neúplný den', '{Backspace}{Backspace}'],
+    ['31. února', '31'],
+  ])('odmítne přepsat datum narození: %s', async (entry, keys) => {
     const patch = vi.fn(() => HttpResponse.json(animal));
     server.use(
       http.get('/api/animal/animals/:id', () =>
@@ -908,13 +932,32 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       http.patch('/api/animal/animals/:id', patch),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
-    const date = screen.getByLabelText('Datum narození');
-    expect(date).toHaveValue('2024-02-15');
-    enterUnreadableDate(date);
+    await breedsLoaded();
+    await screen.findByRole('group', { name: 'Datum narození' });
+    expect(dateSegments('Datum narození').map((s) => s.textContent)).toEqual([
+      '15',
+      '2',
+      '2024',
+    ]);
+    await userEvent.click(screen.getByText('Datum narození', { exact: true }));
+    expect(dateSegments('Datum narození')[0]).toHaveFocus();
+    await userEvent.click(dateSegments('Datum narození')[0]!);
+    await userEvent.keyboard(keys);
+    if (entry === '31. února') {
+      expect(dateSegments('Datum narození').map((s) => s.textContent)).toEqual([
+        '31',
+        '2',
+        '2024',
+      ]);
+    }
     await userEvent.click(button('Uložit změny'));
-    expect(date).toHaveAccessibleDescription(
-      'Zadejte platné a úplné datum, nebo pole vymažte.',
+    expect(dateField()).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'Zadejte platné a úplné datum, nebo pole vymažte.',
+      ),
+    );
+    await waitFor(() =>
+      expect(dateSegments('Datum narození')[0]).toHaveFocus(),
     );
     expect(patch).not.toHaveBeenCalled();
   });
@@ -931,7 +974,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     expect(field('Hmotnost (kg)')).toHaveValue('12,5');
     await userEvent.type(field('Popis'), 'Klidný');
     await userEvent.click(button('Uložit změny'));
@@ -951,7 +994,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.click(button('Fotografie'));
     await userEvent.click(
       screen.getByRole('radio', { name: 'Hlavní fotografie: luna.jpg' }),
@@ -968,7 +1011,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
       ),
     );
     const { router } = renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Obec'));
     await userEvent.type(field('Obec'), 'Brno');
     await userEvent.click(button('Uložit změny'));
@@ -996,7 +1039,7 @@ describe('Úprava zvířete (WF 05, 06)', () => {
     );
     const client = createQueryClient();
     const { router } = renderApp(`/zvirata/${animal.id}/upravit`, client);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Obec'));
     await userEvent.type(field('Obec'), 'Brno');
     await userEvent.click(button('Uložit změny'));
@@ -1342,10 +1385,10 @@ describe('Moje zvířata – další filtry a karta', () => {
       `/zvirata?species=dog&breedId=${breed.id}&sex=male`,
     );
     await screen.findByRole('heading', { name: 'Argo' });
-    await screen.findByRole('option', { name: breed.name });
-    expect(select('Plemeno')).toHaveValue(breed.id);
+    await breedsLoaded();
+    expect(select('Plemeno')).toHaveTextContent(breed.name);
 
-    await userEvent.selectOptions(select('Plemeno'), '');
+    await chooseOption(select('Plemeno'), 'Všechna plemena');
     await waitFor(() =>
       expect(router.state.location.search).toBe('?species=dog&sex=male'),
     );
@@ -1422,7 +1465,7 @@ describe('Úprava zvířete – další změny', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.clear(field('Jméno'));
     await userEvent.type(field('Jméno'), 'Bora');
     await userEvent.click(screen.getByRole('radio', { name: 'Samice' }));
@@ -1445,7 +1488,7 @@ describe('Úprava zvířete – další změny', () => {
       }),
     );
     renderApp(`/zvirata/${animal.id}/upravit`);
-    await screen.findByRole('option', { name: breed.name });
+    await breedsLoaded();
     await userEvent.click(button('Fotografie'));
     await userEvent.click(
       screen.getByRole('radio', { name: 'Hlavní fotografie: luna.jpg' }),

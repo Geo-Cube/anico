@@ -1,6 +1,6 @@
 import { expect, test } from './support/fixtures.ts';
 import { pdfFile } from './support/files.ts';
-import { createAnimal, unique } from './support/flows.ts';
+import { chooseOption, createAnimal, unique } from './support/flows.ts';
 
 test.describe('UC-03 Doklady zvířat', () => {
   test('administrátor posoudí doklady a chovatel vidí schválení i důvod zamítnutí', async ({
@@ -23,12 +23,16 @@ test.describe('UC-03 Doklady zvířat', () => {
         pdfFile('pruka-puvodu.pdf', 'Prukaz puvodu'),
         pdfFile('vysetreni.pdf', 'Vysetreni kycli'),
       ]);
-    await page
-      .getByRole('combobox', { name: 'Typ dokladu pro pruka-puvodu.pdf' })
-      .selectOption({ label: 'Průkaz původu' });
-    await page
-      .getByRole('combobox', { name: 'Typ dokladu pro vysetreni.pdf' })
-      .selectOption({ label: 'Výsledky zdravotních vyšetření' });
+    await chooseOption(
+      page,
+      'Typ dokladu pro pruka-puvodu.pdf',
+      'Průkaz původu',
+    );
+    await chooseOption(
+      page,
+      'Typ dokladu pro vysetreni.pdf',
+      'Výsledky zdravotních vyšetření',
+    );
     await page.getByRole('button', { name: 'Odeslat k posouzení' }).click();
     await expect(
       page.getByText('2 doklady byly odeslány k posouzení.'),

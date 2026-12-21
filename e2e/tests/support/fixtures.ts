@@ -108,13 +108,15 @@ async function signedInContext(
     locale: string | undefined;
     timezoneId: string | undefined;
     viewport: { width: number; height: number } | null;
+    hasTouch?: boolean;
   },
   session: SeededSession,
 ) {
-  const { browser, baseURL, locale, timezoneId, viewport } = options;
+  const { browser, baseURL, locale, timezoneId, viewport, hasTouch } = options;
   const context = await browser.newContext({
     baseURL,
     viewport,
+    ...(hasTouch ? { hasTouch } : {}),
     ...(locale ? { locale } : {}),
     ...(timezoneId ? { timezoneId } : {}),
   });
@@ -182,7 +184,7 @@ export const test = base.extend<
     for (const context of contexts) await context.close();
   },
   seedBreeder: async (
-    { browser, authDatabase, baseURL, locale, timezoneId, viewport },
+    { browser, authDatabase, baseURL, locale, timezoneId, viewport, hasTouch },
     use,
   ) => {
     const contexts: BrowserContext[] = [];
@@ -237,7 +239,7 @@ export const test = base.extend<
           .toBe(200);
       }
       const context = await signedInContext(
-        { browser, baseURL: baseURL!, locale, timezoneId, viewport },
+        { browser, baseURL: baseURL!, locale, timezoneId, viewport, hasTouch },
         session,
       );
       contexts.push(context);

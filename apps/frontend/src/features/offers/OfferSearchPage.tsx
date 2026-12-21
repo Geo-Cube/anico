@@ -19,10 +19,15 @@ import {
   speciesLabel,
 } from '@/features/animals/api';
 import { cn } from '@/shared/lib/cn';
+import { useCompactScreen } from '@/shared/lib/use-media-query';
 import { Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { controlClassName } from '@/shared/ui/field';
+import { Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
+import { SearchSelect } from '@/shared/ui/search-select';
+import { SegmentedControl, type SegmentOption } from '@/shared/ui/segmented';
+import { Select } from '@/shared/ui/select';
+import { Sheet } from '@/shared/ui/sheet';
 import {
   LoadingText,
   QueryErrorState,
@@ -38,6 +43,98 @@ import {
 } from './api';
 import { VerificationChip } from './VerificationChip';
 
+const ALL_SPECIES = [
+  { value: '', label: 'Všechny' },
+  ...SPECIES_OPTIONS.map(([value, label]) => ({ value, label })),
+] as const satisfies readonly SegmentOption<AnimalSpecies | ''>[];
+const ALL_SEXES = [
+  { value: '', label: 'Všechna' },
+  ...SEX_OPTIONS.map(([value, label]) => ({ value, label })),
+] as const satisfies readonly SegmentOption<AnimalSex | ''>[];
+const REGION_OPTIONS = regions().map((region) => ({
+  value: region.id,
+  label: region.name,
+}));
+
+function FilterFields({
+  draft,
+  setDraft,
+}: {
+  draft: OfferFilter;
+  setDraft: (next: OfferFilter) => void;
+}) {
+  const set = <K extends keyof OfferFilter>(
+    key: K,
+    value: OfferFilter[K] | '',
+  ) => {
+    const { [key]: _removed, ...rest } = draft;
+    setDraft(value ? { ...rest, [key]: value } : rest);
+  };
+  return (
+    <>
+      <div className="min-w-0 space-y-1.5">
+        <span id="offer-species-label" className="block text-sm font-medium">
+          Druh
+        </span>
+        <SegmentedControl<AnimalSpecies | ''>
+          aria-labelledby="offer-species-label"
+          value={draft.species ?? ''}
+          options={ALL_SPECIES}
+          onValueChange={(species) => {
+            // plemeno patří k druhu, změna druhu ho proto vždy zruší
+            const { species: _species, breedId: _breed, ...rest } = draft;
+            setDraft(species ? { ...rest, species } : rest);
+          }}
+        />
+      </div>
+      <Field id="offer-breed" label="Plemeno" className="min-w-0">
+        {(props) => (
+          <SearchSelect
+            {...props}
+            label="Plemeno"
+            clearable
+            placeholder="Všechna plemena"
+            disabled={!draft.species}
+            value={draft.breedId ?? ''}
+            options={
+              draft.species
+                ? animalBreeds(draft.species).map((breed) => ({
+                    value: breed.id,
+                    label: breed.name,
+                  }))
+                : []
+            }
+            onValueChange={(breedId) => set('breedId', breedId)}
+          />
+        )}
+      </Field>
+      <Field id="offer-region" label="Kraj" className="min-w-0">
+        {(props) => (
+          <Select<RegionId>
+            {...props}
+            clearable
+            placeholder="Všechny kraje"
+            value={draft.regionId ?? ''}
+            options={REGION_OPTIONS}
+            onValueChange={(regionId) => set('regionId', regionId)}
+          />
+        )}
+      </Field>
+      <div className="min-w-0 space-y-1.5">
+        <span id="offer-sex-label" className="block text-sm font-medium">
+          Pohlaví
+        </span>
+        <SegmentedControl<AnimalSex | ''>
+          aria-labelledby="offer-sex-label"
+          value={draft.sex ?? ''}
+          options={ALL_SEXES}
+          onValueChange={(sex) => set('sex', sex)}
+        />
+      </div>
+    </>
+  );
+}
+
 /**
  * Kritéria před potvrzením „Vyhledat“. Platný filtr drží adresa; formulář se při
  * její změně (např. návrat z detailu) založí znovu z jejích hodnot.
@@ -50,21 +147,39 @@ function FilterForm({
   onSearch: (next: OfferFilter) => void;
 }) {
   const [draft, setDraft] = useState(filter);
-  const set = <K extends keyof OfferFilter>(
-    key: K,
-    value: OfferFilter[K] | '',
-  ) => {
-    const { [key]: _removed, ...rest } = draft;
-    setDraft(value ? { ...rest, [key]: value } : rest);
-  };
+  // Below `lg` the criteria fold away so the offers start on the first screen;
+  // on phones they open in a bottom sheet instead.
+  const [open, setOpen] = useState(false);
+  const compact = useCompactScreen();
+  const formId = useId();
+  const activeCount = Object.keys(filter).length;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onSearch(draft);
+    if (compact) setOpen(false);
   };
-  // Below `lg` the criteria fold away so the offers start on the first screen.
-  const [open, setOpen] = useState(false);
-  const formId = useId();
-  const activeCount = Object.keys(filter).length;
+  const clear = () => {
+    // Při prázdné adrese se formulář nezaloží znovu; nepotvrzený výběr se smaže zde.
+    setDraft({});
+    onSearch({});
+    if (compact) setOpen(false);
+  };
+  const clearButton = (
+    <Button
+      type="button"
+      variant="outline"
+      className={cn(compact && 'w-full')}
+      onClick={clear}
+    >
+      Vymazat filtry
+    </Button>
+  );
+  const submitButton = (
+    <Button type="submit" form={formId} className={cn(compact && 'w-full')}>
+      Vyhledat
+    </Button>
+  );
+  const fields = <FilterFields draft={draft} setDraft={setDraft} />;
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between gap-3 lg:hidden">
@@ -79,119 +194,45 @@ function FilterForm({
           onClick={() => setOpen((value) => !value)}
         >
           <SlidersHorizontal aria-hidden />
-          {open
+          {open && !compact
             ? 'Skrýt filtry'
             : activeCount > 0
               ? `Zobrazit filtry (${activeCount})`
               : 'Zobrazit filtry'}
         </Button>
       </div>
-      <form
-        id={formId}
-        onSubmit={submit}
-        className={cn(
-          'grid grid-cols-1 gap-4 max-lg:mt-5 sm:grid-cols-2 lg:grid-cols-4',
-          !open && 'max-lg:hidden',
-        )}
-      >
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="offer-species" className="text-sm font-medium">
-            Druh
-          </label>
-          <select
-            id="offer-species"
-            className={controlClassName}
-            value={draft.species ?? ''}
-            onChange={(event) => {
-              // plemeno patří k druhu, změna druhu ho proto vždy zruší
-              const { species: _species, breedId: _breed, ...rest } = draft;
-              const species = event.target.value as AnimalSpecies | '';
-              setDraft(species ? { ...rest, species } : rest);
-            }}
-          >
-            <option value="">Všechny druhy</option>
-            {SPECIES_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="offer-breed" className="text-sm font-medium">
-            Plemeno
-          </label>
-          <select
-            id="offer-breed"
-            className={controlClassName}
-            value={draft.breedId ?? ''}
-            disabled={!draft.species}
-            onChange={(event) => set('breedId', event.target.value)}
-          >
-            <option value="">Všechna plemena</option>
-            {draft.species &&
-              animalBreeds(draft.species).map((breed) => (
-                <option key={breed.id} value={breed.id}>
-                  {breed.name}
-                </option>
-              ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="offer-region" className="text-sm font-medium">
-            Kraj
-          </label>
-          <select
-            id="offer-region"
-            className={controlClassName}
-            value={draft.regionId ?? ''}
-            onChange={(event) =>
-              set('regionId', event.target.value as RegionId | '')
-            }
-          >
-            <option value="">Všechny kraje</option>
-            {regions().map((region) => (
-              <option key={region.id} value={region.id}>
-                {region.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="offer-sex" className="text-sm font-medium">
-            Pohlaví
-          </label>
-          <select
-            id="offer-sex"
-            className={controlClassName}
-            value={draft.sex ?? ''}
-            onChange={(event) =>
-              set('sex', event.target.value as AnimalSex | '')
-            }
-          >
-            <option value="">Všechna</option>
-            {SEX_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2 sm:col-span-2 lg:col-span-4">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              // Při prázdné adrese se formulář nezaloží znovu; nepotvrzený výběr se smaže zde.
-              setDraft({});
-              onSearch({});
-            }}
-          >
-            Vymazat filtry
-          </Button>
-          <Button type="submit">Vyhledat</Button>
-        </div>
-      </form>
+      {compact ? (
+        <Sheet
+          open={open}
+          onOpenChange={setOpen}
+          title="Filtrovat nabídky"
+          footer={
+            <div className="flex flex-col gap-2">
+              {submitButton}
+              {clearButton}
+            </div>
+          }
+        >
+          <form id={formId} onSubmit={submit} className="grid gap-4">
+            {fields}
+          </form>
+        </Sheet>
+      ) : (
+        <form
+          id={formId}
+          onSubmit={submit}
+          className={cn(
+            'grid grid-cols-1 gap-4 max-lg:mt-5 sm:grid-cols-2 lg:grid-cols-4',
+            !open && 'max-lg:hidden',
+          )}
+        >
+          {fields}
+          <div className="flex flex-wrap justify-end gap-2 sm:col-span-2 lg:col-span-4">
+            {clearButton}
+            {submitButton}
+          </div>
+        </form>
+      )}
     </Card>
   );
 }

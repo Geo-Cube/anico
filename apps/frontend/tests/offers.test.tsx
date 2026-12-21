@@ -10,7 +10,7 @@ import {
   offerListItemFixture as listItem,
   offerPhotoIds as photoIds,
 } from './fixtures';
-import { heldResponse } from './helpers';
+import { chooseOption, heldResponse } from './helpers';
 import { renderApp, withoutRetry } from './render-app';
 import {
   anonymous,
@@ -229,6 +229,7 @@ describe('Detail nabídky napříč rolemi (US-06)', () => {
 const page = (items: object[], nextCursor: string | null = null) =>
   HttpResponse.json({ items, nextCursor });
 const select = (name: string) => screen.getByRole('combobox', { name });
+const radio = (name: string) => screen.getByRole('radio', { name });
 const secondOfferId = '6740a1b2c3d4e5f60123abcd';
 
 describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
@@ -329,13 +330,23 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     expect(select('Plemeno')).toBeDisabled();
 
     const horseBreed = animalBreeds('horse')[0]!;
-    await userEvent.selectOptions(select('Druh'), 'horse');
+    await userEvent.click(radio('Kůň'));
+    await userEvent.click(select('Plemeno'));
+    const breeds = await screen.findByRole('listbox');
     expect(
-      screen.queryByRole('option', { name: dogBreed.name }),
+      within(breeds).getByRole('option', { name: horseBreed.name }),
+    ).toBeInTheDocument();
+    expect(
+      within(breeds).queryByRole('option', { name: dogBreed.name }),
     ).not.toBeInTheDocument();
-    await userEvent.selectOptions(select('Plemeno'), horseBreed.id);
-    await userEvent.selectOptions(select('Kraj'), 'praha');
-    await userEvent.selectOptions(select('Pohlaví'), 'female');
+    await userEvent.keyboard('{Escape}');
+    // Zavírání seznamu je asynchronní; do té doby je „Plemeno“ i vyhledávací pole.
+    await waitFor(() =>
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument(),
+    );
+    await chooseOption(select('Plemeno'), horseBreed.name);
+    await chooseOption(select('Kraj'), 'Hlavní město Praha');
+    await userEvent.click(radio('Samice'));
     expect(queries).toHaveLength(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
@@ -349,15 +360,15 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
       }),
     );
 
-    await userEvent.selectOptions(select('Druh'), 'dog');
-    expect(select('Plemeno')).toHaveValue('');
+    await userEvent.click(radio('Pes'));
+    expect(select('Plemeno')).toHaveTextContent('Všechna plemena');
 
     await userEvent.click(
       screen.getByRole('button', { name: 'Vymazat filtry' }),
     );
     await waitFor(() => expect(router.state.location.search).toBe(''));
-    expect(select('Druh')).toHaveValue('');
-    expect(select('Kraj')).toHaveValue('');
+    expect(radio('Všechny')).toBeChecked();
+    expect(select('Kraj')).toHaveTextContent('Všechny kraje');
   });
 
   it('UC05-FE-3 Vymazat filtry smaže i nepotvrzený výběr, další Vyhledat ho nepoužije', async () => {
@@ -371,13 +382,13 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     renderApp('/nabidky', withoutRetry());
     await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
 
-    await userEvent.selectOptions(select('Druh'), 'dog');
-    await userEvent.selectOptions(select('Kraj'), 'praha');
+    await userEvent.click(radio('Pes'));
+    await chooseOption(select('Kraj'), 'Hlavní město Praha');
     await userEvent.click(
       screen.getByRole('button', { name: 'Vymazat filtry' }),
     );
-    expect(select('Druh')).toHaveValue('');
-    expect(select('Kraj')).toHaveValue('');
+    expect(radio('Všechny')).toBeChecked();
+    expect(select('Kraj')).toHaveTextContent('Všechny kraje');
 
     await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
     await waitFor(() => expect(queries.length).toBeGreaterThan(0));
@@ -395,8 +406,8 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
         name: 'Nenašli jsme žádnou nabídku',
       }),
     ).toBeVisible();
-    expect(select('Kraj')).toHaveValue('praha');
-    expect(select('Pohlaví')).toHaveValue('female');
+    expect(select('Kraj')).toHaveTextContent('Hlavní město Praha');
+    expect(radio('Samice')).toBeChecked();
   });
 
   it('UC05-FE-5 výpadek vyhledávání nabídne opakování, které načte výsledky', async () => {
@@ -446,9 +457,9 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
     );
     await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
     expect(queries).toEqual([{ limit: '20' }]);
-    expect(select('Druh')).toHaveValue('');
+    expect(radio('Všechny')).toBeChecked();
     expect(select('Plemeno')).toBeDisabled();
-    expect(select('Kraj')).toHaveValue('');
+    expect(select('Kraj')).toHaveTextContent('Všechny kraje');
   });
 
   it('UC05-FE-7 neověřenému chovateli vysvětlí ověření a vyhledávání nevolá', async () => {
@@ -514,9 +525,9 @@ describe('Vyhledání nabídek a návrat z detailu (US-05/US-06)', () => {
       name: 'Zobrazit nabídku: Rex z Modrého údolí',
     });
     expect(router.state.location.pathname).toBe('/nabidky');
-    expect(select('Druh')).toHaveValue('dog');
-    expect(select('Plemeno')).toHaveValue(dogBreed.id);
-    expect(select('Kraj')).toHaveValue('jihomoravsky');
+    expect(radio('Pes')).toBeChecked();
+    expect(select('Plemeno')).toHaveTextContent(dogBreed.name);
+    expect(select('Kraj')).toHaveTextContent('Jihomoravský kraj');
     expect(queries.at(-1)).toEqual({
       species: 'dog',
       breedId: dogBreed.id,
@@ -608,17 +619,66 @@ describe('Vyhledání nabídek – rušení kritérií (US-05)', () => {
       withoutRetry(),
     );
     await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
-    await userEvent.selectOptions(select('Kraj'), '');
-    await userEvent.selectOptions(select('Plemeno'), '');
+    await chooseOption(select('Kraj'), 'Všechny kraje');
+    await chooseOption(select('Plemeno'), 'Všechna plemena');
     await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
     await waitFor(() =>
       expect(router.state.location.search).toBe('?species=dog'),
     );
-    await userEvent.selectOptions(select('Druh'), '');
+    await userEvent.click(radio('Všechny'));
     expect(select('Plemeno')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Vyhledat' }));
     await waitFor(() => expect(router.state.location.search).toBe(''));
     await waitFor(() => expect(queries.at(-1)).toEqual({ limit: '20' }));
+  });
+
+  it('na telefonu otevře filtry ve spodním panelu a Vyhledat ho zavře', async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const queries: Record<string, string>[] = [];
+      server.use(
+        http.get('/api/animal/offers', ({ request }) => {
+          queries.push(Object.fromEntries(new URL(request.url).searchParams));
+          return page([listItem()]);
+        }),
+      );
+      const { router } = renderApp('/nabidky', withoutRetry());
+      await screen.findByRole('heading', { name: 'Rex z Modrého údolí' });
+      expect(screen.queryByRole('radio', { name: 'Pes' })).toBeNull();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Zobrazit filtry' }),
+      );
+      const sheet = await screen.findByRole('dialog', {
+        name: 'Filtrovat nabídky',
+      });
+      await userEvent.click(within(sheet).getByRole('radio', { name: 'Pes' }));
+      await userEvent.click(
+        within(sheet).getByRole('button', { name: 'Vyhledat' }),
+      );
+
+      await waitFor(() =>
+        expect(router.state.location.search).toBe('?species=dog'),
+      );
+      await waitFor(() =>
+        expect(queries.at(-1)).toEqual({ species: 'dog', limit: '20' }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Filtrovat nabídky' }),
+        ).toBeNull(),
+      );
+      expect(
+        screen.getByRole('button', { name: 'Zobrazit filtry (1)' }),
+      ).toBeVisible();
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
   });
 
   it('během načítání další stránky tlačítko zablokuje', async () => {

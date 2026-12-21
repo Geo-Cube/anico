@@ -18,6 +18,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/query-client';
 import { animalFixture } from './fixtures';
+import { chooseOption } from './helpers';
 import { renderApp } from './render-app';
 import {
   anonymous,
@@ -263,13 +264,15 @@ describe('doklady zvířete – chovatel', () => {
       new File(['png'], 'dkk.png', { type: 'image/png' }),
     ]);
     await user.click(screen.getByRole('button', { name: 'Odebrat scan.docx' }));
-    await user.selectOptions(
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Typ dokladu pro pruk.pdf' }),
-      'PEDIGREE',
+      'Průkaz původu',
+      user,
     );
-    await user.selectOptions(
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Typ dokladu pro dkk.png' }),
-      'HEALTH_RESULTS',
+      'Výsledky zdravotních vyšetření',
+      user,
     );
     await user.click(
       screen.getByRole('button', { name: 'Odeslat k posouzení' }),
@@ -529,9 +532,10 @@ describe('doklady zvířete – chovatel', () => {
     expect(
       screen.getByRole('listitem', { name: 'prazdny.pdf' }),
     ).toHaveTextContent('Soubor je prázdný.');
-    await user.selectOptions(
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Typ dokladu pro hranice.pdf' }),
-      'PEDIGREE',
+      'Průkaz původu',
+      user,
     );
     const send = screen.getByRole('button', { name: 'Odeslat k posouzení' });
     await user.click(send);
@@ -611,7 +615,7 @@ describe('doklady zvířete – chovatel', () => {
     const type = screen.getByRole('combobox', {
       name: 'Typ dokladu pro pruk.pdf',
     });
-    await user.selectOptions(type, 'PEDIGREE');
+    await chooseOption(type, 'Průkaz původu', user);
     await user.click(
       screen.getByRole('button', { name: 'Odeslat k posouzení' }),
     );
@@ -620,7 +624,7 @@ describe('doklady zvířete – chovatel', () => {
       'Doklad musí být soubor PDF, JPEG nebo PNG. Nic nebylo uloženo.',
     );
     expect(router.state.location.pathname).toBe(path);
-    expect(type).toHaveValue('PEDIGREE');
+    expect(type).toHaveTextContent('Průkaz původu');
     await user.click(screen.getByRole('button', { name: 'Zavřít zprávu' }));
     expect(error).not.toBeInTheDocument();
   });
@@ -640,9 +644,10 @@ describe('doklady zvířete – chovatel', () => {
       await screen.findByLabelText('Soubory dokladů'),
       pdf('pruk.pdf'),
     );
-    await user.selectOptions(
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Typ dokladu pro pruk.pdf' }),
-      'PEDIGREE',
+      'Průkaz původu',
+      user,
     );
     await user.click(
       screen.getByRole('button', { name: 'Odeslat k posouzení' }),
@@ -677,9 +682,10 @@ describe('doklady zvířete – chovatel', () => {
       await screen.findByLabelText('Soubory dokladů'),
       pdf('pruk.pdf'),
     );
-    await user.selectOptions(
+    await chooseOption(
       screen.getByRole('combobox', { name: 'Typ dokladu pro pruk.pdf' }),
-      'PEDIGREE',
+      'Průkaz původu',
+      user,
     );
     await user.click(
       screen.getByRole('button', { name: 'Odeslat k posouzení' }),

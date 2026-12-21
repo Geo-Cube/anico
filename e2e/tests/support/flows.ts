@@ -129,6 +129,36 @@ export async function waitForAnimalAccess(breeder: Breeder) {
     .toBe(200);
 }
 
+/** Vybere položku z otevřeného seznamu zobrazeného po kliknutí na výběr. */
+export async function chooseOption(
+  page: Page,
+  field: string,
+  option: string | RegExp,
+) {
+  await page.getByRole('combobox', { name: field, exact: true }).click();
+  const list = page.getByRole('listbox');
+  await list
+    .getByRole('option', { name: option, exact: typeof option === 'string' })
+    .click();
+  await expect(list).toBeHidden();
+}
+
+/** Napíše ISO datum (a případně čas) po segmentech v pořadí českého pole. */
+export async function typeDate(page: Page, field: string, value: string) {
+  const [date, time] = value.split('T');
+  const [year, month, day] = date!.split('-');
+  const digits = [day, month, year, ...(time ? time.split(':') : [])].join('');
+  const segments = page
+    .getByRole('group', { name: field, exact: true })
+    .getByRole('spinbutton');
+  await expect(segments).toHaveCount(time ? 5 : 3);
+  for (const segment of await segments.all()) {
+    await segment.click();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+  }
+  await segments.first().pressSequentially(digits);
+}
+
 /** Ověřený chovatel založí zvíře; vrací jeho ID z URL detailu. */
 export async function createAnimal(breeder: Breeder, name: string) {
   const { page } = breeder;
@@ -139,9 +169,7 @@ export async function createAnimal(breeder: Breeder, name: string) {
     page.getByRole('heading', { level: 1, name: 'Přidat zvíře' }),
   ).toBeVisible();
   await page.getByRole('textbox', { name: 'Jméno', exact: true }).fill(name);
-  await page
-    .getByRole('combobox', { name: 'Plemeno' })
-    .selectOption({ label: 'Mops' });
+  await chooseOption(page, 'Plemeno', 'Mops');
   // Radio je vizuálně skryté (sr-only); uživatel kliká na jeho popisek.
   await page.getByText('Samice', { exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Samice' })).toBeChecked();
@@ -161,7 +189,7 @@ export async function createAnimal(breeder: Breeder, name: string) {
 export async function createOffer(
   breeder: Breeder,
   animalName: string,
-  regionId = 'praha',
+  regionName: string,
 ) {
   const { page } = breeder;
   await page.getByRole('link', { name: 'Zveřejnit nabídku' }).click();
@@ -169,7 +197,7 @@ export async function createOffer(
     page.getByRole('heading', { level: 1, name: 'Zveřejnit nabídku' }),
   ).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Ihned' })).toBeChecked();
-  await page.getByRole('combobox', { name: 'Kraj' }).selectOption(regionId);
+  await chooseOption(page, 'Kraj', regionName);
   await page.getByRole('textbox', { name: 'Zpráva' }).fill('Nabízím krytí.');
   await page.getByRole('button', { name: 'Zveřejnit nabídku' }).click();
   await expect(

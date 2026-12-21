@@ -1,8 +1,10 @@
+import { Radio } from '@base-ui/react/radio';
+import { RadioGroup } from '@base-ui/react/radio-group';
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
-  type ComponentProps,
   type FormEvent,
   type ReactNode,
 } from 'react';
@@ -23,8 +25,11 @@ import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { controlClassName, Field } from '@/shared/ui/field';
+import { DatePicker, INCOMPLETE_DATE } from '@/shared/ui/date-picker';
+import { controlClassName, Field, fieldLabelId } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
+import { SearchSelect } from '@/shared/ui/search-select';
+import { SegmentedControl } from '@/shared/ui/segmented';
 import { LoadingText } from '@/shared/ui/state-panel';
 import { AnimalError } from './AnimalError';
 import {
@@ -64,21 +69,21 @@ function toPayload(key: OptionalField, value: string) {
   return key === 'weightKg' ? parseWeight(value) : value;
 }
 
+const SPECIES_CHOICES = SPECIES_OPTIONS.map(([value, label]) => ({
+  value,
+  label,
+}));
+const SEX_CHOICES = SEX_OPTIONS.map(([value, label]) => ({ value, label }));
+
 /**
  * Pravidla UC-02/1 s českými zprávami u polí; server je kontroluje znovu.
- * `birthDateUnreadable`: prohlížeč datum nedokázal převést (31. 2., neúplné datum).
- * Hodnota pole je pak prázdná, takže bez této kontroly by se zadání tiše ztratilo.
+ * Neúplné nebo nemožné datum (31. 2.) je chyba, nikoli prázdné pole, aby se zadání tiše neztratilo.
  */
-function validateProfile(
-  name: string,
-  breedId: string,
-  values: Values,
-  birthDateUnreadable: boolean,
-) {
+function validateProfile(name: string, breedId: string, values: Values) {
   const errors: Errors = {};
   if (!name.trim()) errors.name = 'Vyplňte jméno zvířete.';
   if (!breedId) errors.breedId = 'Vyberte plemeno.';
-  if (birthDateUnreadable)
+  if (values.birthDate === INCOMPLETE_DATE)
     errors.birthDate = 'Zadejte platné a úplné datum, nebo pole vymažte.';
   else if (values.birthDate > today())
     errors.birthDate = 'Datum narození nesmí být v budoucnosti.';
@@ -93,21 +98,6 @@ function validateProfile(
   return errors;
 }
 
-/**
- * Pole data bez řízení z Reactu: hodnotu převezme jen při připojení. Controlled input
- * při každé změně synchronizuje atribut `value` a Firefox na něj reaguje zahozením
- * rozepsaného data (31. 2.); pole by pak bylo tiše prázdné a `badInput` nepravdivé.
- */
-function DateInput({
-  initialValue,
-  ...props
-}: Omit<ComponentProps<'input'>, 'type' | 'value' | 'defaultValue'> & {
-  initialValue: string;
-}) {
-  const [defaultValue] = useState(initialValue);
-  return <input {...props} type="date" defaultValue={defaultValue} />;
-}
-
 function UploadPreview({ file }: { file: File }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -119,16 +109,17 @@ function UploadPreview({ file }: { file: File }) {
 }
 
 function PhotoTile({
+  value,
   name,
   primary,
   preview,
-  onPrimary,
   onRemove,
 }: {
+  /** Hodnota volby hlavní fotografie: id uložené fotografie nebo `new:<index>`. */
+  value: string;
   name: string;
   primary: boolean;
   preview: ReactNode;
-  onPrimary: () => void;
   onRemove: () => void;
 }) {
   return (
@@ -153,19 +144,22 @@ function PhotoTile({
       >
         <X className="size-4" aria-hidden />
       </button>
-      <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs">
-        <input
-          type="radio"
-          name="primary-photo"
+      <div className="flex items-center gap-1 py-1 pr-3 pl-1 text-xs">
+        <Radio.Root
+          value={value}
           aria-label={`Hlavní fotografie: ${name}`}
-          checked={primary}
-          onChange={onPrimary}
-          className="accent-primary"
-        />
+          title={primary ? 'Hlavní fotografie' : 'Nastavit jako hlavní'}
+          className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition outline-none hover:bg-muted hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 data-checked:text-primary data-disabled:cursor-not-allowed pointer-coarse:size-11"
+        >
+          <Star
+            className={cn('size-4', primary && 'fill-current')}
+            aria-hidden
+          />
+        </Radio.Root>
         <span className="truncate" title={name}>
           {name}
         </span>
-      </label>
+      </div>
     </li>
   );
 }
@@ -252,7 +246,6 @@ function AnimalForm({ animal }: { animal?: Animal }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const birthDateRef = useRef<HTMLInputElement>(null);
   const [initialAnimal] = useState(animal);
   const [step, setStep] = useState<Step>('profile');
   const [species, setSpecies] = useState<AnimalSpecies>(
@@ -277,6 +270,14 @@ function AnimalForm({ animal }: { animal?: Animal }) {
   const [photoProblems, setPhotoProblems] = useState<string[]>([]);
   const [formProblem, setFormProblem] = useState<string>();
   const breeds = useQuery(breedsQuery(species));
+  const breedOptions = useMemo(
+    () =>
+      breeds.data?.breeds.map((breed) => ({
+        value: breed.id,
+        label: breed.name,
+      })) ?? [],
+    [breeds.data],
+  );
   const existing =
     animal?.photos.filter((photo) => !removed.includes(photo.id)) ?? [];
   const tiles = [
@@ -318,13 +319,7 @@ function AnimalForm({ animal }: { animal?: Animal }) {
 
   /** Zkontroluje údaje; při chybě otevře krok údajů a zaměří první chybné pole. */
   function checkProfile() {
-    // Mimo krok údajů pole data připojené není; opustit ten krok jde ale jen přes tuto kontrolu.
-    const found = validateProfile(
-      name,
-      breedId,
-      values,
-      birthDateRef.current?.validity.badInput === true,
-    );
+    const found = validateProfile(name, breedId, values);
     setErrors(found);
     const first = Object.keys(found)[0];
     if (!first) return true;
@@ -499,22 +494,19 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                   )}
                 </Field>
                 <Field id="animal-species" label="Druh" required>
-                  {(props) => (
-                    <select
-                      {...props}
-                      className={controlClassName}
+                  {({ id }) => (
+                    <SegmentedControl
+                      id={id}
+                      aria-labelledby={fieldLabelId(id)}
+                      variant="segment"
                       value={species}
-                      onChange={(event) => {
-                        setSpecies(event.target.value as AnimalSpecies);
+                      options={SPECIES_CHOICES}
+                      disabled={mutation.isPending}
+                      onValueChange={(next) => {
+                        setSpecies(next);
                         setBreedId('');
                       }}
-                    >
-                      {SPECIES_OPTIONS.map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   )}
                 </Field>
                 <Field
@@ -524,24 +516,19 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                   error={errors.breedId}
                 >
                   {(props) => (
-                    <select
+                    <SearchSelect
                       {...props}
-                      className={controlClassName}
+                      label="Plemeno"
                       value={breedId}
-                      disabled={!breeds.data}
-                      onChange={(event) => setBreedId(event.target.value)}
-                    >
-                      <option value="">
-                        {breeds.isPending
+                      disabled={!breeds.data || mutation.isPending}
+                      placeholder={
+                        breeds.isPending
                           ? 'Načítám plemena…'
-                          : 'Vyberte plemeno'}
-                      </option>
-                      {breeds.data?.breeds.map((breed) => (
-                        <option key={breed.id} value={breed.id}>
-                          {breed.name}
-                        </option>
-                      ))}
-                    </select>
+                          : 'Vyberte plemeno'
+                      }
+                      options={breedOptions}
+                      onValueChange={setBreedId}
+                    />
                   )}
                 </Field>
                 {breeds.isError && (
@@ -554,36 +541,21 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                   </div>
                 )}
                 <fieldset className="space-y-1.5">
-                  <legend className="text-sm font-medium">
+                  <legend id="animal-sex-label" className="text-sm font-medium">
                     Pohlaví
                     <span className="text-destructive" aria-hidden>
                       {' '}
                       *
                     </span>
                   </legend>
-                  <div className="flex gap-2">
-                    {SEX_OPTIONS.map(([value, label]) => (
-                      <label
-                        key={value}
-                        className={cn(
-                          'flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border text-sm transition has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
-                          sex === value
-                            ? 'border-primary bg-accent font-medium text-accent-foreground'
-                            : 'border-input bg-card hover:bg-muted',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="sex"
-                          value={value}
-                          checked={sex === value}
-                          onChange={() => setSex(value)}
-                          className="sr-only"
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    aria-labelledby="animal-sex-label"
+                    variant="segment"
+                    value={sex}
+                    options={SEX_CHOICES}
+                    disabled={mutation.isPending}
+                    onValueChange={setSex}
+                  />
                 </fieldset>
                 <Field
                   id="animal-birthDate"
@@ -591,15 +563,12 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                   error={errors.birthDate}
                 >
                   {(props) => (
-                    <DateInput
+                    <DatePicker
                       {...props}
-                      ref={birthDateRef}
                       max={today()}
-                      className={controlClassName}
-                      initialValue={values.birthDate}
-                      onChange={(event) =>
-                        setValue('birthDate', event.target.value)
-                      }
+                      disabled={mutation.isPending}
+                      value={values.birthDate}
+                      onChange={(next) => setValue('birthDate', next)}
                     />
                   )}
                 </Field>
@@ -728,11 +697,17 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                   Zatím žádné fotografie. Můžete je přidat i později.
                 </p>
               ) : (
-                <div role="radiogroup" aria-label="Hlavní fotografie">
+                <RadioGroup
+                  aria-label="Hlavní fotografie"
+                  value={effectivePrimary}
+                  onValueChange={(next) => setPrimary(next as string)}
+                  disabled={mutation.isPending}
+                >
                   <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {existing.map((photo) => (
                       <PhotoTile
                         key={photo.id}
+                        value={photo.id}
                         name={photo.fileName}
                         primary={effectivePrimary === photo.id}
                         preview={
@@ -742,7 +717,6 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                             className="size-full object-cover"
                           />
                         }
-                        onPrimary={() => setPrimary(photo.id)}
                         onRemove={() => {
                           setRemoved([...removed, photo.id]);
                           if (primary === photo.id) setPrimary('');
@@ -752,15 +726,15 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                     {files.map((file, index) => (
                       <PhotoTile
                         key={`${index}-${file.name}-${file.lastModified}`}
+                        value={`new:${index}`}
                         name={file.name}
                         primary={effectivePrimary === `new:${index}`}
                         preview={<UploadPreview file={file} />}
-                        onPrimary={() => setPrimary(`new:${index}`)}
                         onRemove={() => removeUpload(index)}
                       />
                     ))}
                   </ul>
-                </div>
+                </RadioGroup>
               )}
             </Card>
           )}

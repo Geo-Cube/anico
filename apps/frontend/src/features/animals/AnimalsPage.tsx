@@ -13,14 +13,14 @@ import {
   SearchX,
   SlidersHorizontal,
 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { cn } from '@/shared/lib/cn';
 import { formatWeightKg } from '@/shared/lib/format';
 import { Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { controlClassName } from '@/shared/ui/field';
 import { eyebrowClassName, PageHeader } from '@/shared/ui/page-header';
+import { SearchSelect } from '@/shared/ui/search-select';
 import { StatePanel } from '@/shared/ui/state-panel';
 import {
   ageLabel,
@@ -98,6 +98,14 @@ function FilterPanel({
     ...breedsQuery(filter.species ?? ''),
     enabled: Boolean(filter.species),
   });
+  const breedOptions = useMemo(
+    () =>
+      breeds.data?.breeds.map((breed) => ({
+        value: breed.id,
+        label: breed.name,
+      })) ?? [],
+    [breeds.data],
+  );
   const { species, breedId, sex, documentsState } = filter;
   const without = (key: keyof AnimalFilter) => {
     const { [key]: _removed, ...rest } = filter;
@@ -165,31 +173,27 @@ function FilterPanel({
           >
             Plemeno
           </label>
-          <select
+          <SearchSelect
             id="filter-breed"
-            className={controlClassName}
+            label="Plemeno"
+            clearable
             value={breedId ?? ''}
             disabled={!species || !breeds.data}
             aria-describedby={species ? undefined : 'filter-breed-hint'}
-            onChange={(event) =>
+            placeholder={
+              species && breeds.isPending
+                ? 'Načítám plemena…'
+                : 'Všechna plemena'
+            }
+            options={breedOptions}
+            onValueChange={(next) =>
               onChange(
-                event.target.value
-                  ? { ...without('breedId'), breedId: event.target.value }
+                next
+                  ? { ...without('breedId'), breedId: next }
                   : without('breedId'),
               )
             }
-          >
-            <option value="">
-              {species && breeds.isPending
-                ? 'Načítám plemena…'
-                : 'Všechna plemena'}
-            </option>
-            {breeds.data?.breeds.map((breed) => (
-              <option key={breed.id} value={breed.id}>
-                {breed.name}
-              </option>
-            ))}
-          </select>
+          />
           {!species && (
             <p id="filter-breed-hint" className="text-xs text-muted-foreground">
               Nejdřív vyberte druh.
