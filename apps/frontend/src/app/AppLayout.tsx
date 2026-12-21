@@ -1,6 +1,6 @@
 import { Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { canAdminister, useCurrentSession, UserMenu } from '@/features/auth';
 import { TestAccountBanner } from '@/features/test-accounts';
 import { cn } from '@/shared/lib/cn';
@@ -17,20 +17,24 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppLayout() {
   const session = useCurrentSession();
-  // Below `xl` the navigation is a drop-down panel toggled from the header.
-  const [menuOpen, setMenuOpen] = useState(false);
+  // Below `xl` the navigation is a drop-down panel toggled from the header. It
+  // belongs to the location it was opened at, so any navigation (nav link,
+  // logo, user menu, history) closes it.
+  const location = useLocation();
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  const menuOpen = openAt === location.key;
   const toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      setMenuOpen(false);
+      setOpenAt(null);
       toggleRef.current?.focus();
     };
     // From `xl` the links are inline again, so the open panel is dropped.
     const wide = window.matchMedia('(min-width: 80rem)');
     const onWide = () => {
-      if (wide.matches) setMenuOpen(false);
+      if (wide.matches) setOpenAt(null);
     };
     const { overflow } = document.body.style;
     document.body.style.overflow = 'hidden';
@@ -49,7 +53,7 @@ export function AppLayout() {
         <div
           aria-hidden
           className="fixed inset-0 z-10 bg-foreground/20 xl:hidden"
-          onClick={() => setMenuOpen(false)}
+          onClick={() => setOpenAt(null)}
         />
       )}
       <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
@@ -62,7 +66,7 @@ export function AppLayout() {
             aria-expanded={menuOpen}
             aria-controls="main-navigation"
             aria-label={menuOpen ? 'Zavřít menu' : 'Otevřít menu'}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => setOpenAt(menuOpen ? null : location.key)}
           >
             {menuOpen ? <X aria-hidden /> : <Menu aria-hidden />}
           </Button>
@@ -72,7 +76,6 @@ export function AppLayout() {
           <nav
             id="main-navigation"
             aria-label="Hlavní navigace"
-            onClick={() => setMenuOpen(false)}
             className={cn(
               'xl:static xl:flex xl:max-h-none xl:flex-row xl:items-center xl:gap-1 xl:overflow-visible xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none',
               menuOpen
@@ -111,10 +114,13 @@ export function AppLayout() {
           </div>
         </div>
       </header>
-      <TestAccountBanner />
-      <main className="mx-auto max-w-[1480px] px-4 py-6 sm:px-5 sm:py-7 md:px-9 md:py-9">
-        <Outlet />
-      </main>
+      {/* Covered by the open menu: out of reach for Tab and assistive tech. */}
+      <div inert={menuOpen}>
+        <TestAccountBanner />
+        <main className="mx-auto max-w-[1480px] px-4 py-6 sm:px-5 sm:py-7 md:px-9 md:py-9">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
