@@ -8,7 +8,7 @@ import type { ResultState } from '@/features/animals/ResultMessage';
 import { sessionGuard, useCurrentSession } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { actionsClassName, Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { DateTime } from '@/shared/ui/date-time';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -170,8 +170,8 @@ function ReplaceForm({
             </h2>
             <AssessmentChip status={rejected.assessmentStatus} />
           </div>
-          <p className="text-sm break-all">
-            {rejected.file.fileName}
+          <p className="text-sm">
+            <span className="break-all">{rejected.file.fileName}</span>
             {rejected.reviewedAt && (
               <span className="text-muted-foreground">
                 {' '}
@@ -249,7 +249,7 @@ function ReplaceForm({
             {documentErrorText(mutation.error)}
           </Alert>
         )}
-        <div className="flex justify-end gap-3">
+        <div className={actionsClassName}>
           <Button variant="outline" onClick={() => void navigate(detail)}>
             Zrušit
           </Button>

@@ -68,7 +68,7 @@ export function DashboardPage() {
         </p>
       </div>
       <VerificationStatusCard />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Shortcut to="/nabidky" icon={<Search />} title="Nabídky">
           Vyhledávání aktivních nabídek krytí podle druhu, plemene, kraje a
           pohlaví.

@@ -1,6 +1,6 @@
 /** Rounded status label; size and icon are left to each chip. */
 export const chipClassName =
-  'inline-flex items-center rounded-full px-2.5 py-1';
+  'inline-flex items-center rounded-full px-2.5 py-1 whitespace-nowrap';
 
 /** Semantic colours shared by all status chips. */
 export const chipTone = {

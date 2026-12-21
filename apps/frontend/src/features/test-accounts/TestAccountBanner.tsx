@@ -17,9 +17,10 @@ export function TestAccountBanner() {
       aria-label="Testovací účet"
       className="border-b border-warning/20 bg-warning-soft text-warning"
     >
-      <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-3 px-5 py-2.5 text-sm md:px-9">
+      <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-3 px-4 py-2.5 text-sm sm:px-5 md:px-9">
         <FlaskConical className="size-4 shrink-0" aria-hidden />
-        <p className="min-w-0 flex-1">
+        {/* On phones the text takes the whole first row, buttons go below. */}
+        <p className="min-w-0 flex-1 max-sm:basis-[calc(100%-1.75rem)]">
           Testovací účet <strong>{displayName(session.identity)}</strong>.
           Přepnuto z účtu{' '}
           {[actor.givenName, actor.familyName].filter(Boolean).join(' ') ||

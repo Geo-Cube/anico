@@ -20,7 +20,7 @@ import {
 import { cn } from '@/shared/lib/cn';
 import { Alert } from '@/shared/ui/alert';
 import { Breadcrumb } from '@/shared/ui/breadcrumb';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { actionsClassName, Button, buttonVariants } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { controlClassName, Field } from '@/shared/ui/field';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -310,7 +310,7 @@ function InquiryForm({
             {outcome.text}
           </Alert>
         )}
-        <div className="flex justify-end gap-3">
+        <div className={actionsClassName}>
           <Button variant="outline" onClick={() => void navigate(detail)}>
             Zrušit
           </Button>

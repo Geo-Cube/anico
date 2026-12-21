@@ -199,7 +199,7 @@ function ReceivedTabPanel({ userId }: { userId: string }) {
       }
     >
       <DataTable
-        minWidthClassName="min-w-[720px]"
+        minWidthClassName="xl:min-w-[720px]"
         columns={[
           'Nabídka',
           'Zájemce',
@@ -212,8 +212,8 @@ function ReceivedTabPanel({ userId }: { userId: string }) {
         empty={null}
       >
         {items.map((item) => (
-          <tr key={item.id} className={rowClassName}>
-            <td className={tdClassName}>
+          <tr key={item.id} role="row" className={rowClassName}>
+            <td role="cell" data-label="Nabídka" className={tdClassName}>
               <p className="font-semibold break-words text-brand">
                 {item.animalName}
               </p>
@@ -221,19 +221,23 @@ function ReceivedTabPanel({ userId }: { userId: string }) {
                 {regionName(item.regionId)}
               </p>
             </td>
-            <td className={tdClassName}>
+            <td role="cell" data-label="Zájemce" className={tdClassName}>
               <VerifiedBreederBadge verified={item.senderVerified} />
             </td>
-            <td className={cn(tdClassName, 'whitespace-nowrap')}>
+            <td
+              role="cell"
+              data-label="Odesláno"
+              className={cn(tdClassName, 'whitespace-nowrap')}
+            >
               <DateTime value={item.submittedAt} />
             </td>
-            <td className={tdClassName}>
+            <td role="cell" data-label="Stav" className={tdClassName}>
               <InquiryStatusBadge
                 status={item.status}
                 expiredReason={item.expiredReason}
               />
             </td>
-            <td className={cn(tdClassName, 'text-right')}>
+            <td role="cell" className={cn(tdClassName, 'xl:text-right')}>
               <Link
                 to={inquiryDetailPath('prijate', item.id)}
                 className={buttonVariants({ variant: 'outline' })}
@@ -285,7 +289,7 @@ function SentTabPanel({ userId }: { userId: string }) {
       }
     >
       <DataTable
-        minWidthClassName="min-w-[720px]"
+        minWidthClassName="xl:min-w-[720px]"
         columns={[
           'Nabídka',
           'Odesláno',
@@ -297,8 +301,8 @@ function SentTabPanel({ userId }: { userId: string }) {
         empty={null}
       >
         {items.map((item) => (
-          <tr key={item.id} className={rowClassName}>
-            <td className={tdClassName}>
+          <tr key={item.id} role="row" className={rowClassName}>
+            <td role="cell" data-label="Nabídka" className={tdClassName}>
               <p className="font-semibold break-words text-brand">
                 {item.animal.name}
               </p>
@@ -307,16 +311,20 @@ function SentTabPanel({ userId }: { userId: string }) {
                 · {regionName(item.regionId)}
               </p>
             </td>
-            <td className={cn(tdClassName, 'whitespace-nowrap')}>
+            <td
+              role="cell"
+              data-label="Odesláno"
+              className={cn(tdClassName, 'whitespace-nowrap')}
+            >
               <DateTime value={item.submittedAt} />
             </td>
-            <td className={tdClassName}>
+            <td role="cell" data-label="Stav" className={tdClassName}>
               <InquiryStatusBadge
                 status={item.status}
                 expiredReason={item.expiredReason}
               />
             </td>
-            <td className={cn(tdClassName, 'text-right')}>
+            <td role="cell" className={cn(tdClassName, 'xl:text-right')}>
               <Link
                 to={inquiryDetailPath('odeslane', item.id)}
                 className={buttonVariants({ variant: 'outline' })}

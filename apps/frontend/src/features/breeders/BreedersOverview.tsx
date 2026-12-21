@@ -50,7 +50,7 @@ export function BreedersOverview() {
       <h1 id="breeders-overview-title" className={pageTitleClassName}>
         Přehled
       </h1>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="flex flex-col justify-between gap-6 p-6">
           <div className="flex flex-col gap-1.5">
             <p className={eyebrowClassName}>Žádosti chovatelů</p>

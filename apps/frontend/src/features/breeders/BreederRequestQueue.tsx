@@ -64,7 +64,7 @@ export function BreederRequestQueue() {
       )}
 
       <nav aria-label="Filtr stavu žádostí">
-        <ul className="inline-flex gap-1 rounded-xl border border-border bg-card p-1">
+        <ul className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-card p-1">
           {FILTERS.map(({ status, label }) => {
             const isActive = status === statusFilter;
             return (
@@ -105,7 +105,7 @@ export function BreederRequestQueue() {
               Akce
             </span>,
           ]}
-          minWidthClassName="min-w-[720px]"
+          minWidthClassName="xl:min-w-[720px]"
           empty={
             query.data.items.length === 0
               ? 'V tomto stavu nejsou žádné žádosti chovatelů.'
@@ -117,21 +117,29 @@ export function BreederRequestQueue() {
             const action =
               request.status === 'PENDING' ? 'Posoudit' : 'Zobrazit';
             return (
-              <tr key={request.id} className={rowClassName}>
+              <tr key={request.id} role="row" className={rowClassName}>
                 <th
                   scope="row"
+                  role="rowheader"
+                  data-label="Chovatel"
                   className={cn(tdClassName, 'text-left font-semibold')}
                 >
                   {name}
                 </th>
-                <td className={tdClassName}>{REQUEST_TYPE}</td>
-                <td className={cn(tdClassName, 'text-muted-foreground')}>
+                <td role="cell" data-label="Typ" className={tdClassName}>
+                  {REQUEST_TYPE}
+                </td>
+                <td
+                  role="cell"
+                  data-label="Odesláno"
+                  className={cn(tdClassName, 'text-muted-foreground')}
+                >
                   <DateTime value={request.submittedAt} />
                 </td>
-                <td className={tdClassName}>
+                <td role="cell" data-label="Stav" className={tdClassName}>
                   <StatusChip status={request.status} />
                 </td>
-                <td className={cn(tdClassName, 'text-right')}>
+                <td role="cell" className={cn(tdClassName, 'xl:text-right')}>
                   <Link
                     to={request.id}
                     state={detailState}

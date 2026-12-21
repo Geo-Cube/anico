@@ -35,7 +35,7 @@ export function ContactEmailActions({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <Button variant="outline" onClick={() => void copy()}>
           {result === 'copied' ? (
             <>

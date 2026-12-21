@@ -12,7 +12,7 @@ import {
   offerPath,
   offerKey,
 } from '@/features/offers/api';
-import { Button, buttonVariants } from '@/shared/ui/button';
+import { actionsClassName, Button, buttonVariants } from '@/shared/ui/button';
 import { PageHeader } from '@/shared/ui/page-header';
 import { LoadingText } from '@/shared/ui/state-panel';
 import {
@@ -36,7 +36,7 @@ import { ResultMessage } from './ResultMessage';
 const backLink = (
   <Link
     to="/zvirata"
-    className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+    className="inline-flex items-center gap-1.5 py-1 text-sm text-muted-foreground hover:text-foreground"
   >
     <ArrowLeft className="size-4" aria-hidden />
     Moje zvířata
@@ -179,7 +179,7 @@ export function AnimalDetailPage() {
           />
         </div>
         <ResultMessage />
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           <PhotoGallery
             key={animal.id}
             name={animal.name}
@@ -192,7 +192,7 @@ export function AnimalDetailPage() {
         <AnimalDocuments animalId={animal.id} active={animal.active} />
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-40 bg-foreground/30" />
-          <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-xl outline-none">
+          <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-2xl border border-border bg-card p-4 sm:p-6 text-card-foreground shadow-xl outline-none">
             {dialog === 'archive' || dialog === 'restore' ? (
               <>
                 <Dialog.Title className="text-lg font-semibold text-brand">
@@ -207,7 +207,7 @@ export function AnimalDetailPage() {
                 {changeActivity.isError && (
                   <AnimalError error={changeActivity.error} />
                 )}
-                <div className="flex justify-end gap-3">
+                <div className={actionsClassName}>
                   <Dialog.Close
                     disabled={changeActivity.isPending}
                     render={<Button variant="outline" />}
@@ -231,7 +231,7 @@ export function AnimalDetailPage() {
                   {ANIMAL_HAS_OFFERS_TEXT} Nabídka zůstává v historii i po
                   stažení nebo vypršení.
                 </Dialog.Description>
-                <div className="flex justify-end gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
                   {animal.active && (
                     <Button onClick={() => setDialog('archive')}>
                       Místo smazání archivovat
@@ -252,7 +252,7 @@ export function AnimalDetailPage() {
                   fotografie i všechny verze dokladů.
                 </Dialog.Description>
                 {remove.isError && <AnimalError error={remove.error} />}
-                <div className="flex justify-end gap-3">
+                <div className={actionsClassName}>
                   <Button
                     variant="outline"
                     disabled={remove.isPending}

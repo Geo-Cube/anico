@@ -47,8 +47,8 @@ export function UserMenu() {
           <span className="flex size-9 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground">
             {initials}
           </span>
-          <span className="hidden leading-tight sm:block">
-            <span className="block text-xs font-semibold text-secondary-foreground">
+          <span className="hidden max-w-40 min-w-0 leading-tight sm:block">
+            <span className="block truncate text-xs font-semibold text-secondary-foreground">
               {name}
             </span>
             <span className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -60,7 +60,7 @@ export function UserMenu() {
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner sideOffset={8} align="end" className="z-50">
-            <Menu.Popup className="min-w-56 rounded-xl border border-border bg-card p-1.5 shadow-lg outline-none">
+            <Menu.Popup className="max-w-[calc(100vw-2rem)] min-w-56 rounded-xl border border-border bg-card p-1.5 shadow-lg outline-none [overflow-wrap:anywhere]">
               <div className="px-3 pt-2 pb-2.5">
                 <p className="text-sm font-semibold text-secondary-foreground">
                   {name}
@@ -92,7 +92,7 @@ export function UserMenu() {
         </Menu.Portal>
       </Menu.Root>
       {logout.isError && (
-        <div className="fixed top-20 right-4 z-40 w-80">
+        <div className="fixed inset-x-4 top-20 z-40 sm:left-auto sm:w-80">
           <Alert variant="error">
             <TriangleAlert aria-hidden />
             <p>Odhlášení se nepodařilo. Zkuste to prosím znovu.</p>

@@ -437,7 +437,7 @@ function AnimalForm({ animal }: { animal?: Animal }) {
       <div className="space-y-4">
         <Link
           to={leaveTo}
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex items-center gap-1.5 py-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" aria-hidden />
           {animal ? 'Zpět na detail' : 'Moje zvířata'}
@@ -480,7 +480,7 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                   Pole označená * jsou povinná.
                 </p>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
                   id="animal-name"
                   label="Jméno"
@@ -775,8 +775,8 @@ function AnimalForm({ animal }: { animal?: Animal }) {
               onDismiss={() => mutation.reset()}
             />
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="max-sm:empty:hidden">
               {!animal && step === 'photos' && (
                 <Button variant="ghost" onClick={() => goTo('profile')}>
                   <ArrowLeft aria-hidden />
@@ -784,7 +784,7 @@ function AnimalForm({ animal }: { animal?: Animal }) {
                 </Button>
               )}
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button variant="outline" onClick={() => void navigate(leaveTo)}>
                 Zrušit
               </Button>

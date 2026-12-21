@@ -102,7 +102,7 @@ export function ReasonDialog({
         }}
         placeholder={placeholder}
         className={cn(
-          'w-full resize-y rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+          'w-full resize-y rounded-lg border border-input bg-card px-3 py-2 text-base outline-none md:pointer-fine:text-sm placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
           error && 'border-destructive',
         )}
       />

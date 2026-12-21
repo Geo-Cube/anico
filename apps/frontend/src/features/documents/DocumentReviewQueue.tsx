@@ -75,7 +75,7 @@ export function DocumentReviewQueue() {
                 Akce
               </span>,
             ]}
-            minWidthClassName="min-w-[960px]"
+            minWidthClassName="xl:min-w-[960px]"
             empty={
               query.data.items.length === 0
                 ? 'Žádné doklady nečekají na posouzení.'
@@ -83,14 +83,19 @@ export function DocumentReviewQueue() {
             }
           >
             {query.data.items.map(({ document, animal }) => (
-              <tr key={document.id} className={rowClassName}>
-                <th scope="row" className={`${tdClassName} text-left`}>
+              <tr key={document.id} role="row" className={rowClassName}>
+                <th
+                  scope="row"
+                  role="rowheader"
+                  data-label="Zvíře"
+                  className={`${tdClassName} text-left`}
+                >
                   <span className="block font-semibold">{animal.name}</span>
                   <span className="text-xs font-normal text-muted-foreground">
                     {speciesLabel(animal.species)} · {breedLabel(animal)}
                   </span>
                 </th>
-                <td className={tdClassName}>
+                <td role="cell" data-label="Chovatel" className={tdClassName}>
                   {animal.owner ? (
                     `${animal.owner.firstName} ${animal.owner.lastName}`
                   ) : (
@@ -104,12 +109,16 @@ export function DocumentReviewQueue() {
                     </>
                   )}
                 </td>
-                <td className={tdClassName}>
+                <td role="cell" data-label="Číslo čipu" className={tdClassName}>
                   {animal.microchipNumber ?? (
                     <span className="text-muted-foreground">Neuvedeno</span>
                   )}
                 </td>
-                <td className={tdClassName}>
+                <td
+                  role="cell"
+                  data-label="Typ dokladu"
+                  className={tdClassName}
+                >
                   {DOCUMENT_TYPE_LABEL[document.documentType]}
                   {document.versionNumber > 1 && (
                     <span className="block text-xs text-muted-foreground">
@@ -117,13 +126,17 @@ export function DocumentReviewQueue() {
                     </span>
                   )}
                 </td>
-                <td className={`${tdClassName} text-muted-foreground`}>
+                <td
+                  role="cell"
+                  data-label="Odesláno"
+                  className={`${tdClassName} text-muted-foreground`}
+                >
                   <DateTime value={document.submittedAt} />
                 </td>
-                <td className={tdClassName}>
+                <td role="cell" data-label="Stav" className={tdClassName}>
                   <AssessmentChip status={document.assessmentStatus} />
                 </td>
-                <td className={`${tdClassName} text-right`}>
+                <td role="cell" className={`${tdClassName} xl:text-right`}>
                   <Link
                     to={`${animal.id}/${document.id}`}
                     className={buttonVariants({

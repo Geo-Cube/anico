@@ -212,7 +212,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
         <Alert variant="error">{decisionErrorMessage}</Alert>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="flex flex-col gap-4 p-6">
           <div className="flex flex-col gap-1">
             <p className={eyebrowClassName}>Chovatel</p>
@@ -221,7 +221,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
               {breeder.emailAddress ?? 'E-mail neuveden'}
             </p>
           </div>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)] gap-y-2 text-sm">
             <dt className="font-semibold">Chovatelská stanice</dt>
             <dd>{breeder.breedingStationName ?? 'Neuvedeno'}</dd>
             <dt className="font-semibold">Registrační číslo</dt>
@@ -251,11 +251,11 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
               </h3>
             </div>
             <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 p-3">
-              <span className="flex size-10 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
                 <FileText aria-hidden="true" className="size-5" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
+                <p className="text-sm font-medium break-all">
                   {certificate.fileName}
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -270,7 +270,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
             contentType={certificate.contentType}
             errorTexts={CERTIFICATE_ERROR_TEXTS}
             size="default"
-            className="grid sm:grid-cols-2 [&>p]:col-span-full"
+            className="grid grid-cols-1 sm:grid-cols-2 [&>p]:col-span-full"
           />
         </Card>
       </div>
@@ -290,7 +290,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
         </p>
         {request.reviewedAt && (
           <div className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)] gap-y-1">
               <dt className="font-semibold">Rozhodl (ID administrátora)</dt>
               <dd>
                 <code className="break-all">{request.reviewedBy}</code>
@@ -353,7 +353,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <Button
           variant="outline"
           onClick={() => void navigate({ pathname: '..', search: queueSearch })}
@@ -362,7 +362,7 @@ function RequestReview({ request }: { request: AdminVerificationRequest }) {
           Zpět na žádosti
         </Button>
         {request.status === 'PENDING' && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
             <Button
               variant="destructive"
               onClick={() => openDecision('reject')}

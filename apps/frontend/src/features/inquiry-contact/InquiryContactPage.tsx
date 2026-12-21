@@ -148,7 +148,7 @@ function ContactView({ contact }: { contact: InquiryContact }) {
       <div className="space-y-3">
         <h2 className="text-base font-semibold text-brand">{view.heading}</h2>
         <Card className="space-y-6 rounded-2xl p-6">
-          <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
             {items.map(({ label, value }) => (
               <div key={label}>
                 <dt className={eyebrowClassName}>{label}</dt>

@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
 
-/** Shared look of text inputs and selects; `aria-invalid` turns the border red. */
+/**
+ * Shared look of text inputs and selects; `aria-invalid` turns the border red.
+ * 16 px text on touch screens and below `md` keeps iOS Safari from zooming in on focus.
+ */
 export const controlClassName =
-  'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-destructive';
+  'h-10 w-full rounded-lg border border-input bg-card px-3 text-base text-foreground md:pointer-fine:text-sm shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-destructive';
 
 type ControlProps = {
   id: string;

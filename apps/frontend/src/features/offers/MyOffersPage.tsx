@@ -68,8 +68,8 @@ function OfferRow({
   const { animal } = offer;
   return (
     <li>
-      <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="min-w-0 space-y-1">
+      <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to={offerPath(offer.id)}

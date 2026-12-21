@@ -9,7 +9,7 @@ export function DateTime({
   dateOnly?: boolean;
 }) {
   return (
-    <time dateTime={value}>
+    <time dateTime={value} className="whitespace-nowrap">
       {dateOnly ? formatDate(value) : formatDateTime(value)}
     </time>
   );
