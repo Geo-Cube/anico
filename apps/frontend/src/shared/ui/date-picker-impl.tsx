@@ -160,7 +160,7 @@ function MonthCalendar() {
         </AriaButton>
         <YearButton years={1} />
       </header>
-      <CalendarGrid className="w-full border-separate border-spacing-0.5">
+      <CalendarGrid className="w-full table-fixed border-separate border-spacing-0.5 sm:w-[16.75rem] sm:pointer-coarse:w-[20.25rem]">
         <CalendarGridHeader>
           {(day) => (
             <CalendarHeaderCell className="pb-1 text-xs font-medium text-muted-foreground">
@@ -172,7 +172,7 @@ function MonthCalendar() {
           {(date) => (
             <CalendarCell
               date={date}
-              className="flex aspect-square min-w-9 cursor-default items-center justify-center rounded-lg text-sm tabular-nums outline-none data-outside-month:invisible hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-disabled:text-muted-foreground/50 data-disabled:hover:bg-transparent data-today:font-semibold data-today:text-primary data-selected:bg-primary data-selected:text-primary-foreground pointer-coarse:min-w-11"
+              className="flex aspect-square w-full cursor-default items-center justify-center rounded-lg text-sm tabular-nums outline-none data-outside-month:invisible hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-disabled:text-muted-foreground/50 data-disabled:hover:bg-transparent data-today:font-semibold data-today:text-primary data-selected:bg-primary data-selected:text-primary-foreground pointer-coarse:min-h-11"
             />
           )}
         </CalendarGridBody>

@@ -75,17 +75,15 @@ export async function typeDate(
   const [date, time] = value.split('T');
   const [year, month, day] = date!.split('-');
   const parts = [day, month, year, ...(time ? time.split(':') : [])];
-  await clearDate(name, user);
-  await user.click(dateSegments(name)[0]!);
-  await user.keyboard(parts.join(''));
-}
-
-/** Vymaže všechny segmenty data. */
-export async function clearDate(name: string | RegExp, user: User = userEvent) {
-  // pole data se načítá líně (React Aria je samostatný chunk)
-  await screen.findByRole('group', { name });
-  for (const segment of dateSegments(name)) {
+  // Pole se načítá líně. Prázdné segmenty není potřeba klikat ani mazat.
+  const field = await screen.findByRole('group', { name });
+  const segments = within(field).getAllByRole('spinbutton');
+  for (const segment of segments) {
+    if (segment.hasAttribute('data-placeholder')) continue;
+    const digits = segment.textContent.length;
     await user.click(segment);
-    await user.keyboard('{Backspace}{Backspace}{Backspace}{Backspace}');
+    await user.keyboard('{Backspace}'.repeat(digits));
   }
+  await user.click(segments[0]!);
+  await user.keyboard(parts.join(''));
 }

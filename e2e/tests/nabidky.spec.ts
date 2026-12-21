@@ -1,8 +1,10 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type SeededBreeder } from './support/fixtures.ts';
 import {
+  chooseOption,
   createAnimal,
   createOffer,
+  typeDate,
   unique,
   withdrawOffer,
 } from './support/flows.ts';
@@ -117,7 +119,7 @@ test.describe('Nabídky', () => {
     const buyer = await seedBreeder({ familyName: 'Hledající' });
     const name = `Bella ${unique()}`;
     await createAnimal(seller, name);
-    const offerId = await createOffer(seller, name, 'zlinsky');
+    const offerId = await createOffer(seller, name, 'Zlínský kraj');
 
     const card = buyer.page.getByRole('link', {
       name: `Zobrazit nabídku: ${name}`,
@@ -143,8 +145,8 @@ test.describe('Nabídky', () => {
     const primary = seller.page;
     await primary.getByRole('link', { name: 'Zveřejnit nabídku' }).click();
     await expect(primary).toHaveURL(`/moje-nabidky/nova?animalId=${animalId}`);
-    await expect(primary.getByRole('combobox', { name: 'Zvíře' })).toHaveValue(
-      animalId,
+    await expect(primary.getByRole('combobox', { name: 'Zvíře' })).toHaveText(
+      scheduledName,
     );
     // Druhá záložka jde přes Moje nabídky → Vytvořit nabídku a zvíře vybere sama.
     const second = await primary.context().newPage();
@@ -154,23 +156,19 @@ test.describe('Nabídky', () => {
       .first()
       .click();
     await expect(second).toHaveURL('/moje-nabidky/nova');
-    await second
-      .getByRole('combobox', { name: 'Zvíře' })
-      .selectOption({ label: `${scheduledName} · Pes · Mops` });
+    await chooseOption(second, 'Zvíře', new RegExp(scheduledName));
     const publish = (tab: Page) =>
       tab.getByRole('button', { name: 'Zveřejnit nabídku' });
     for (const tab of [primary, second])
-      await tab.getByRole('combobox', { name: 'Kraj' }).selectOption('zlinsky');
-    await primary
-      .getByRole('radio', { name: 'Od zadaného data a času' })
-      .check();
-    await primary.getByLabel('Datum a čas začátku').fill('2099-01-02T10:00');
-    await primary.getByLabel('Konec platnosti').fill('2099-01-01T10:00');
+      await chooseOption(tab, 'Kraj', 'Zlínský kraj');
+    await primary.getByText('Od zadaného data a času', { exact: true }).click();
+    await typeDate(primary, 'Datum a čas začátku', '2099-01-02T10:00');
+    await typeDate(primary, 'Konec platnosti', '2099-01-01T10:00');
     await publish(primary).click();
     await expect(
       primary.getByText(/Konec platnosti musí být po začátku/),
     ).toBeVisible();
-    await primary.getByLabel('Konec platnosti').fill('2099-01-03T10:00');
+    await typeDate(primary, 'Konec platnosti', '2099-01-03T10:00');
     await publish(primary).click();
     await expect(
       primary
@@ -233,16 +231,14 @@ test.describe('Nabídky', () => {
     await expect(
       page.getByRole('combobox', { name: 'Plemeno' }),
     ).toBeDisabled();
-    await page.getByRole('combobox', { name: 'Druh' }).selectOption('dog');
     await page
-      .getByRole('combobox', { name: 'Plemeno' })
-      .selectOption({ label: 'Mops' });
-    await page
-      .getByRole('combobox', { name: 'Kraj' })
-      .selectOption('karlovarsky');
-    await page
-      .getByRole('combobox', { name: 'Pohlaví' })
-      .selectOption('female');
+      .getByRole('radiogroup', { name: 'Druh' })
+      .getByText('Pes', { exact: true })
+      .click();
+    await chooseOption(page, 'Plemeno', 'Mops');
+    await chooseOption(page, 'Kraj', 'Karlovarský kraj');
+    const sex = page.getByRole('radiogroup', { name: 'Pohlaví' });
+    await sex.getByText('Samice', { exact: true }).click();
     await page.getByRole('button', { name: 'Vyhledat' }).click();
     await expect(page).toHaveURL(/\/nabidky\?.*regionId=karlovarsky/);
     const filters = new URL(page.url()).search;
@@ -251,19 +247,21 @@ test.describe('Nabídky', () => {
     await expect(page).toHaveURL(`/nabidky/${offerId}${filters}`);
     await page.getByRole('link', { name: 'Zpět na nabídky' }).click();
     await expect(page).toHaveURL(`/nabidky${filters}`);
-    await expect(page.getByRole('combobox', { name: 'Kraj' })).toHaveValue(
-      'karlovarsky',
+    await expect(page.getByRole('combobox', { name: 'Kraj' })).toHaveText(
+      'Karlovarský kraj',
     );
     await expect(card).toBeVisible();
 
-    await page.getByRole('combobox', { name: 'Pohlaví' }).selectOption('male');
+    await sex.getByText('Samec', { exact: true }).click();
     await page.getByRole('button', { name: 'Vyhledat' }).click();
     await expect(
       page.getByRole('heading', { name: 'Nenašli jsme žádnou nabídku' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Vymazat filtry' }).click();
     await expect(page).toHaveURL('/nabidky');
-    await expect(page.getByRole('combobox', { name: 'Kraj' })).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Kraj' })).toHaveText(
+      'Všechny kraje',
+    );
 
     const prefix = `Stránkování ${unique()}`;
     for (let i = 0; i < 21; i += 1)

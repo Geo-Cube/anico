@@ -3,6 +3,7 @@ import {
   createAnimal,
   decideVerificationRequest,
   submitVerificationRequest,
+  typeDate,
   unique,
   waitForAnimalAccess,
 } from './support/flows.ts';
@@ -51,5 +52,29 @@ test.describe('UC-02 Zvířata', () => {
     await page.getByRole('link', { name: `Zobrazit detail: ${name}` }).click();
     await expect(page).toHaveURL(`/zvirata/${animalId}`);
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  });
+});
+
+test.describe('Kalendář na úzkém telefonu', () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
+
+  test('zobrazí celý týden a dovolí vybrat neděli', async ({ seedBreeder }) => {
+    const { page } = await seedBreeder({ familyName: 'Kalendář' });
+    await page.goto('/zvirata/nove');
+    await typeDate(page, 'Datum narození', '2024-02-15');
+
+    const field = page.getByRole('group', { name: 'Datum narození' });
+    await field.getByRole('button', { name: 'Otevřít kalendář' }).tap();
+    const calendar = page.getByRole('dialog', { name: 'Kalendář' });
+    const grid = calendar.getByRole('grid');
+    await expect(grid).toBeVisible();
+
+    const bounds = (await grid.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+    await grid.getByRole('button', { name: /18\. února 2024/ }).tap();
+
+    await expect(calendar).toBeHidden();
+    await expect(field.getByRole('spinbutton').first()).toHaveText('18');
   });
 });
