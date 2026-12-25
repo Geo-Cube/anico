@@ -8,6 +8,7 @@ const status = {
   NOT_FOUND: 404,
   NOT_ACTIVE: 410,
   CONFLICT: 409,
+  HISTORY_FULL: 507,
   VERIFICATION_UNAVAILABLE: 503,
   CONTACT_UNAVAILABLE: 503,
 } satisfies Record<OfferErrorCode, number>;

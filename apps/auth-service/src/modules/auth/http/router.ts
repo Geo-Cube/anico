@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   AuthProviderSchema,
   CreateTestAccountSchema,
+  type AccountDeletion,
   type ConnectionStartResponse,
   type LoginErrorCode,
   type ProvidersResponse,
@@ -14,6 +15,8 @@ import type { AuthService } from '../application/auth.js';
 import { equalSecret } from '../application/auth.js';
 import { AuthError, type Provider } from '../domain/auth.js';
 import type { IdentitySigner } from '../infrastructure/signer.js';
+import type { AccountDeletionService } from '../application/account-deletion.js';
+import type { DeletionRequest } from '../domain/account-deletion.js';
 import type { DevelopmentAuthService } from '../application/development.js';
 import type { TestAccountService } from '../application/test-accounts.js';
 import { developmentRouter } from './development-router.js';
@@ -44,8 +47,13 @@ function publicLoginError(error: unknown, cancelled: boolean): LoginErrorCode {
       return 'LOGIN_FAILED';
   }
 }
+const accountDeletion = (request: DeletionRequest): AccountDeletion => ({
+  requestedAt: request.requestedAt.toISOString(),
+  scheduledFor: request.scheduledFor.toISOString(),
+});
 export function authRouter(options: {
   service: AuthService;
+  accountDeletion: AccountDeletionService;
   signer: IdentitySigner;
   publicOrigin: string;
   gatewayKey: string;
@@ -103,21 +111,17 @@ export function authRouter(options: {
         sessionName,
       }),
     );
+  /** Cookie session with CSRF; delegated local tokens never manage accounts. */
+  async function browserMutation(req: Request) {
+    if (req.get('x-anico-development-token'))
+      throw new AuthError(403, 'ACCOUNT_MANAGEMENT_REQUIRES_BROWSER');
+    const token = cookies(req)[sessionName];
+    const current = await service.authenticate(token);
+    service.csrf(current.session, req.headers.origin, req.get('x-csrf-token'));
+    return { token: token!, current };
+  }
   if (options.testAccounts) {
     const testAccounts = options.testAccounts;
-    /** Cookie session with CSRF; delegated local tokens never switch accounts. */
-    const browserMutation = async (req: Request) => {
-      if (req.get('x-anico-development-token'))
-        throw new AuthError(403, 'ACCOUNT_MANAGEMENT_REQUIRES_BROWSER');
-      const token = cookies(req)[sessionName];
-      const current = await service.authenticate(token);
-      service.csrf(
-        current.session,
-        req.headers.origin,
-        req.get('x-csrf-token'),
-      );
-      return token;
-    };
     router.get('/test-accounts', async (req, res) => {
       if (req.get('x-anico-development-token'))
         throw new AuthError(403, 'ACCOUNT_MANAGEMENT_REQUIRES_BROWSER');
@@ -126,12 +130,12 @@ export function authRouter(options: {
       } satisfies TestAccountsResponse);
     });
     router.post('/test-accounts', async (req, res) => {
-      const token = await browserMutation(req);
+      const { token } = await browserMutation(req);
       const input = CreateTestAccountSchema.parse(req.body);
       res.status(201).json(await testAccounts.create(token, input));
     });
     router.post('/test-accounts/return', async (req, res) => {
-      const token = await browserMutation(req);
+      const { token } = await browserMutation(req);
       const own = await testAccounts.returnToOwn(
         token,
         cookies(req)[returnName],
@@ -143,7 +147,7 @@ export function authRouter(options: {
       res.sendStatus(204);
     });
     router.post('/test-accounts/:userId/session', async (req, res) => {
-      const token = await browserMutation(req);
+      const { token } = await browserMutation(req);
       const userId = z.uuid().parse(req.params.userId);
       const opened = await testAccounts.switchTo(token, userId);
       res.setHeader('Set-Cookie', [
@@ -173,7 +177,14 @@ export function authRouter(options: {
       req.query.returnTo === undefined
         ? undefined
         : z.string().max(160).parse(req.query.returnTo);
-    const login = await service.begin(provider, returnTo);
+    const current = cookies(req);
+    const login = await service.begin(
+      provider,
+      returnTo,
+      [current[sessionName], current[returnName]].filter(
+        (token) => token !== undefined,
+      ),
+    );
     res.setHeader(
       'Set-Cookie',
       cookie(loginName, login.browser, 600, provider === 'apple'),
@@ -181,15 +192,20 @@ export function authRouter(options: {
     res.redirect(302, login.url);
   });
   router.post('/connections/:provider', async (req, res) => {
-    if (req.get('x-anico-development-token'))
-      throw new AuthError(403, 'ACCOUNT_MANAGEMENT_REQUIRES_BROWSER');
     const provider = providerSchema.parse(req.params.provider);
-    const token = cookies(req)[sessionName];
-    const current = await service.authenticate(token);
-    service.csrf(current.session, req.headers.origin, req.get('x-csrf-token'));
-    const login = await service.beginLink(provider, token!);
+    const { token } = await browserMutation(req);
+    const login = await service.beginLink(provider, token);
     res.setHeader('Set-Cookie', cookie(loginName, login.browser, 600));
     res.json({ url: login.url } satisfies ConnectionStartResponse);
+  });
+  router.post('/account/deletion', async (req, res) => {
+    const { current } = await browserMutation(req);
+    res.json(accountDeletion(await options.accountDeletion.request(current)));
+  });
+  router.delete('/account/deletion', async (req, res) => {
+    const { current } = await browserMutation(req);
+    await options.accountDeletion.cancel(current);
+    res.sendStatus(204);
   });
   async function callback(req: Request, res: Response) {
     const fields =
@@ -227,12 +243,16 @@ export function authRouter(options: {
       const old = cookies(req)[sessionName];
       if (old) await service.logout(old);
       // A fresh login replaces a test account session including its return path.
+      // After a cross-site callback (Apple) the return cookie is not visible here,
+      // but the login attempt already revoked the session it points to.
       const returning = cookies(req)[returnName];
       if (returning) await service.logout(returning);
       res.setHeader('Set-Cookie', [
         cookie(sessionName, result.token, options.sessionSeconds),
         cookie(loginName, '', 0),
-        ...(returning ? [cookie(returnName, '', 0)] : []),
+        ...(returning || req.method === 'POST'
+          ? [cookie(returnName, '', 0)]
+          : []),
       ]);
       res.redirect(303, publicOrigin + result.returnTo);
     } catch (error) {
@@ -266,6 +286,9 @@ export function authRouter(options: {
       linkedProviders: await service.linkedProviders(result.user.userId),
       canManageAccounts: !result.native && !result.session.testAccount,
       ...testAccount,
+      ...(!result.native && result.deletion
+        ? { accountDeletion: accountDeletion(result.deletion) }
+        : {}),
     } satisfies Session);
   });
   router.post('/logout', async (req, res) => {

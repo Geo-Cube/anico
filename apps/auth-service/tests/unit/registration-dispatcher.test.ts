@@ -2,18 +2,18 @@ import { UserRegisteredEventSchema } from '@anico/shared-schemas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
-import { registrationDispatcher } from '../../src/modules/auth/application/registration-dispatcher.js';
+import { registrationDispatcher } from '../../src/modules/auth/application/event-dispatcher.js';
 import type {
-  RegistrationClaim,
-  RegistrationOutbox,
-} from '../../src/modules/auth/domain/registration-outbox.js';
+  OutboxClaim,
+  EventOutbox,
+} from '../../src/modules/auth/domain/event-outbox.js';
 
 const now = new Date('2026-11-06T12:00:00.000Z');
 
 function setup(options: { now?: () => Date } = { now: () => now }) {
   const userId = randomUUID();
   const eventId = randomUUID();
-  const claim: RegistrationClaim = {
+  const claim: OutboxClaim = {
     userId,
     eventId,
     lockToken: randomUUID(),
@@ -28,12 +28,10 @@ function setup(options: { now?: () => Date } = { now: () => now }) {
     },
   };
   const outbox = {
-    claim: vi.fn<RegistrationOutbox['claim']>().mockResolvedValue(null),
-    published: vi.fn<RegistrationOutbox['published']>().mockResolvedValue(true),
-    retry: vi.fn<RegistrationOutbox['retry']>().mockResolvedValue(undefined),
-    invalid: vi
-      .fn<RegistrationOutbox['invalid']>()
-      .mockResolvedValue(undefined),
+    claim: vi.fn<EventOutbox['claim']>().mockResolvedValue(null),
+    published: vi.fn<EventOutbox['published']>().mockResolvedValue(true),
+    retry: vi.fn<EventOutbox['retry']>().mockResolvedValue(undefined),
+    invalid: vi.fn<EventOutbox['invalid']>().mockResolvedValue(undefined),
   };
   const publisher = {
     publish: vi.fn().mockResolvedValue(undefined),

@@ -92,6 +92,7 @@ describe('OpenAPI document of animal-service', () => {
             findActive: () => Promise.resolve([]),
             load: unused,
             append: unused,
+            historyFull: unused,
             listByOwner: unused,
             findOwned: unused,
             withdraw: unused,

@@ -65,7 +65,7 @@ const logDirectory = join(import.meta.dirname, '..', '..', 'stack-logs');
 
 /** Volání API přes gateway s relací účtu; mutace nesou Origin a CSRF jako frontend. */
 export type GatewayApi = (
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH',
   path: string,
   body?: FormData | Record<string, unknown>,
 ) => Promise<Response>;
@@ -96,6 +96,9 @@ function gatewayApi(baseURL: string, session: SeededSession): GatewayApi {
 export interface SeededBreeder {
   page: Page;
   fullName: string;
+  email: string;
+  /** Název stanice ze žádosti o ověření (u `verified: false` se nepodává). */
+  stationName: string;
   userId: string;
   api: GatewayApi;
 }
@@ -191,6 +194,7 @@ export const test = base.extend<
     await use(async ({ familyName, verified = true }) => {
       const givenName = 'Jana';
       const family = `${familyName} ${randomUUID().slice(0, 8)}`;
+      const stationName = `Stanice ${family}`;
       const user = await seedUser(authDatabase, {
         givenName,
         familyName: family,
@@ -204,7 +208,7 @@ export const test = base.extend<
         form.append('firstName', givenName);
         form.append('lastName', family);
         form.append('emailAddress', user.email);
-        form.append('breedingStationName', `Stanice ${family}`);
+        form.append('breedingStationName', stationName);
         form.append('breedingStationNumber', `CZ-${randomUUID().slice(0, 8)}`);
         form.append(
           'breedingStationCertificate',
@@ -248,6 +252,8 @@ export const test = base.extend<
       return {
         page,
         fullName: `${givenName} ${family}`,
+        email: user.email,
+        stationName,
         userId: user.userId,
         api,
       };

@@ -35,6 +35,7 @@ Správce doručování registrací: [broker, publisher a budoucí animal consume
 | Pochopit stack a infrastrukturu            | [Přehled pro tým](PREHLED-PRO-TYM.md)     |
 | Zjistit, co se nasazuje                    | [Nasazování](NASAZOVANI.md)               |
 | Spravovat dev deployment a rollback        | [Dev nasazení](DEV-NASAZENI.md)           |
+| Osobní údaje, retence a smazání účtu       | [Osobní údaje](OSOBNI-UDAJE.md)           |
 | Řešit únik tokenu nebo hesla               | [Secrets](SECRETS.md)                     |
 
 **Pouze správce:** [infrastruktura](../infrastructure/README.md),

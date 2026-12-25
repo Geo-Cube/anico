@@ -157,6 +157,7 @@ describe('breeder.verified mezi breeder-service a animal-service', () => {
       // animal-service: konfigurace jako server.ts (ANIMAL_VERIFICATION_BROKER_FILE)
       consumer = await configuredVerificationConsumer({
         file: broker.files.animalConsumer,
+        required: true,
         project: stack.animal.verification.project,
         logger,
       });
@@ -238,6 +239,7 @@ describe('breeder.verified mezi breeder-service a animal-service', () => {
     });
     consumer ??= await configuredVerificationConsumer({
       file: broker.files.animalConsumer,
+      required: true,
       project: stack.animal.verification.project,
       logger,
     });

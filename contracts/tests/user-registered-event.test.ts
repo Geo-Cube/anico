@@ -11,9 +11,9 @@ import {
   SessionSchema,
   UserRegisteredEventSchema,
 } from '@anico/shared-schemas';
-import { registrationDispatcher } from '../../apps/auth-service/src/modules/auth/application/registration-dispatcher.js';
+import { registrationDispatcher } from '../../apps/auth-service/src/modules/auth/application/event-dispatcher.js';
 import { natsRegistrationPublisher } from '../../apps/auth-service/src/modules/auth/infrastructure/nats-registration-publisher.js';
-import { mongoRegistrationOutbox } from '../../apps/auth-service/src/modules/auth/infrastructure/registration-outbox.js';
+import { mongoRegistrationOutbox } from '../../apps/auth-service/src/modules/auth/infrastructure/event-outbox.js';
 import { devRegistrationStream } from '../../infrastructure/src/dev-events.js';
 import {
   startDevEventsBroker,
@@ -44,7 +44,6 @@ describe('user.registered v1 z auth-service', () => {
     );
     const dispatcher = registrationDispatcher({
       outbox: mongoRegistrationOutbox(stack.connections.auth),
-      // configuredRegistrationPublisher povoluje jen adresu dev sběrnice; credentials jsou tytéž
       publisher: natsRegistrationPublisher({
         server: broker.server,
         user: 'auth-publisher',

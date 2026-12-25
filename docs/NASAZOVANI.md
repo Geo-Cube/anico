@@ -5,10 +5,12 @@
 | Lokální vývoj  | `127.0.0.1:5173`; backend podle služby | Tvůj počítač                                    | Tři vývojové režimy       |
 | Týmový dev     | `https://dev.anico.online`             | GitHub Access; aplikační login Google/Microsoft | Frontend + čtyři backendy |
 | Správa Coolify | `https://admin.anico.online`           | Schválený GitHub účet a Coolify role            | Běží                      |
-| Produkce       | `https://anico.online`                 | Má být veřejná                                  | Zatím nenasazená          |
+| Produkce       | `https://anico.online`                 | Má být veřejná                                  | Připravená, nenasazená    |
 
 **Workflow automatického dev nasazení je součástí CI.** Spouští se po pushi do
-`dev`, jen pokud projdou povinné kontroly a publikování images. Červené CI
+`dev`, jen pokud projdou povinné kontroly a publikování images. Produkce se
+nasazuje jen ručně workflow **Deploy production** z `main` a po schválení. Součástí publikování je
+sken images; opravitelná zranitelnost HIGH/CRITICAL release zastaví. Červené CI
 ponechá předchozí release; samotné publikování image do GHCR není nasazení.
 
 ## Vývojář
@@ -19,7 +21,7 @@ Týmový dev používá společnou DB. Lokální `dev:frontend` volá jeho API;
 `dev:backend -- --service animal` používá osobní DB. `dev:fullstack -- --service animal`
 přepne jen animal API na lokální službu s osobní DB, ostatní API zůstanou na devu.
 Jméno služby a její lokální port určuje workspace; `--service` je povinný.
-[Lokální přihlášení](LOKALNI-PRIHLASENI.md), odpovídající auth-service i gateway runtime 3 jsou nasazené a ověřené. Při obnově musí zůstat kompatibilní verze klienta, serveru a gateway.
+[Lokální přihlášení](LOKALNI-PRIHLASENI.md), odpovídající auth-service i gateway jsou nasazené a ověřené. Při obnově musí zůstat kompatibilní verze klienta, serveru a gateway.
 GitHub Access řeší týmový vstup, nikoli oprávnění uživatele k chráněnému API.
 
 ## Co spravujeme
@@ -46,4 +48,4 @@ potřebuje odpovídající cloudové routování; neznámé `/api/...` vrací 40
 
 **Pouze správce:** [nastavení devu a rollback](DEV-NASAZENI.md),
 [obnova infrastruktury](../infrastructure/RECOVERY.md).
-Produkce, monitoring a zálohy: [zbývající práce](../infrastructure/NEXT-STEPS.md).
+[Zavedení a provoz produkce](PRODUKCE.md); monitoring a zálohy: [zbývající práce](../infrastructure/NEXT-STEPS.md).

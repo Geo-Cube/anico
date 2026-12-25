@@ -55,6 +55,8 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 
 ## 3. Začleněno do `dev`, nasazení a průchod neověřené
 
+- **Smazání účtu a osobních údajů** – připraveno ve větvi, nenasazeno: žádost v Můj účet se sedmidenní lhůtou, událost
+  `user.deleted` smaže data v breeder-service a animal-service ([osobní údaje](OSOBNI-UDAJE.md)). Zálohy a potvrzení lhůty zbývají.
 - **Sjednocení s aktuální byznys analýzou** – [PR #68](https://github.com/Geo-Cube/anico/pull/68), začleněno do `dev`:
   - zvíře s jakoukoli nabídkou nelze smazat (409 `Animal has offers`, [ADR-0008](adr/0008-nabidky-vnorene-ve-zvireti.md) Změny);
   - stažení nabídky používá příznak `withdrawn`; přechodová verze dočasně zachovává a zapisuje `withdrawnAt`
@@ -131,14 +133,15 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
   APPROVED doklad po změně čipu/druhu/plemene (2), pole pro chovatele koní (3), limity souborů (7 –
   implementace zvolila vlastní hodnoty, potvrdit). Body 6 (403/404) a 8 (zakládání adminů, `reviewedBy`)
   jsou vyřešené implementací; dokument je zatím neoznačuje.
-- Doba uchování certifikátů a osobních údajů (GDPR) a jejich mazání (O6) – nutné před produkcí.
+- Právní potvrzení zvolené [retence osobních údajů](OSOBNI-UDAJE.md) (O6): údaje po dobu účtu, po žádosti o smazání pryč
+  do 30 dnů. Implementované, nenasazené.
 - Chybí původní analytické podklady v repozitáři (`docs/business/`, O15).
 
 Odloženo dle domluvy:
 
 - **Apple** přihlášení.
-- **Produkce:** veřejná `anico.online`, samostatné DB/secrets a schvalované nasazení.
-- **Provoz produkce:** limity prostředků, monitoring/upozornění a domluvené aktualizace (monitoring devu běží, § 1).
+- **Produkce:** předpis je připravený v kódu, nic z něj není nasazené ani ověřené naživo. Pořadí kroků správce:
+  [zavedení produkce](PRODUKCE.md). Limity prostředků jsou nezměřené výchozí hodnoty.
 - **Zálohy a test úplné obnovy** DB, souborů a Coolify, včetně šifrované kopie IaC state a secrets mimo Mac/VPS.
   Před prvními skutečnými produkčními daty.
 

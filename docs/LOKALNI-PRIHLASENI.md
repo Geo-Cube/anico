@@ -64,7 +64,7 @@ Token nikam nekopíruj. Přímý backendový port zůstává pro chráněné rou
 
 - **Odhlásit se** v lokálním UI zruší vývojovou relaci; přihlášení na cloudovém devu ponechá.
 - **Ctrl+C** zastaví procesy a pokusí se odvolat vývojovou relaci. Tokeny se neukládají do souborů.
-- Po restartu příkazu nebo vypršení relace se přihlas znovu. Platnost je nejvýše 8 hodin a nepřesáhne platnost relace, kterou jsi vývoj povolil.
+- Po restartu příkazu nebo vypršení relace se přihlas znovu. Platnost je nejvýše 8 hodin a skončí spolu s relací, kterou jsi vývoj povolil – i když se v prohlížeči odhlásíš nebo přihlásíš znovu.
 - `CSRF_REJECTED` při potvrzování: spusť nové přihlášení z lokálního UI, nepoužívej starý formulář. Oprava formuláře je nasazená v PR #23; CSRF kontrola zůstává zapnutá.
 - 401: přihlas se. 403 po přihlášení: ověř roli nebo vlastnictví daného záznamu.
 - Chybějící API nebo zastavený lokální backend se nepřepne na společná data.

@@ -1,8 +1,46 @@
 import { randomBytes } from 'node:crypto';
-import { secret, setSecret, pulumi } from './private-config.mjs';
-import { reconcileDatabaseCredentials } from '../src/dev-database.ts';
+import {
+  environmentArgument,
+  secret,
+  setSecret,
+  pulumi,
+} from './private-config.mjs';
+import {
+  reconcileDatabaseCredentials,
+  reconcileProdDatabaseCredentials,
+} from '../src/dev-database.ts';
+
+const generatePassword = () => randomBytes(32).toString('hex');
+const enable = (environment) =>
+  pulumi(
+    [
+      'config',
+      'set',
+      `${environment}DatabaseEnabled`,
+      '--stack',
+      'shared',
+      '--plaintext',
+    ],
+    'true\n',
+  );
 
 try {
+  const { environment, args } = environmentArgument();
+  if (args.length) throw new Error('Unexpected arguments');
+  if (environment === 'prod') {
+    setSecret(
+      'prodDatabaseCredentials',
+      reconcileProdDatabaseCredentials(
+        secret('prodDatabaseCredentials', true),
+        generatePassword,
+      ),
+    );
+    enable('prod');
+    console.log(
+      'Production database credentials prepared; existing passwords preserved. No values displayed.',
+    );
+    process.exit(0);
+  }
   let members = secret('devDatabaseMembers', true);
   if (!members) {
     const team = secret('coolifyTeam');
@@ -15,7 +53,7 @@ try {
   const credentials = reconcileDatabaseCredentials(
     members,
     secret('devDatabaseCredentials', true),
-    () => randomBytes(32).toString('hex'),
+    generatePassword,
   );
   setSecret('devDatabaseCredentials', credentials);
   // MONGODB_URI patřil vyřazené ukázkové službě; ze šifrované konfigurace se odstraní.
@@ -24,16 +62,13 @@ try {
     delete variables.dev.MONGODB_URI;
     setSecret('applicationVariables', variables);
   }
-  pulumi(
-    ['config', 'set', 'devDatabaseEnabled', '--stack', 'shared', '--plaintext'],
-    'true\n',
-  );
+  enable('dev');
   console.log(
     `Development database credentials prepared for ${credentials.developers.filter((member) => member.active).length} developers; existing passwords preserved. No values displayed.`,
   );
 } catch {
   console.error(
-    'Development database initialization failed. Review encrypted configuration locally; values suppressed.',
+    'Database initialization failed. Review encrypted configuration locally; values suppressed.',
   );
   process.exitCode = 1;
 }

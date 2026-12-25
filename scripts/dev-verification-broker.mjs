@@ -9,9 +9,9 @@ import { connect } from '@nats-io/transport-node';
 import { jetstreamManager } from '@nats-io/jetstream';
 import {
   devEventsConfiguration,
-  devBreederVerificationStream,
-  devAnimalVerificationConsumer,
+  eventStreams,
 } from '../infrastructure/src/dev-events.ts';
+import { reconcileEventStreams } from '../infrastructure/src/event-streams.ts';
 import { prepareTestBroker } from './prepare-test-broker.mjs';
 
 export async function startLocalVerificationBroker({
@@ -118,11 +118,7 @@ export async function startLocalVerificationBroker({
     }
     if (!connection) throw new Error('Local verification broker did not start');
     const manager = await jetstreamManager(connection, { timeout: 5000 });
-    await manager.streams.add(devBreederVerificationStream);
-    await manager.consumers.add(
-      devBreederVerificationStream.name,
-      devAnimalVerificationConsumer,
-    );
+    await reconcileEventStreams(manager, eventStreams);
     await connection.close();
     connection = undefined;
     return { environments, closed, close };

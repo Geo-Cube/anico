@@ -10,7 +10,7 @@ expected = {
     "coolify": ("coolify", {"coolify", settings["databaseNetwork"]}),
     "coolify-db": ("postgres", {settings["databaseNetwork"]}),
     "coolify-redis": ("redis", {settings["databaseNetwork"]}),
-    "coolify-proxy": ("proxy", {"coolify", "anico-dev-app"}),
+    "coolify-proxy": ("proxy", {"coolify", "anico-dev-app", "anico-prod-app", "anico-prod-gateway"}),
 }
 result = []
 for name, (image_key, networks) in expected.items():
@@ -20,8 +20,8 @@ for name, (image_key, networks) in expected.items():
     assert container["Config"]["Image"] == settings["images"][image_key], f"{name} image drift"
     actual_networks = set(container["NetworkSettings"]["Networks"])
     if name == 'coolify-proxy':
-        metadata = Path('/data/coolify/source/anico/dev-deployment-metadata.json')
-        allowed = networks | ({json.loads(metadata.read_text())['uuid']} if metadata.exists() else set())
+        metadata = [Path(f'/data/coolify/source/anico/{env}-deployment-metadata.json') for env in ('dev', 'prod')]
+        allowed = networks | {json.loads(path.read_text())['uuid'] for path in metadata if path.exists()}
         assert networks <= actual_networks <= allowed, 'Proxy network drift'
     else:
         assert actual_networks == networks, f"{name} network drift"

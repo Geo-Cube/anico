@@ -38,3 +38,13 @@ export function privateFile(path, value) {
   writeFileSync(path, value, { mode: 0o600 });
   chmodSync(path, 0o600);
 }
+
+/** Vyjme z argumentů `--environment dev|prod` (výchozí dev) a vrátí zbytek. */
+export function environmentArgument(args = process.argv.slice(2)) {
+  const index = args.indexOf('--environment');
+  if (index === -1) return { environment: 'dev', args };
+  const environment = args[index + 1];
+  if (environment !== 'dev' && environment !== 'prod')
+    throw new Error('Use --environment dev or --environment prod');
+  return { environment, args: args.toSpliced(index, 2) };
+}

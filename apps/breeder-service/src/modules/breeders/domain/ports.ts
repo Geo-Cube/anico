@@ -12,7 +12,9 @@ import type {
 } from './internal-types.js';
 
 export interface BreederRepository {
+  /** `null` i pro chovatele, jehož účet byl smazán. */
   findByBreederId(breederId: string): Promise<Breeder | null>;
+  /** U smazaného účtu profil znovu nezaloží a vyhodí `BreederNotFoundError`. */
   provision(input: NewBreeder): Promise<Breeder>;
   /** Úprava pouze před prvním podáním; podmíněný atomický zápis. */
   updateProfile(
@@ -47,6 +49,17 @@ export interface BreederRepository {
   countByVerificationStatus(): Promise<Record<VerificationStatus, number>>;
 }
 
+/** Smazání údajů zaniklého účtu; obě operace jsou idempotentní. */
+export interface BreederDataEraser {
+  /**
+   * Jedním zápisem nahradí profil, žádost i historii náhrobkem bez osobních údajů a vrátí
+   * soubory, které ještě zbývá smazat (i ty z předchozího přerušeného pokusu).
+   */
+  erase(breederId: string, now: Date): Promise<string[]>;
+  /** Potvrdí, že soubory z `erase` už neexistují. */
+  filesErased(breederId: string): Promise<void>;
+}
+
 export interface FileStorage {
   save(file: {
     content: Buffer;
@@ -58,6 +71,7 @@ export interface FileStorage {
     size: number;
     contentType: CertificateContentType;
   } | null>;
+  /** Idempotentní: chybějící soubor není chyba a dočistí i zbytky přerušeného smazání. */
   delete(fileReference: string): Promise<void>;
   getMetadata(
     fileReference: string,

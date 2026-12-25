@@ -11,6 +11,8 @@ import express from 'express';
 import { createApp } from '../../src/app.js';
 import { appointInitialOwner } from '../../src/modules/auth/infrastructure/appoint-owner.js';
 import { mongoAuthRepository } from '../../src/modules/auth/infrastructure/repository.js';
+import { createAccountDeletionService } from '../../src/modules/auth/application/account-deletion.js';
+import { mongoAccountDeletionRepository } from '../../src/modules/auth/infrastructure/account-deletion-repository.js';
 import {
   createAuthService,
   hash,
@@ -114,6 +116,11 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
     modules = authRouter({
       service,
       signer,
+      accountDeletion: createAccountDeletionService({
+        auth: service,
+        repository: mongoAccountDeletionRepository(connection),
+        now: () => now,
+      }),
       publicOrigin: origin,
       gatewayKey,
       sessionSeconds: 3600,
@@ -629,6 +636,38 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       .expect(200);
     expect(session.body.linkedProviders).toEqual(['apple']);
   });
+  it('revokes the replaced session even when the Apple callback carries no session cookie', async () => {
+    const previous = await login();
+    provider = 'apple';
+    subject = 'apple-user';
+    const start = await request(app)
+      .get('/login/apple')
+      .set('Cookie', previous.cookie)
+      .expect(302);
+    const state = new URL(start.headers.location!).searchParams.get('state')!;
+    // Starting a login alone must not sign the user out.
+    await request(app)
+      .get('/session')
+      .set('Cookie', previous.cookie)
+      .expect(200);
+    const finish = await request(app)
+      .post('/login/apple/callback')
+      .type('form')
+      .send({ state, code: 'apple-code' })
+      .set('Cookie', firstCookie(start))
+      .expect(303);
+    expect(finish.headers['set-cookie']).toContainEqual(
+      expect.stringMatching(/^__Host-anico-return=;/),
+    );
+    await request(app)
+      .get('/session')
+      .set('Cookie', previous.cookie)
+      .expect(401);
+    await request(app)
+      .get('/session')
+      .set('Cookie', firstCookie(finish))
+      .expect(200);
+  });
   it('turns malformed callbacks into fixed codes without consuming the pending login', async () => {
     const start = await request(app).get('/login/google').expect(302);
     const state = new URL(start.headers.location!).searchParams.get('state')!;
@@ -661,6 +700,15 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       logger: pino({ level: 'silent' }),
       isReady: () => true,
       modules: authRouter({
+        accountDeletion: createAccountDeletionService({
+          auth: createAuthService({
+            repository: repo,
+            providers: {},
+            publicOrigin: origin,
+            sessionSeconds: 3600,
+          }),
+          repository: mongoAccountDeletionRepository(connection),
+        }),
         service: createAuthService({
           repository: {
             ...repo,

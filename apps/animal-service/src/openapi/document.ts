@@ -943,6 +943,9 @@ export function openApiDocument(): JsonObject {
             ),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
+            '507': errorResponse(
+              'Historie nabídek zvířete dosáhla limitu velikosti – `{"error":"Animal offer history is full"}`.',
+            ),
           },
         },
       },
@@ -1190,6 +1193,9 @@ export function openApiDocument(): JsonObject {
             ),
             '500': responseRef('InternalError'),
             '503': responseRef('VerificationUnavailable'),
+            '507': errorResponse(
+              'Historie nabídek zvířete dosáhla limitu velikosti – `{"error":"Animal offer history is full"}`.',
+            ),
           },
         },
       },

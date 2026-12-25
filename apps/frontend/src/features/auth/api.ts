@@ -1,4 +1,5 @@
 import {
+  AccountDeletionSchema,
   ConnectionStartResponseSchema,
   ProvidersResponseSchema,
   SessionSchema,
@@ -62,6 +63,22 @@ export async function startConnection(
   if (target.hostname !== connectionHosts[provider])
     throw new Error('Unexpected provider redirect');
   return target.href;
+}
+
+/** Repeating the request keeps the original schedule. */
+export function requestAccountDeletion(session: Session) {
+  return apiRequest('/api/auth/account/deletion', {
+    method: 'POST',
+    csrfToken: session.csrfToken,
+    schema: AccountDeletionSchema,
+  });
+}
+
+export function cancelAccountDeletion(session: Session) {
+  return apiRequest('/api/auth/account/deletion', {
+    method: 'DELETE',
+    csrfToken: session.csrfToken,
+  });
 }
 
 export function loginUrl(provider: AuthProvider, returnTo?: SafeReturnPath) {

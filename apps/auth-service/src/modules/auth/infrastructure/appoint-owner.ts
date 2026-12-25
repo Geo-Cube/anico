@@ -26,6 +26,8 @@ export async function appointInitialOwner(
       fixture: { $ne: true },
       issuer: { $type: 'string' },
       subject: { $type: 'string' },
+      // The owner cannot be deleted, so a pending deletion must be cancelled first.
+      deletionRequest: { $exists: false },
     },
     {
       $addToSet: { roles: 'owner' },

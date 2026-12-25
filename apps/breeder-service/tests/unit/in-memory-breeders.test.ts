@@ -295,6 +295,7 @@ describe('inMemoryBreeders.resubmitVerification', () => {
         ...details,
         breedingStationCertificate: null,
         currentCertificateReference,
+        currentRevision: 1,
       });
 
     expect(await resubmit()).toBeNull(); // PENDING
@@ -343,6 +344,7 @@ describe('inMemoryBreeders.resubmitVerification', () => {
           fileReference: 'file-456',
         },
         currentCertificateReference: 'file-123',
+        currentRevision: 1,
       },
     );
 

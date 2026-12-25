@@ -1,5 +1,5 @@
 # Build from the repository root: docker build -f apps/frontend/Dockerfile .
-FROM node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 WORKDIR /app
 RUN npm install --global npm@11.6.0 --ignore-scripts --no-audit --no-fund
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -22,7 +22,9 @@ COPY packages/shared-schemas/catalogs ./packages/shared-schemas/catalogs
 RUN npm run build --workspace=@anico/shared-schemas \
     && npm run build --workspace=@anico/frontend
 
-FROM nginx:stable-alpine@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949 AS runtime
+FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
+# Security fixes released after the pinned base image.
+RUN apk upgrade --no-cache
 COPY apps/frontend/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/apps/frontend/dist /usr/share/nginx/html
 USER nginx

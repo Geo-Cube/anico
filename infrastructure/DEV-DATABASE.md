@@ -57,7 +57,7 @@ zůstává podporované. Nekopíruj přístup ke každé službě. Celé přidá
 
 Předpis: [dev-database.json](dev-database.json). MongoDB 8.0.34 je připnutá na digest,
 běží jako UID 999 s read-only root filesystemem a persistentním dev volume.
-WiredTiger cache je 0,5 GB. Explicitní per-thread allocator je neprodukční
+WiredTiger cache je 0,25 GB; limit paměti a CPU určuje [resource-limits.json](resource-limits.json). Explicitní per-thread allocator je neprodukční
 řešení kompatibility; nepřenášej jej automaticky do produkce.
 
 Kernel kontrolujeme podle skutečné upstream verze. Aktuálně je Ubuntu

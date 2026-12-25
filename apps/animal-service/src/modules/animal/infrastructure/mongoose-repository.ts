@@ -2,7 +2,7 @@ import type {
   AnimalDocumentsState,
   AssessmentStatus,
 } from '@anico/shared-schemas';
-import { Types, type Connection, type FilterQuery } from 'mongoose';
+import { Types, type Connection, type QueryFilter } from 'mongoose';
 import { documentsState } from '../../documents/domain/animal-documents.js';
 import type {
   AnimalPhoto,
@@ -39,7 +39,7 @@ const currentVersionIn = (statuses: readonly AssessmentStatus[]) => ({
  */
 function documentsStateFilter(
   state: AnimalDocumentsState,
-): FilterQuery<StoredAnimal> {
+): QueryFilter<StoredAnimal> {
   if (state === 'NOT_SUBMITTED')
     return { documents: { $not: currentVersionIn(DOCUMENTS_STATE_PRIORITY) } };
   const higher = DOCUMENTS_STATE_PRIORITY.slice(
@@ -110,11 +110,11 @@ export function mongooseAnimalRepository(
     async find(id) {
       const doc = await model
         .findById(id, PROFILE_WITH_DOCUMENT_STATUSES)
-        .lean();
+        .lean<StoredProfile>();
       return doc ? toRecord(doc) : null;
     },
     async list(ownerUserId, query) {
-      const filter: FilterQuery<StoredAnimal> = {
+      const filter: QueryFilter<StoredAnimal> = {
         ownerUserId,
         // výchozí seznam jen aktivní; `archived=true` jen archivovaná (filtr v DB kvůli kurzoru)
         active: query.archived === 'true' ? false : { $ne: false },
@@ -129,7 +129,7 @@ export function mongooseAnimalRepository(
         .find(filter, PROFILE_WITH_DOCUMENT_STATUSES)
         .sort({ _id: -1 })
         .limit(query.limit + 1)
-        .lean();
+        .lean<StoredProfile[]>();
       const items = docs.slice(0, query.limit).map(toRecord);
       return {
         items,
@@ -156,12 +156,12 @@ export function mongooseAnimalRepository(
             },
           },
           {
-            new: true,
+            returnDocument: 'after',
             runValidators: true,
             projection: PROFILE_WITH_DOCUMENT_STATUSES,
           },
         )
-        .lean();
+        .lean<StoredProfile>();
       return doc ? toRecord(doc) : null;
     },
     async deleteOwned(id, ownerUserId) {
@@ -226,7 +226,7 @@ export function mongooseAnimalRepository(
       if (doc) return toRecord(doc as unknown as StoredProfile);
       const current = await model
         .findOne({ _id: id, ownerUserId }, PROFILE_WITH_DOCUMENT_STATUSES)
-        .lean();
+        .lean<StoredProfile>();
       return current ? toRecord(current) : null;
     },
     async restore(id, ownerUserId) {
@@ -234,13 +234,16 @@ export function mongooseAnimalRepository(
         .findOneAndUpdate(
           { _id: id, ownerUserId, active: false },
           { $set: { active: true } },
-          { new: true, projection: PROFILE_WITH_DOCUMENT_STATUSES },
+          {
+            returnDocument: 'after',
+            projection: PROFILE_WITH_DOCUMENT_STATUSES,
+          },
         )
-        .lean();
+        .lean<StoredProfile>();
       if (doc) return toRecord(doc);
       const current = await model
         .findOne({ _id: id, ownerUserId }, PROFILE_WITH_DOCUMENT_STATUSES)
-        .lean();
+        .lean<StoredProfile>();
       return current ? toRecord(current) : null;
     },
   };

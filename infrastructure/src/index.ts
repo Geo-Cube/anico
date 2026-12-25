@@ -86,6 +86,7 @@ const edge = cloudflareSettings?.enabled
         : undefined,
       config.requireSecretObject<AccessMembers>('accessMembers'),
       config.getBoolean('devDeploymentApiEnabled') ?? false,
+      config.getBoolean('prodDeploymentApiEnabled') ?? false,
     )
   : undefined;
 export const tunnelId = edge?.tunnel.id ?? null;
@@ -96,6 +97,12 @@ export const devDeployClientId = edge?.deployment
   : null;
 export const devDeployClientSecret = edge?.deployment
   ? pulumi.secret(edge.deployment.token.clientSecret)
+  : null;
+export const prodDeployClientId = edge?.prodDeployment
+  ? pulumi.secret(edge.prodDeployment.token.clientId)
+  : null;
+export const prodDeployClientSecret = edge?.prodDeployment
+  ? pulumi.secret(edge.prodDeployment.token.clientSecret)
   : null;
 
 const databaseEnabled = config.getBoolean('devDatabaseEnabled') ?? false;

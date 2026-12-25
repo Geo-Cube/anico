@@ -8,11 +8,14 @@ import {
   type LoginAttempt,
   type Session,
 } from '../domain/auth.js';
+import type { DeletionRequest } from '../domain/account-deletion.js';
 export interface AuthenticatedSession {
   user: Identity;
   session: Session;
   /** Real account behind a test account session. */
   actor?: { identity: Identity; session: Session };
+  /** Requested deletion of the account, if any. */
+  deletion?: DeletionRequest;
 }
 export const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
@@ -59,7 +62,11 @@ export function createAuthService(options: {
       throw new AuthError(401, 'ACCOUNT_DISABLED');
     const link = session.testAccount;
     if (!link && !user.testAccount)
-      return { user: publicIdentity(user), session };
+      return {
+        user: publicIdentity(user),
+        session,
+        ...(user.deletionRequest ? { deletion: user.deletionRequest } : {}),
+      };
     if (!options.testAccountsEnabled || !link || !user.testAccount)
       throw new AuthError(401, 'ACCOUNT_DISABLED');
     const own = await repository.session(link.returnSessionHash, now());
@@ -91,6 +98,7 @@ export function createAuthService(options: {
     provider: Provider,
     link?: LoginAttempt['link'],
     returnTo?: string,
+    replacedTokens: string[] = [],
   ) {
     if (
       returnTo !== undefined &&
@@ -123,6 +131,7 @@ export function createAuthService(options: {
       expiresAt: new Date(now().getTime() + 600000),
       ...(link ? { link } : {}),
       ...(returnTo ? { returnTo } : {}),
+      ...(replacedTokens.length ? { replaces: replacedTokens.map(hash) } : {}),
     });
     return { url, browser };
   }
@@ -169,6 +178,8 @@ export function createAuthService(options: {
       authenticatedAt: now(),
     };
     await repository.createSession(hash(token), session);
+    for (const replaced of attempt.replaces ?? [])
+      await repository.revoke(replaced);
     return {
       token,
       session,
@@ -178,8 +189,8 @@ export function createAuthService(options: {
   }
   return {
     providers: Object.keys(providers) as Provider[],
-    begin: (provider: Provider, returnTo?: string) =>
-      begin(provider, undefined, returnTo),
+    begin: (provider: Provider, returnTo?: string, replacedTokens?: string[]) =>
+      begin(provider, undefined, returnTo, replacedTokens),
     linkedProviders: (userId: string) => repository.linkedProviders(userId),
     async beginLink(provider: Provider, token: string) {
       if (provider === 'apple')
@@ -226,6 +237,7 @@ export function createAuthService(options: {
       }
     },
     authenticate,
+    requireRecentLogin,
     csrf(
       session: { csrfToken: string },
       origin: string | undefined,

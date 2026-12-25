@@ -182,6 +182,9 @@ const requestIdParameter = {
 const adminSecurity = [{ identity: [] }];
 const adminNote = 'Vyžaduje roli `admin` nebo `owner`.';
 
+const DELETED_ACCOUNT =
+  'Účet byl smazán; opožděný požadavek profil znovu nezaloží – `{"error":"Not found"}`.';
+
 /** OpenAPI 3.1 dokument breeder-service sestavený ze sdílených Zod schémat. */
 export function openApiDocument(): JsonObject {
   return {
@@ -259,6 +262,7 @@ export function openApiDocument(): JsonObject {
               content: json(ref('MyAccount')),
             },
             '401': responseRef('Unauthorized'),
+            '404': errorResponse(DELETED_ACCOUNT),
             '500': responseRef('InternalError'),
           },
         },
@@ -282,6 +286,7 @@ export function openApiDocument(): JsonObject {
               ref('ValidationError'),
             ),
             '401': responseRef('Unauthorized'),
+            '404': errorResponse(DELETED_ACCOUNT),
             '409': errorResponse(
               'Profil již má žádost o ověření; current je aktuální účet.',
               ref('MyAccountConflict'),
@@ -323,6 +328,7 @@ export function openApiDocument(): JsonObject {
               { oneOf: [ref('ValidationError'), ref('Error')] },
             ),
             '401': responseRef('Unauthorized'),
+            '404': errorResponse(DELETED_ACCOUNT),
             '409': errorResponse(
               'Validní podání (mimo `RETURNED` včetně souboru) ve stavu `PENDING`, `APPROVED` nebo `REJECTED` (zamítnutí je konečné), nebo souběžná oprava už uspěla; `current` je aktuální účet.',
               ref('MyAccountConflict'),

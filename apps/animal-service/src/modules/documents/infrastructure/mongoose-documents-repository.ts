@@ -193,7 +193,7 @@ export function mongooseDocumentsRepository(
             $inc: { documentsRevision: 1 },
           },
           {
-            new: true,
+            returnDocument: 'after',
             timestamps: false,
             projection: { documents: { $elemMatch: { _id: documentId } } },
           },

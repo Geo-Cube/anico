@@ -3,9 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { generateKeyPairSync } from 'node:crypto';
+import { identitySigner } from '../../apps/auth-service/src/modules/auth/infrastructure/signer.ts';
+import { identityKeySet } from '../../infrastructure/src/dev-auth.ts';
 import {
   composeForRelease,
+  deploymentFor,
   deployRelease,
+  GATEWAY_RUNTIME_VERSION,
   readReleaseFiles,
   validateRelease,
 } from '../dev-deployment.mjs';
@@ -39,7 +44,11 @@ function coolifyStub(applicationsPerPoll, requests = []) {
   return async (url, options) => {
     requests.push({ url, ...options });
     if (url.endsWith('/__auth_ready'))
-      return { headers: new Headers({ 'X-Anico-Gateway-Version': '4' }) };
+      return {
+        headers: new Headers({
+          'X-Anico-Gateway-Version': GATEWAY_RUNTIME_VERSION,
+        }),
+      };
     if (url.includes('/__release/'))
       return { ok: true, json: async () => ({ revision, images }) };
     if (options.method !== 'GET') return { ok: true, json: async () => ({}) };
@@ -257,7 +266,11 @@ test('failed API responses do not expose response bodies or credentials', async 
       clientSecret: 'private-secret',
       fetchImpl: async (url) =>
         url.endsWith('/__auth_ready')
-          ? { headers: new Headers({ 'X-Anico-Gateway-Version': '4' }) }
+          ? {
+              headers: new Headers({
+                'X-Anico-Gateway-Version': GATEWAY_RUNTIME_VERSION,
+              }),
+            }
           : {
               ok: false,
               status: 403,
@@ -379,7 +392,7 @@ test('domain release routes animal and breeder behind the session gateway with o
     assert.match(service.labels[`${router}.rule`], new RegExp(`/api/${name}/`));
     assert.equal(
       service.labels[`${router}-health.middlewares`],
-      `anico-dev-${name}-prefix`,
+      `anico-public@file,anico-dev-${name}-prefix`,
     );
     assert.doesNotMatch(service.labels[`${router}-health.rule`], /PathPrefix/);
     assert.ok(
@@ -421,4 +434,160 @@ test('deployment refuses legacy gateway runtime before any API mutation', async 
   assert.equal(requests.length, 1);
   assert.ok(requests[0].url.endsWith('/__auth_ready'));
   assert.equal(requests[0].headers.Authorization, undefined);
+});
+
+/** Názvy routerů, služeb a middleware, které compose zakládá v Traefiku. */
+const traefikNames = (compose) =>
+  new Set(
+    Object.values(compose.services).flatMap((service) =>
+      Object.keys(service.labels)
+        .map((key) => /^traefik\.http\.(\w+\.[^.]+)\./.exec(key)?.[1])
+        .filter(Boolean),
+    ),
+  );
+
+test('prod compose has no dev or test features, networks, secrets or routes', () => {
+  const compose = composeForRelease(references, revision, 'prod');
+  const serialized = JSON.stringify(compose);
+  assert.doesNotMatch(
+    serialized,
+    /anico-dev|\/srv\/anico\/dev|dev\.anico|anico-api-dev|_DEVELOPMENT_|TEST_ACCOUNTS|JWKS_URL|apple/,
+  );
+  assert.doesNotMatch(
+    serialized,
+    /docs|openapi|development|test-accounts|jwks\.json\`|internal\/verify/,
+  );
+  assert.deepEqual(
+    Object.values(compose.networks).map(({ name }) => name),
+    [
+      'anico-prod-app',
+      'anico-prod-data',
+      'anico-prod-events',
+      'anico-prod-gateway',
+    ],
+  );
+  for (const { file } of Object.values(compose.secrets))
+    assert.match(file, /^\/srv\/anico\/prod\//);
+  for (const [name, service] of Object.entries(compose.services)) {
+    assert.equal(service.ports, undefined);
+    assert.equal(service.labels['com.anico.environment'], 'prod');
+    if (name === 'frontend') continue;
+    assert.equal(service.environment.APP_ENV, 'prod');
+    assert.equal(service.environment.LOG_LEVEL, 'info');
+    assert.equal(
+      service.environment.AUTH_ISSUER,
+      'https://anico.online/api/auth',
+    );
+    assert.equal(service.environment.AUTH_AUDIENCE, 'anico-api-prod');
+  }
+  assert.throws(() => composeForRelease(references, revision, 'staging'));
+});
+
+test('prod gateway reaches auth in a dedicated network and backends use pinned public keys', () => {
+  const { services, secrets } = composeForRelease(references, revision, 'prod');
+  assert.deepEqual(services.auth.networks.gateway, {
+    aliases: [deploymentFor('prod').gatewayAuthAlias],
+  });
+  // Coolify sítě s hodnotou null z mapového zápisu tiše zahodí.
+  for (const network of Object.values(services.auth.networks))
+    assert.ok(network.aliases.length);
+  assert.equal(
+    services.auth.labels['traefik.docker.network'],
+    'anico-prod-gateway',
+  );
+  for (const name of ['frontend', 'animal', 'breeder'])
+    assert.ok(!services[name].networks.includes('gateway'));
+  assert.equal(
+    secrets['identity-jwks'].file,
+    '/srv/anico/prod/applications/identity-jwks.json',
+  );
+  for (const name of ['animal', 'breeder']) {
+    assert.equal(
+      services[name].environment.AUTH_JWKS_FILE,
+      '/run/secrets/identity-jwks',
+    );
+    assert.ok(
+      services[name].secrets.some(({ target }) => target === 'identity-jwks'),
+    );
+    assert.equal(
+      services[name].labels[
+        `traefik.http.routers.anico-prod-${name}.middlewares`
+      ],
+      `anico-prod-session@file,anico-prod-${name}-prefix`,
+    );
+  }
+});
+
+test('dev and prod never share a Traefik router, service or middleware name', () => {
+  const dev = traefikNames(composeForRelease(references, revision));
+  const prod = traefikNames(composeForRelease(references, revision, 'prod'));
+  assert.equal(dev.size, prod.size);
+  assert.deepEqual(
+    [...dev].filter((name) => prod.has(name)),
+    [],
+  );
+});
+
+test('every public router drops client gateway headers; only auth keeps the session cookie', () => {
+  for (const [environment, prefix] of [
+    ['dev', 'anico'],
+    ['prod', 'anico-prod'],
+  ]) {
+    const { services } = composeForRelease(references, revision, environment);
+    const chain = (service, router) =>
+      services[service].labels[
+        `traefik.http.routers.anico-${environment}-${router}.middlewares`
+      ].split(',')[0];
+    assert.equal(chain('frontend', 'frontend'), `${prefix}-client-clear@file`);
+    assert.equal(chain('auth', 'auth'), `${prefix}-auth-entry@file`);
+    for (const name of ['animal', 'breeder']) {
+      assert.equal(chain(name, name), `${prefix}-session@file`);
+      assert.equal(chain(name, `${name}-health`), `${prefix}-public@file`);
+    }
+  }
+});
+
+test('prod release targets only its own API and refuses a mixed revision before any request', async () => {
+  const requests = [];
+  const images = validateRelease(references, revision);
+  const run = (items) =>
+    deployRelease({
+      environment: 'prod',
+      references: items,
+      revision,
+      ...credentials,
+      fetchImpl: coolifyStub([healthyApplications()], requests),
+      wait: async () => {},
+    });
+  const mixed = structuredClone(references);
+  mixed[2].revision = 'b'.repeat(40);
+  await assert.rejects(run(mixed), /mixed release/);
+  assert.equal(requests.length, 0);
+  await run(references);
+  assert.ok(
+    requests.every((x) =>
+      x.url.startsWith('https://deploy-prod.anico.online/'),
+    ),
+  );
+  const { docker_compose_raw: raw } = JSON.parse(
+    requests.find((x) => x.method === 'PATCH').body,
+  );
+  const compose = JSON.parse(Buffer.from(raw, 'base64'));
+  assert.equal(compose.services.auth.image, images['auth-service']);
+  assert.equal(compose.services.auth.environment.APP_ENV, 'prod');
+});
+
+test('published key set matches the keys auth-service signs with', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'anico-jwks-'));
+  try {
+    const signingKey = generateKeyPairSync('ec', {
+      namedCurve: 'prime256v1',
+    }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const file = join(directory, 'signing-key.pem');
+    writeFileSync(file, signingKey, { mode: 0o600 });
+    const signer = await identitySigner(file, 'https://issuer', 'audience');
+    assert.deepEqual(identityKeySet({ signingKey }), signer.jwks);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

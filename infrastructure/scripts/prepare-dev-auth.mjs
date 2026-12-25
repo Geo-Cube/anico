@@ -1,15 +1,22 @@
-import { readFileSync } from 'node:fs';
-import { secret, privateFile } from './private-config.mjs';
 import { createPrivateKey } from 'node:crypto';
-import { authProviderEnvironment } from '../src/dev-auth.ts';
+import { readFileSync } from 'node:fs';
+import { environmentArgument, secret, privateFile } from './private-config.mjs';
+import {
+  deploymentFor,
+  GATEWAY_RUNTIME_VERSION,
+} from '../../scripts/dev-deployment.mjs';
+import { authProviderEnvironment, identityKeySet } from '../src/dev-auth.ts';
+import { gatewayConfiguration } from '../src/gateway.ts';
 try {
-  const c = secret('devAuthCredentials', true);
+  const { environment } = environmentArgument();
+  const target = deploymentFor(environment);
+  const c = secret(`${environment}AuthCredentials`, true);
   if (!c) {
     console.log(JSON.stringify({ enabled: false }));
     process.exit(0);
   }
   if (
-    c.database?.username !== 'anico_auth_dev_app' ||
+    c.database?.username !== `anico_auth_${environment}_app` ||
     c.database.database !== 'anico_auth' ||
     !/^[a-f0-9]{64}$/.test(c.database.password) ||
     !/^[A-Za-z0-9_-]{43}$/.test(c.gatewayKey)
@@ -20,90 +27,48 @@ try {
     google: c.google,
     microsoft: c.microsoft,
   });
-  const root = new URL('../../.pulumi/dev-auth/', import.meta.url);
+  const root = new URL(`../../.pulumi/${environment}-auth/`, import.meta.url);
   privateFile(
     new URL('mongodb-uri', root),
-    `mongodb://${c.database.username}:${c.database.password}@anico-dev-mongodb:27017/anico_auth?authSource=anico_auth\n`,
+    `mongodb://${c.database.username}:${c.database.password}@anico-${environment}-mongodb:27017/anico_auth?authSource=anico_auth\n`,
   );
   privateFile(new URL('provider.env', root), providerEnv);
   privateFile(new URL('signing-key.pem', root), c.signingKey);
   privateFile(new URL('gateway-key', root), c.gatewayKey + '\n');
-  const meta = JSON.parse(
-    readFileSync(
-      new URL('../../.pulumi/dev-deployment/metadata.json', import.meta.url),
-      'utf8',
-    ),
-  );
-  if (!/^[a-zA-Z0-9-]{8,100}$/.test(meta.uuid))
-    throw new Error('Missing managed service');
+  if (target.production)
+    privateFile(
+      new URL('identity-jwks.json', root),
+      JSON.stringify(identityKeySet(c)),
+    );
+  // Dev míří na kontejner spravované služby, prod na jméno ve vyhrazené síti gateway.
+  let authHost = target.gatewayAuthAlias;
+  if (!authHost) {
+    const { uuid } = JSON.parse(
+      readFileSync(
+        new URL('../../.pulumi/dev-deployment/metadata.json', import.meta.url),
+        'utf8',
+      ),
+    );
+    if (!/^[a-zA-Z0-9-]{8,100}$/.test(uuid))
+      throw new Error('Missing managed service');
+    authHost = `auth-${uuid}`;
+  }
   privateFile(
     new URL('gateway.json', root),
-    JSON.stringify({
-      http: {
-        routers: {
-          'anico-auth-runtime-ready': {
-            rule: 'Host(`deploy-dev.anico.online`) && Path(`/__auth_ready`) && Method(`GET`)',
-            entryPoints: ['http'],
-            service: 'noop@internal',
-            middlewares: ['anico-auth-runtime-version'],
-          },
-        },
-        middlewares: {
-          'anico-auth-runtime-version': {
-            headers: {
-              customResponseHeaders: {
-                'X-Anico-Gateway-Version': '4',
-                'Cache-Control': 'no-store',
-              },
-            },
-          },
-          'anico-session': {
-            chain: {
-              middlewares: [
-                'anico-gateway-proof',
-                'anico-session-check',
-                'anico-gateway-clear',
-              ],
-            },
-          },
-          'anico-gateway-proof': {
-            headers: {
-              customRequestHeaders: { 'X-Anico-Gateway-Key': c.gatewayKey },
-            },
-          },
-          'anico-gateway-clear': {
-            headers: {
-              customRequestHeaders: {
-                'X-Anico-Gateway-Key': '',
-                'X-Anico-Development-Token': '',
-                // Relační cookie patří jen auth-service; business backend dostává JWT.
-                Cookie: '',
-              },
-            },
-          },
-          'anico-session-check': {
-            forwardAuth: {
-              address: `http://auth-${meta.uuid}:3000/internal/verify`,
-              trustForwardHeader: false,
-              authRequestHeaders: [
-                'Cookie',
-                'Origin',
-                'X-CSRF-Token',
-                'X-Anico-Gateway-Key',
-                'X-Anico-Development-Token',
-              ],
-              authResponseHeaders: ['X-Anico-Identity'],
-              maxResponseBodySize: 8192,
-            },
-          },
-        },
-      },
-    }),
+    JSON.stringify(
+      gatewayConfiguration({
+        environment,
+        gatewayKey: c.gatewayKey,
+        authHost,
+        deployHostname: target.apiHostname,
+        runtimeVersion: GATEWAY_RUNTIME_VERSION,
+      }),
+    ),
   );
   console.log(JSON.stringify({ enabled: true }));
 } catch {
   console.error(
-    'Dev auth preparation failed; private values suppressed. Check encrypted config and existing deployment metadata.',
+    'Auth preparation failed; private values suppressed. Check encrypted config and existing deployment metadata.',
   );
   process.exitCode = 1;
 }

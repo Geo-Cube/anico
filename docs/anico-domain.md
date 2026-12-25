@@ -23,6 +23,7 @@ Odkazuj se na ID: `UC-01`, `UC-03/A3`, `WF 05`, `US-02`.
 - Admin práva zajišťuje správa uživatelů. **Schválení chovatelského účtu admin práva nepřiděluje.**
 - Vlastníka a admina systém určuje **z přihlášení**, nikdy z payloadu požadavku (`breeder_id` u zvířete se přebírá z identity).
 - Oprávnění se kontroluje při: otevření stránky/endpointu, práci se souborem (čtení, stažení, smazání), každé změně dat. Při každém čtení i zápisu.
+- **Smazání účtu:** přihlášený uživatel o něj požádá v Můj účet a sedm dní ho může zrušit. Potom se nevratně smaže profil, žádost, zvířata, doklady, fotografie, nabídky i odeslané poptávky; platí i pro zvíře s nabídkou. Vlastník (`owner`) účet takto smazat nemůže. Viz [osobní údaje](OSOBNI-UDAJE.md).
 - Po odhlášení nové přihlášení + nová kontrola práv.
 
 ## 3. Stavy účtu a dostupnost funkcí

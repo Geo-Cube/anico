@@ -2,7 +2,13 @@
   hosts: anico
   become: true
   gather_facts: false
+  vars:
+    # Prostředí: výchozí dev, produkce jen výslovně přes `--extra-vars anico_target=prod`.
+    anico_environment_name: '{{ anico_target | default("dev") }}'
   pre_tasks:
+    - name: Accept only a known environment
+      ansible.builtin.assert:
+        that: anico_environment_name in ['dev', 'prod']
     - name: Prepare encrypted auth inputs locally
       ansible.builtin.command:
         argv:
@@ -11,6 +17,8 @@
             --import,
             tsx,
             '{{ playbook_dir }}/../scripts/prepare-dev-auth.mjs',
+            --environment,
+            '{{ anico_environment_name }}',
           ]
         chdir: '{{ playbook_dir }}/..'
       delegate_to: localhost
@@ -22,7 +30,7 @@
       ansible.builtin.meta: end_play
       when: not (anico_auth_prepared.stdout | from_json).enabled
   tasks:
-    - name: Require healthy event broker before advertising gateway runtime 4
+    - name: Require healthy event broker before advertising the gateway runtime
       ansible.builtin.command:
         argv:
           [
@@ -30,7 +38,7 @@
             inspect,
             --format,
             '{{ "{{.State.Health.Status}}" }}',
-            anico-dev-events,
+            'anico-{{ anico_environment_name }}-events',
           ]
       register: anico_auth_broker_health
       changed_when: false
@@ -40,8 +48,8 @@
         path: '{{ item }}'
       loop:
         [
-          /srv/anico/dev/events/stream-ready.json,
-          /srv/anico/dev/auth/secrets/registration-broker.json,
+          '/srv/anico/{{ anico_environment_name }}/events/stream-ready.json',
+          '/srv/anico/{{ anico_environment_name }}/auth/secrets/registration-broker.json',
         ]
       register: anico_auth_broker_files
     - name: Require configured stream and scoped credentials
@@ -58,6 +66,8 @@
             tsx,
             '{{ playbook_dir }}/../scripts/configure-dev-events.mjs',
             '{{ inventory_hostname }}',
+            --environment,
+            '{{ anico_environment_name }}',
             --verify,
           ]
         chdir: '{{ playbook_dir }}/..'
@@ -66,13 +76,14 @@
       changed_when: false
       no_log: true
       when: not ansible_check_mode
-    - name: Create private auth runtime directory
+    - name: Create private auth and application runtime directories
       ansible.builtin.file:
-        path: /srv/anico/dev/auth/secrets
+        path: '/srv/anico/{{ anico_environment_name }}/{{ item }}/secrets'
         state: directory
         owner: root
         group: root
         mode: '0700'
+      loop: [auth, applications]
     - name: Find the managed tunnel identity
       ansible.builtin.command:
         argv:
@@ -115,6 +126,12 @@
           (item.stdout | from_json | dict2items | map(attribute="value.GlobalIPv6Address") | reject("equalto", "") | list | length)) > 0
       loop: '{{ anico_auth_proxy_networks.results }}'
       tags: [proxy-trust]
+    - name: Require the proxy in the dedicated production gateway network
+      ansible.builtin.assert:
+        that: "'anico-prod-gateway' in (anico_auth_proxy_networks.results[0].stdout | from_json)"
+        fail_msg: Apply deploy:coolify first; it attaches the shared proxy to the production networks.
+      when: anico_environment_name == 'prod'
+      tags: [proxy-trust]
     - name: Collect exact trusted proxy host addresses
       ansible.builtin.set_fact:
         anico_auth_proxy_v4: '{{ anico_auth_proxy_networks.results | map(attribute="stdout") | map("from_json") | map("dict2items") | flatten | map(attribute="value.IPAddress") | reject("equalto", "") | unique | list }}'
@@ -127,25 +144,33 @@
     - name: Install nonsecret exact proxy allowlist for the next auth release
       ansible.builtin.copy:
         content: '{{ ((anico_auth_proxy_v4 | map("regex_replace", "$", "/32") | list) + (anico_auth_proxy_v6 | map("regex_replace", "$", "/128") | list)) | join(",") }}'
-        dest: /srv/anico/dev/auth/trusted-proxy-cidrs
+        dest: '/srv/anico/{{ anico_environment_name }}/auth/trusted-proxy-cidrs'
         owner: root
         group: root
         mode: '0444'
       tags: [proxy-trust]
     - name: Install auth-only runtime secrets
       ansible.builtin.copy:
-        src: '{{ playbook_dir }}/../../.pulumi/dev-auth/{{ item }}'
-        dest: '/srv/anico/dev/auth/secrets/{{ item }}'
+        src: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-auth/{{ item }}'
+        dest: '/srv/anico/{{ anico_environment_name }}/auth/secrets/{{ item }}'
         owner: '1000'
         group: '1000'
         mode: '0400'
       loop: [mongodb-uri, provider.env, signing-key.pem, gateway-key]
       no_log: true
+    - name: Install the public identity keys for the production backends
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../.pulumi/prod-auth/identity-jwks.json'
+        dest: /srv/anico/prod/applications/identity-jwks.json
+        owner: root
+        group: root
+        mode: '0444'
+      when: anico_environment_name == 'prod'
     - name: Install private session verification middleware
       ansible.builtin.copy:
-        src: '{{ playbook_dir }}/../../.pulumi/dev-auth/gateway.json'
+        src: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-auth/gateway.json'
         # Directory discovery ignores .json; JSON content is valid YAML.
-        dest: /data/coolify/proxy/dynamic/anico-session.yaml
+        dest: '/data/coolify/proxy/dynamic/{{ "anico-prod-session" if anico_environment_name == "prod" else "anico-session" }}.yaml'
         owner: root
         group: root
         mode: '0600'
@@ -154,3 +179,4 @@
       ansible.builtin.file:
         path: /data/coolify/proxy/dynamic/anico-session.json
         state: absent
+      when: anico_environment_name == 'dev'

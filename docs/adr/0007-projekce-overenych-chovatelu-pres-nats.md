@@ -117,3 +117,11 @@ Repozitář nepoužívá vícedokumentové MongoDB transakce ani replica set.
   releasu použij [společný bod obnovy DB a JetStreamu](../DEV-NASAZENI.md#obnova-předchozího-celého-releasu-po-migracích-pr-68).
   Při opravě dopředu ztracenou zprávu napraví nové zařazení do outboxu daného chovatele s novým `eventId`,
   nikoli reset consumeru.
+
+## Změny 25. 12. 2026 (smazání účtu)
+
+- Smazání účtu projekci odstraní a náhrobek v `deletedUsers` zabrání opožděné nebo znovu přehrané
+  `breeder.verified` ji obnovit ([ADR-0011](0011-smazani-uctu-udalosti-user-deleted.md)). Ostatní důvody
+  odnětí ověření dál zavedené nejsou.
+- Stream drží události nejvýš 21 dní. Úplnou projekci už proto nejde obnovit replayem streamu (bod 6);
+  je potřeba záloha nebo nové zařazení schválení do outboxu breeder-service.

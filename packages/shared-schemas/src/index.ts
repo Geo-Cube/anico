@@ -223,6 +223,8 @@ export {
   TestAccountSchema,
   TestAccountsResponseSchema,
   CreateTestAccountSchema,
+  AccountDeletionSchema,
+  type AccountDeletion,
   type AuthProvider,
   type ProvidersResponse,
   type Session,
@@ -241,6 +243,15 @@ export {
   type UserRegisteredData,
   type UserRegisteredEvent,
 } from './registration.js';
+
+export {
+  ANIMAL_USER_DELETIONS_CONSUMER,
+  BREEDER_USER_DELETIONS_CONSUMER,
+  USER_DELETED_SUBJECT,
+  USER_DELETIONS_STREAM,
+  UserDeletedEventSchema,
+  type UserDeletedEvent,
+} from './user-deletion.js';
 
 export {
   ANIMAL_VERIFIED_BREEDERS_CONSUMER,

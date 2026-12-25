@@ -7,12 +7,25 @@ import {
   natsVerificationPublisher,
 } from '../../src/modules/breeders/infrastructure/nats-verification-publisher.js';
 
+it('refuses to start in production without the broker file', () => {
+  expect(() => configuredVerificationPublisher({ APP_ENV: 'prod' })).toThrow(
+    'BREEDER_VERIFICATION_BROKER_FILE is required',
+  );
+  expect(() =>
+    configuredVerificationPublisher({
+      APP_ENV: 'prod',
+      BREEDER_VERIFICATION_BROKER_FILE: join(tmpdir(), 'anico-missing.json'),
+    }),
+  ).toThrow('Invalid verification broker credentials; private values hidden');
+});
+
 it('accepts the private broker or an exact loopback endpoint, never a remote development override', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'anico-broker-config-'));
   const file = join(directory, 'broker.json');
   try {
     for (const server of [
       'nats://anico-dev-events:4222',
+      'nats://anico-prod-events:4222',
       'nats://127.0.0.1:34567',
     ]) {
       await writeFile(

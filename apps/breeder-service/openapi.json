@@ -84,6 +84,14 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "Účet byl smazán; opožděný požadavek profil znovu nezaloží – `{\"error\":\"Not found\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       },
@@ -118,6 +126,14 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "Účet byl smazán; opožděný požadavek profil znovu nezaloží – `{\"error\":\"Not found\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "409": {
             "description": "Profil již má žádost o ověření; current je aktuální účet.",
             "content": {
@@ -174,6 +190,14 @@
             }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "Účet byl smazán; opožděný požadavek profil znovu nezaloží – `{\"error\":\"Not found\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
           "409": {
             "description": "Validní podání (mimo `RETURNED` včetně souboru) ve stavu `PENDING`, `APPROVED` nebo `REJECTED` (zamítnutí je konečné), nebo souběžná oprava už uspěla; `current` je aktuální účet.",
             "content": {

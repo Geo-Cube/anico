@@ -4,6 +4,7 @@ import type {
   Role,
   UserRegisteredEvent,
 } from '@anico/shared-schemas';
+import type { DeletionRequest } from './account-deletion.js';
 export type Provider = AuthProvider;
 export interface ExternalIdentity {
   provider: Provider;
@@ -14,7 +15,8 @@ export interface ExternalIdentity {
   email: string | null;
 }
 export interface User extends Identity {
-  status: 'active' | 'disabled';
+  /** `deleted` = closed account without personal data (`ClosedAccount`). */
+  status: 'active' | 'disabled' | 'deleted';
   fixture?: boolean;
   /** Dev-only account created by an admin/owner; it has no provider identity. */
   testAccount?: { createdBy: string; createdAt: Date };
@@ -25,6 +27,8 @@ export interface User extends Identity {
     createdAt: Date;
     event?: UserRegisteredEvent;
   };
+  /** Pending request of the user; the account closes after `scheduledFor`. */
+  deletionRequest?: DeletionRequest;
 }
 export interface Session {
   userId: string;
@@ -46,6 +50,11 @@ export interface LoginAttempt {
   expiresAt: Date;
   link?: { userId: string; sessionHash: string };
   returnTo?: string;
+  /**
+   * Hashes of the sessions a successful login replaces, recorded when it starts:
+   * a cross-site form_post callback (Apple) does not carry their Lax cookies.
+   */
+  replaces?: string[];
 }
 export interface AuthRepository {
   register(identity: ExternalIdentity): Promise<User>;

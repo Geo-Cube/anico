@@ -37,6 +37,7 @@ const AUTH_PUBLIC_PATH = new RegExp(
       '/providers',
       '/session',
       '/logout',
+      '/account/deletion',
       '/\\.well-known/jwks\\.json',
       '/login/(?:google|microsoft|apple)(?:/callback)?',
       '/development/(?:authorize|consent|approve|token|identity|logout)',

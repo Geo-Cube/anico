@@ -1,10 +1,11 @@
-# Testování na devu – UC-01, UC-02, UC-03, US-04, US-05, US-06, UC-07
+# Testování na devu – UC-01, UC-02, UC-03, US-04, US-05, US-06, UC-07, US-08, UC-09, UC-10
 
 Ruční scénáře pro `https://dev.anico.online` (prohlížeč + skutečné API, gateway, NATS).
 Doplňují automatické plány [UC-01](uc-01-test-plan.md), [UC-02](uc-02-test-plan.md), [UC-03](uc-03-test-plan.md), [US-04](uc-04-test-plan.md),
 [US-05](uc-05-test-plan.md), [US-06](uc-06-test-plan.md) a [UC-07](uc-07-test-plan.md); pravidla jsou v [doméně](../anico-domain.md),
 [návrhu UC-02](../design/uc-02-zvirata.md), [návrhu UC-03](../design/uc-03-doklady.md),
-[návrhu US-05](../design/uc-05-vyhledavani-nabidek.md) a [návrhu UC-06](../design/uc-06-detail-nabidky.md).
+[návrhu US-05](../design/uc-05-vyhledavani-nabidek.md), [návrhu UC-06](../design/uc-06-detail-nabidky.md)
+a [návrhu UC-10](../design/uc-10-kontakt-po-schvaleni.md).
 
 Automatická obdoba hlavních toků běží přes `npm run test:e2e` v Chromiu nad vlastním
 lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty API a NATS ověřuje
@@ -13,7 +14,7 @@ lokálním stackem ([spuštění a omezení](../../e2e/README.md)); kontrakty AP
 Ruční kolo zůstává potřebné pro skutečné OIDC, Access, Traefik a konfiguraci nasazení.
 
 Výsledek zapisuj do sloupce **Výsledek**: `OK`, `CHYBA #číslo-úkolu`, `BLOKOVÁNO (důvod)`
-nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §10).
+nebo `—` (neprovedeno). Každá chyba je GitHub issue s postupem reprodukce (šablona v §13).
 Kritická chyba (přístup bez oprávnění, ztráta nebo napůl uložená data) se opravuje
 nebo eskaluje vlastníkovi ihned, nečeká na konec kola.
 
@@ -319,13 +320,56 @@ Role: ověřený vlastník A, ověřený zájemce B a neověřený chovatel. Pro
 | DEV-UC07-4 | B zkusí prázdnou zprávu a potom formulář zruší.                                                     | Validace bez zápisu; návrat do detailu se zachovanými filtry.               | —        |
 | DEV-UC07-5 | Neověřený chovatel otevře přímý odkaz na formulář.                                                  | Výzva k ověření, bez formuláře.                                             | —        |
 
-## 9. Protokol provedení
+## 9. US-08 – Čtení poptávek
+
+Role: vlastník `Tester Chovatel A`, zájemce `Tester Chovatel B`, třetí ověřený testovací účet C a `Tester Neověřený`.
+A má tři aktivní nabídky různých zvířat (N1, N2, N3); B ke každé odešle poptávku (P1, P2, P3) podle §8.
+ID poptávky je v adrese jejího detailu. §10 a §11 na tato data navazují.
+
+| ID         | Scénář a kroky                                                                                                                                                    | Očekávání                                                                                                                                                | Výsledek |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| DEV-UC08-1 | A: **Moje poptávky** → **Přijaté**                                                                                                                                | Tři poptávky „Čeká na vyřízení“, v záložce „(3 čekají)“ (víc, má-li A i starší čekající); u zájemce jen „Ověřený chovatel“, bez jména, stanice a e-mailu | —        |
+| DEV-UC08-2 | A: **Zobrazit** u P1                                                                                                                                              | Zvíře, kraj, platnost nabídky, zpráva a čas odeslání; tlačítka **Zamítnout** a **Schválit poptávku**; kontakt skrytý, **Zobrazit kontakt** chybí         | —        |
+| DEV-UC08-3 | B: **Moje poptávky** → **Odeslané** → **Zobrazit** u P1                                                                                                           | Vlastní zpráva a „Čeká na vyřízení“; žádné rozhodovací tlačítko ani kontakt majitele                                                                     | —        |
+| DEV-UC08-4 | B: konzole `call('GET','/api/animal/inquiries/received/<P1>')`; A: `call('GET','/api/animal/inquiries/sent/<P1>')`; C: obě adresy a `/moje-poptavky/prijate/<P1>` | Vždy 404; stránka „Poptávka není dostupná“                                                                                                               | —        |
+| DEV-UC08-5 | `Tester Neověřený`: `/moje-poptavky`; konzole `call('GET','/api/animal/inquiries/received')`                                                                      | „Nejdřív ověřte chovatelský účet“; API 403 `Breeder is not verified`                                                                                     | —        |
+
+## 10. UC-09 – Vyřízení poptávky
+
+Rozhodnutí je konečné. P1 se schválí, P2 zamítne a P3 vyprší stažením nabídky N3.
+
+| ID         | Scénář a kroky                                                                                                                                                                            | Očekávání                                                                                                                                                           | Výsledek |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| DEV-UC09-1 | A: detail P1 → **Schválit poptávku** → potvrdit bez zaškrtnutí souhlasu; konzole `call('PATCH','/api/animal/offers/<N1>/inquiries/<P1>/decision', JSON.stringify({decision:'APPROVED'}))` | Dialog: „Souhlas se zpřístupněním kontaktních údajů je povinný…“, v Síti žádný PATCH; API 400; P1 dál čeká na vyřízení                                              | —        |
+| DEV-UC09-2 | B a C: tentýž PATCH na P1 s `consent:true`                                                                                                                                                | 404, P1 beze změny                                                                                                                                                  | —        |
+| DEV-UC09-3 | A: otevřít detail P1 ve dvou záložkách; v první zaškrtnout souhlas a schválit, ve druhé pak **Zamítnout** a potvrdit                                                                      | První: „Poptávka byla schválena…“, stav Schválená, **Zobrazit kontakt**. Druhá: 409, „Poptávka už byla mezitím vyřízena…“ a stav Schválená; rozhodnutí se nepřepíše | —        |
+| DEV-UC09-4 | A: detail P2 → **Zamítnout** → **Zrušit**; znovu **Zamítnout** → **Zamítnout poptávku**                                                                                                   | Zrušení nic nezmění; potom „Poptávka byla zamítnuta…“, stav Zamítnutá, bez **Zobrazit kontakt**; nabídka N2 zůstává aktivní                                         | —        |
+| DEV-UC09-5 | A: detail P3 otevřít v jedné záložce, ve druhé stáhnout N3; v první schválit P3 se souhlasem                                                                                              | 410, „Nabídka již není aktivní. Rozhodnutí nebylo uloženo…“; stav Vypršela, „Nabídka byla stažena“, rozhodovací tlačítka zmizí                                      | —        |
+| DEV-UC09-6 | B: **Moje poptávky** → **Odeslané**                                                                                                                                                       | P1 Schválená, P2 Zamítnutá, P3 Vypršela                                                                                                                             | —        |
+
+## 11. UC-10 – Kontakt po schválení poptávky
+
+Kontakt jde z breeder-service přes NATS; před kolem musí být na devu nasazená oprávnění brokeru pro UC-10.
+DEV-UC10-1 proveď před DEV-UC09-3.
+
+| ID         | Scénář a kroky                                                                                                                                   | Očekávání                                                                                                            | Výsledek |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | -------- |
+| DEV-UC10-1 | Před rozhodnutím A i B: `/moje-poptavky/<P1>/kontakt`; konzole `call('GET','/api/animal/inquiries/<P1>/contact')`                                | Oba „Kontakt zatím není dostupný“; API 409 jen se stavem `PENDING`, bez osobních údajů                               | —        |
+| DEV-UC10-2 | Po schválení A: detail P1 → **Zobrazit kontakt**                                                                                                 | „Kontaktní údaje zájemce“: jméno, e-mail a stanice **B**, ne vlastní údaje A                                         | —        |
+| DEV-UC10-3 | Po schválení B: odeslaná P1 → **Zobrazit kontakt**                                                                                               | „Kontaktní údaje majitele nabídky“: jméno, e-mail a stanice **A**, ne vlastní údaje B                                | —        |
+| DEV-UC10-4 | B: **Kopírovat e-mail** a **Napsat e-mail**                                                                                                      | Schránka obsahuje e-mail A; poštovní klient otevře zprávu na tuto adresu bez předvyplněného předmětu a textu         | —        |
+| DEV-UC10-5 | A i B: `/moje-poptavky/<P2>/kontakt` a `/moje-poptavky/<P3>/kontakt`; API `…/contact`                                                            | „Kontakt není dostupný“ s důvodem zamítnutí, resp. vypršení; API 409 `REJECTED`, resp. `EXPIRED`, bez osobních údajů | —        |
+| DEV-UC10-6 | C: `/moje-poptavky/<P1>/kontakt`; konzole `call('GET','/api/animal/inquiries/<P1>/contact')` a totéž s `ffffffffffffffffffffffff`                | „Poptávka není dostupná“; obě API 404 se stejným tělem                                                               | —        |
+| DEV-UC10-7 | A: stáhnout N1 → A i B znovu otevřou kontakt P1                                                                                                  | Kontakt schválené poptávky zůstává oběma dostupný                                                                    | —        |
+| DEV-UC10-8 | Anonymní okno: `/moje-poptavky/<P1>/kontakt`; bez relace `curl -i https://dev.anico.online/api/animal/inquiries/<P1>/contact` (s Access tokenem) | Přesměrování na `/prihlaseni?returnTo=…`; API 401                                                                    | —        |
+
+## 12. Protokol provedení
 
 | Datum | Release (commit na devu) | Tester | Provedeno | OK  | Chyby | Blokováno |
 | ----- | ------------------------ | ------ | --------- | --- | ----- | --------- |
 | —     | —                        | —      | —         | —   | —     | —         |
 
-## 10. Hlášení chyby
+## 13. Hlášení chyby
 
 GitHub issue s názvem `[QA dev] <ID scénáře>: <co je špatně>`:
 

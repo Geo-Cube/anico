@@ -3,7 +3,7 @@ name: mongo-invariants
 description: Vzory pro vynucení invariantů AniCo v MongoDB/Mongoose – atomické přechody stavů, unique/partial indexy, transakce, konzistence souborů, souběh. Použij při návrhu nebo implementaci perzistence (žádosti, zvířata, doklady, fotky).
 ---
 
-Analýza je napsaná relačně; stack je **MongoDB + Mongoose 8**. Překlad invariantů:
+Analýza je napsaná relačně; stack je **MongoDB + Mongoose 9**. Překlad invariantů:
 
 ## Atomický přechod stavu (rozhodnutí admina, A4)
 
@@ -20,7 +20,7 @@ const updated = await Model.findOneAndUpdate(
       rejectionReason: null,
     },
   },
-  { new: true },
+  { returnDocument: 'after' }, // pipeline (pole) navíc vyžaduje `updatePipeline: true`
 );
 if (!updated) return loadStoredResult(_id); // druhý admin vidí uložený výsledek, nikoli chybu 500
 ```

@@ -39,7 +39,7 @@
     "express-rate-limit": "^8.7.2",
     "helmet": "^8.3.0",
     "jose": "^6.2.14",
-    "mongoose": "^8.19.0",
+    "mongoose": "^9.13.6",
     "openid-client": "^6.8.8",
     "pino": "^10.0.0",
     "pino-http": "^11.0.0",

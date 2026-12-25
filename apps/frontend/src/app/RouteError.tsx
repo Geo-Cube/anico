@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react';
-import { buttonVariants } from '@/shared/ui/button';
+import { Button, buttonVariants } from '@/shared/ui/button';
 import { StatePanel } from '@/shared/ui/state-panel';
 
 /**
@@ -13,10 +13,16 @@ export function RouteError() {
         icon={<TriangleAlert />}
         title="Něco se pokazilo"
         action={
-          // Úplné načtení zahodí stav, který chybu způsobil.
-          <a href="/" className={buttonVariants({ variant: 'outline' })}>
-            Zpět na přehled
-          </a>
+          // Úplné načtení zahodí stav, který chybu způsobil, a po nasazení nové
+          // verze stáhne aktuální moduly místo těch, které už server nemá.
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button onClick={() => window.location.reload()}>
+              Načíst stránku znovu
+            </Button>
+            <a href="/" className={buttonVariants({ variant: 'outline' })}>
+              Zpět na přehled
+            </a>
+          </div>
         }
       >
         Stránku se nepodařilo zobrazit. Zkuste to prosím znovu.

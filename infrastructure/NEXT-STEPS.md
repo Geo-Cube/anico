@@ -48,16 +48,16 @@ Krátký přehled pro tým: [co máme a co zbývá](../docs/STAV-PROJEKTU.md).
 
 ## Odložené: Apple a produkce
 
-Dle aktuální domluvy nyní Apple ani produkci nepřipravujeme. Následující
-kroky zůstávají evidované pro pozdější rozhodnutí.
+Apple nyní nepřipravujeme. Produkce je připravená v předpisu; živé kroky v přesném pořadí
+jsou v [návodu na zavedení produkce](../docs/PRODUKCE.md).
 
 - [ ] Zaregistrovat a nasadit Apple přihlášení.
 
 ### Před produkcí
 
-- [ ] Samostatná produkční DB a aplikační účet, secrets, služby a veřejné routování.
-- [ ] Schvalované produkční nasazení ověřených images a postup rollbacku.
-- [ ] Změřit RAM/CPU/disk; nastavit limity, souběžnost a čištění starých images.
+- [ ] Zavést samostatnou produkční DB, broker, secrets a služby (předpis hotový).
+- [ ] Nastavit GitHub environment `prod` se schvalováním (workflow hotové) a doplnit postup rollbacku.
+- [ ] Změřit RAM/CPU/disk a upravit výchozí limity; čištění starých images.
 - [ ] Monitoring dostupnosti, volného místa a chyb, včetně upozornění. Dev řešení je připravené
       v IaC ([GlitchTip + Healthchecks.io](MONITORING.md)); zbývá nasazení a pro produkci samostatná instance.
 - [ ] Dohodnout aktualizace OS/Dockeru/Coolify a ověřit původní instalační secrets.

@@ -28,6 +28,16 @@ import type {
 import { blockingOfferMatch } from './offer-filters.js';
 import type { DecideInquiryOutcome } from '../domain/ports.js';
 
+/**
+ * MongoDB odmítne dokument nad 16 MiB včetně běžné úpravy zvířete. Růst historie proto
+ * končí dřív a zbytek zůstává pro profil, doklady, stažení nabídky a rozhodnutí poptávek.
+ */
+export const MAX_ANIMAL_DOCUMENT_BYTES = 12 * 1024 * 1024;
+
+const HAS_HISTORY_SPACE = {
+  $expr: { $lt: [{ $bsonSize: '$$ROOT' }, MAX_ANIMAL_DOCUMENT_BYTES] },
+};
+
 /** Vlastník a identita zvířete, ke kterému nabídka patří (`offers` je podřízené pole). */
 interface OfferOwner {
   animalId: Types.ObjectId;
@@ -457,11 +467,20 @@ export function mongooseOffersRepository(
           // archivace a nová nabídka se nepřekrývají: podmínka je v témže zápisu
           ...WRITABLE_ANIMAL,
           offers: { $not: { $elemMatch: blockingOfferMatch(now) } },
+          ...HAS_HISTORY_SPACE,
         },
         { $push: { offers: toStored(offer) } },
         { runValidators: true, timestamps: false },
       );
       return result.modifiedCount === 1;
+    },
+
+    async historyFull(animalId) {
+      if (!isValidObjectId(animalId)) return false;
+      return (
+        (await model.exists({ _id: animalId })) !== null &&
+        (await model.exists({ _id: animalId, ...HAS_HISTORY_SPACE })) === null
+      );
     },
 
     async listByOwner(ownerUserId) {
@@ -514,7 +533,7 @@ export function mongooseOffersRepository(
           },
           { $set: { 'offers.$.withdrawn': true, 'offers.$.withdrawnAt': now } },
           {
-            new: true,
+            returnDocument: 'after',
             timestamps: false,
             projection: { ownerUserId: 1, offers: { $elemMatch: { _id: id } } },
           },
@@ -816,6 +835,7 @@ export function mongooseOffersRepository(
         {
           _id: target.animalId,
           ownerUserId: target.ownerUserId,
+          ...HAS_HISTORY_SPACE,
           offers: {
             $elemMatch: {
               _id: offerId,

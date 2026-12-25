@@ -1,24 +1,32 @@
 import * as cloudflare from '@pulumi/cloudflare';
 import * as pulumi from '@pulumi/pulumi';
 import { cloudflareConfigSchema } from './access.js';
+import type { Environment } from './environment.js';
+
+export const deployHostname = (environment: Environment) =>
+  `deploy-${environment}.anico.online`;
 
 export function configureDevDeploymentAccess(
   raw: unknown,
   tunnelId: pulumi.Input<string>,
+  environment: Environment = 'dev',
 ) {
-  const version = new pulumi.Config().getNumber('devDeployTokenVersion') ?? 0;
+  const label = environment === 'dev' ? 'development' : 'production';
+  const hostname = deployHostname(environment);
+  const version =
+    new pulumi.Config().getNumber(`${environment}DeployTokenVersion`) ?? 0;
   const settings = cloudflareConfigSchema.parse(raw);
   const token = new cloudflare.ZeroTrustAccessServiceToken(
-    'anico-dev-deploy-token',
+    `anico-${environment}-deploy-token`,
     {
       accountId: settings.accountId,
-      name: 'AniCo dev deployment CI',
+      name: `AniCo ${environment} deployment CI`,
       duration: '8760h',
       ...(version > 0
         ? {
             clientSecretVersion: version,
             previousClientSecretExpiresAt: new pulumi.Config().require(
-              'devDeployPreviousSecretExpiresAt',
+              `${environment}DeployPreviousSecretExpiresAt`,
             ),
           }
         : {}),
@@ -26,16 +34,16 @@ export function configureDevDeploymentAccess(
     { protect: true, additionalSecretOutputs: ['clientId', 'clientSecret'] },
   );
   const application = new cloudflare.ZeroTrustAccessApplication(
-    'anico-dev-deploy-access',
+    `anico-${environment}-deploy-access`,
     {
       accountId: settings.accountId,
-      name: 'AniCo development deployment API',
-      domain: 'deploy-dev.anico.online',
+      name: `AniCo ${label} deployment API`,
+      domain: hostname,
       type: 'self_hosted',
       appLauncherVisible: false,
       policies: [
         {
-          name: 'Development CI only',
+          name: `${environment === 'dev' ? 'Development' : 'Production'} CI only`,
           decision: 'non_identity',
           precedence: 1,
           includes: [{ serviceToken: { tokenId: token.id } }],
@@ -45,10 +53,10 @@ export function configureDevDeploymentAccess(
     { protect: true },
   );
   const dns = new cloudflare.DnsRecord(
-    'anico-dns-dev-deploy',
+    `anico-dns-${environment}-deploy`,
     {
       zoneId: settings.zoneId,
-      name: 'deploy-dev.anico.online',
+      name: hostname,
       type: 'CNAME',
       content: pulumi.interpolate`${tunnelId}.cfargotunnel.com`,
       proxied: true,

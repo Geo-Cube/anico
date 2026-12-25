@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../src/app.js';
 import { authConfiguration } from '../../src/config.js';
+import { createAccountDeletionService } from '../../src/modules/auth/application/account-deletion.js';
+import { mongoAccountDeletionRepository } from '../../src/modules/auth/infrastructure/account-deletion-repository.js';
 import {
   createAuthService,
   hash,
@@ -83,6 +85,10 @@ describe('dev test accounts: create, switch, return and logout', () => {
       modules: authRouter({
         service,
         signer,
+        accountDeletion: createAccountDeletionService({
+          auth: service,
+          repository: mongoAccountDeletionRepository(connection),
+        }),
         publicOrigin: origin,
         gatewayKey,
         sessionSeconds: 3600,

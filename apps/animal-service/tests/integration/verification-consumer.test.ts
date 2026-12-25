@@ -91,6 +91,39 @@ describe('verified breeder projection with real Mongo and NATS', () => {
     }
     throw new Error('Broker startup failed');
   }
+  async function configure(reads: boolean) {
+    await writeFile(
+      join(folder, 'server.json'),
+      JSON.stringify({
+        listen: new URL(server).host,
+        jetstream: { store_dir: join(folder, 'data'), sync_interval: 'always' },
+        authorization: {
+          users: [
+            { user: 'admin', password },
+            {
+              user: 'animal-consumer',
+              password,
+              permissions: {
+                publish: {
+                  allow: [
+                    `$JS.API.CONSUMER.INFO.${BREEDER_VERIFIED_STREAM}.${ANIMAL_VERIFIED_BREEDERS_CONSUMER}`,
+                    ...(reads
+                      ? [
+                          `$JS.API.CONSUMER.MSG.NEXT.${BREEDER_VERIFIED_STREAM}.${ANIMAL_VERIFIED_BREEDERS_CONSUMER}`,
+                        ]
+                      : []),
+                    `$JS.ACK.${BREEDER_VERIFIED_STREAM}.${ANIMAL_VERIFIED_BREEDERS_CONSUMER}.>`,
+                  ],
+                },
+                subscribe: { allow: ['_INBOX.animal-consumer.>'] },
+              },
+            },
+          ],
+        },
+      }),
+      { mode: 0o600 },
+    );
+  }
   async function stop() {
     await admin?.close();
     if (broker && broker.exitCode === null) {
@@ -104,33 +137,7 @@ describe('verified breeder projection with real Mongo and NATS', () => {
     folder = await mkdtemp(join(tmpdir(), 'animal-verification-'));
     const port = await freePort();
     server = `nats://127.0.0.1:${port}`;
-    await writeFile(
-      join(folder, 'server.json'),
-      JSON.stringify({
-        listen: `127.0.0.1:${port}`,
-        jetstream: { store_dir: join(folder, 'data'), sync_interval: 'always' },
-        authorization: {
-          users: [
-            { user: 'admin', password },
-            {
-              user: 'animal-consumer',
-              password,
-              permissions: {
-                publish: {
-                  allow: [
-                    `$JS.API.CONSUMER.INFO.${BREEDER_VERIFIED_STREAM}.${ANIMAL_VERIFIED_BREEDERS_CONSUMER}`,
-                    `$JS.API.CONSUMER.MSG.NEXT.${BREEDER_VERIFIED_STREAM}.${ANIMAL_VERIFIED_BREEDERS_CONSUMER}`,
-                    `$JS.ACK.${BREEDER_VERIFIED_STREAM}.${ANIMAL_VERIFIED_BREEDERS_CONSUMER}.>`,
-                  ],
-                },
-                subscribe: { allow: ['_INBOX.animal-consumer.>'] },
-              },
-            },
-          ],
-        },
-      }),
-      { mode: 0o600 },
-    );
+    await configure(true);
     await start();
     const manager = await jetstreamManager(admin);
     await manager.streams.add({
@@ -183,6 +190,31 @@ describe('verified breeder projection with real Mongo and NATS', () => {
     producer: 'breeder-service',
     occurredAt: new Date().toISOString(),
     data: { breederId, verifiedAt: new Date().toISOString() },
+  });
+  it('reports a projection that stops advancing', async () => {
+    const log = recordingLogger();
+    const projection = mongoVerifiedBreeders(connection);
+    let broken = true;
+    worker = natsVerificationConsumer({
+      credentials: credentials(),
+      project: async (item) => {
+        if (broken) throw new Error('database unavailable');
+        await projection.project(item);
+      },
+      logger: log,
+      stallCheckMs: 50,
+    });
+    const breederId = randomUUID();
+    await publish(event(breederId));
+    await expect
+      .poll(() => log.errors)
+      .toContain('Breeder verification projection stalled; 1 events waiting');
+
+    broken = false;
+    await expect.poll(undelivered, { timeout: 5_000 }).toBe(0);
+    await connection
+      .db!.collection('verifiedBreeders')
+      .deleteOne({ breederId });
   });
   it('projects approved breeders, authorizes API, deduplicates, terminates invalid messages and resumes after restart', async () => {
     const identity = testIdentity({ roles: ['breeder'] });
@@ -359,6 +391,7 @@ describe('verified breeder projection with real Mongo and NATS', () => {
 
     worker = await configuredVerificationConsumer({
       file,
+      required: true,
       project: projection.project,
       logger: log,
     });
@@ -377,6 +410,70 @@ describe('verified breeder projection with real Mongo and NATS', () => {
       .poll(() => projection.isVerified(breederId), { timeout: 10_000 })
       .toBe(true);
   });
+  it('stops being ready after ten minutes without the broker and recovers', async () => {
+    const projection = mongoVerifiedBreeders(connection);
+    let elapsed = 0;
+    const running = natsVerificationConsumer({
+      credentials: credentials(),
+      project: projection.project,
+      logger,
+      stallCheckMs: 50,
+      now: () => Date.now() + elapsed,
+    });
+    worker = running;
+    await expect.poll(() => running.isReady()).toBe(true);
+    await stop();
+    elapsed = 9 * 60_000;
+    expect(running.isReady()).toBe(true);
+    elapsed = 11 * 60_000;
+    await expect.poll(() => running.isReady(), { timeout: 10_000 }).toBe(false);
+    await start();
+    await expect.poll(() => running.isReady(), { timeout: 40_000 }).toBe(true);
+    const breederId = randomUUID();
+    await publish(event(breederId));
+    await expect
+      .poll(() => projection.isVerified(breederId), { timeout: 10_000 })
+      .toBe(true);
+  }, 70_000);
+  it('is not ready while the broker forbids reading, even though the consumer exists', async () => {
+    const cannotRead =
+      'Breeder verification subscription cannot read messages; check broker permissions';
+    const log = recordingLogger();
+    const projection = mongoVerifiedBreeders(connection);
+    const breederId = randomUUID();
+    await stop();
+    await configure(false);
+    await start();
+    try {
+      await publish(event(breederId));
+      const denied = natsVerificationConsumer({
+        credentials: credentials(),
+        project: projection.project,
+        logger: log,
+        stallCheckMs: 50,
+      });
+      worker = denied;
+      const seen: boolean[] = [];
+      await expect
+        .poll(
+          () => {
+            seen.push(denied.isReady());
+            return log.errors.filter((text) => text === cannotRead).length;
+          },
+          { timeout: 20_000 },
+        )
+        .toBeGreaterThanOrEqual(2);
+      expect(seen).not.toContain(true);
+    } finally {
+      await stop();
+      await configure(true);
+      await start();
+    }
+    await expect
+      .poll(() => projection.isVerified(breederId), { timeout: 40_000 })
+      .toBe(true);
+    expect(worker.isReady()).toBe(true);
+  }, 90_000);
   it('close ends the backoff pause immediately', async () => {
     // falešné časovače: pauza by bez probuzení nikdy neskončila
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -425,6 +522,7 @@ describe('configuredVerificationConsumer credentials file', () => {
 
     const consumer = await configuredVerificationConsumer({
       file: undefined,
+      required: false,
       project,
       logger: log,
     });
@@ -434,6 +532,14 @@ describe('configuredVerificationConsumer credentials file', () => {
       'ANIMAL_VERIFICATION_BROKER_FILE is not set; serving stored breeder projection without consumer',
     ]);
     expect(log.errors).toEqual([]);
+    await expect(
+      configuredVerificationConsumer({
+        file: undefined,
+        required: true,
+        project,
+        logger: log,
+      }),
+    ).rejects.toThrow('ANIMAL_VERIFICATION_BROKER_FILE is required');
   });
 
   it.each([
@@ -467,6 +573,7 @@ describe('configuredVerificationConsumer credentials file', () => {
 
       const failure = await configuredVerificationConsumer({
         file,
+        required: false,
         project,
         logger: log,
       }).catch((error: unknown) => error as Error);
@@ -485,6 +592,7 @@ describe('configuredVerificationConsumer credentials file', () => {
     await expect(
       configuredVerificationConsumer({
         file: join(folder, 'missing.json'),
+        required: false,
         project,
         logger: recordingLogger(),
       }),

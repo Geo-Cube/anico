@@ -16,6 +16,16 @@
       role: data
       internal: true
 
+- name: Prepare the internal gateway network for {{ anico_environment.key }}
+  ansible.builtin.include_tasks: ensure-network.yml
+  vars:
+    anico_network:
+      name: '{{ anico_environment.value.gatewayNetwork }}'
+      environment: '{{ anico_environment.key }}'
+      role: gateway
+      internal: true
+  when: anico_environment.value.gatewayNetwork is defined
+
 - name: Inspect the database volume for {{ anico_environment.key }}
   ansible.builtin.command:
     argv:

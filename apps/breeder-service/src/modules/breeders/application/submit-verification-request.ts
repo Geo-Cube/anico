@@ -165,6 +165,7 @@ export function submitVerificationRequest(dependencies: {
         ...details,
         breedingStationCertificate: certificate,
         currentCertificateReference: replaced,
+        currentRevision: previous.revision,
       }),
     );
     if (certificate) {

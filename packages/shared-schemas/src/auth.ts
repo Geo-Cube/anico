@@ -14,6 +14,13 @@ export const TestAccountActorSchema = z.strictObject({
   familyName: z.string().max(200).nullable(),
 });
 
+/** Pending request to delete the account; it can be cancelled until the account closes. */
+export const AccountDeletionSchema = z.strictObject({
+  requestedAt: z.iso.datetime(),
+  /** The account closes for good soon after this moment. */
+  scheduledFor: z.iso.datetime(),
+});
+
 export const SessionSchema = z.strictObject({
   identity: IdentitySchema,
   csrfToken: z.string().min(1),
@@ -24,6 +31,8 @@ export const SessionSchema = z.strictObject({
   canUseTestAccounts: z.boolean().optional(),
   /** Present while a test account session was opened by this real account. */
   testAccountActor: TestAccountActorSchema.optional(),
+  /** Present while the deletion of the account is requested (browser sessions only). */
+  accountDeletion: AccountDeletionSchema.optional(),
 });
 
 export const TestAccountSchema = z.strictObject({
@@ -91,6 +100,7 @@ export const LoginErrorCodeSchema = z.enum([
 
 export type AuthProvider = z.infer<typeof AuthProviderSchema>;
 export type ProvidersResponse = z.infer<typeof ProvidersResponseSchema>;
+export type AccountDeletion = z.infer<typeof AccountDeletionSchema>;
 export type Session = z.infer<typeof SessionSchema>;
 export type ConnectionStartResponse = z.infer<
   typeof ConnectionStartResponseSchema

@@ -3,10 +3,19 @@ import { test } from 'node:test';
 import {
   databaseCredentialsSchema,
   reconcileDatabaseCredentials,
+  reconcileProdDatabaseCredentials,
+  prodDatabaseCredentialsSchema,
+  prodDatabaseSettingsSchema,
   databaseProvisioningAccounts,
   discoverDatabaseServices,
 } from '../src/dev-database.js';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -202,4 +211,42 @@ test('provisioning discovers MongoDB service manifests, excluding frontend and t
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('production has only its own service accounts and no outside access', () => {
+  const credentials = reconcileProdDatabaseCredentials(undefined, passwords());
+  assert.deepEqual(
+    databaseProvisioningAccounts(credentials, ['animal-service']).map(
+      ({ username, databases }) => ({ username, databases }),
+    ),
+    [
+      { username: 'anico_animal_prod_app', databases: ['anico_animal'] },
+      { username: 'anico_breeder_prod_app', databases: ['anico_breeder'] },
+    ],
+  );
+  assert.deepEqual(
+    reconcileProdDatabaseCredentials(credentials, () => {
+      throw new Error('Must not regenerate passwords');
+    }),
+    credentials,
+  );
+  const development = reconcileDatabaseCredentials(
+    members,
+    undefined,
+    passwords(),
+  );
+  assert.throws(() => prodDatabaseCredentialsSchema.parse(development));
+  assert.throws(() =>
+    prodDatabaseCredentialsSchema.parse({ ...development, developers: [] }),
+  );
+  const settings = JSON.parse(
+    readFileSync(new URL('../prod-database.json', import.meta.url), 'utf8'),
+  );
+  prodDatabaseSettingsSchema.parse(settings);
+  assert.throws(() =>
+    prodDatabaseSettingsSchema.parse({
+      ...settings,
+      hostname: 'db.anico.online',
+    }),
+  );
 });

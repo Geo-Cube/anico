@@ -5,12 +5,13 @@ try {
     $app = require '/var/www/html/bootstrap/app.php';
     $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
     $input = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-    if ($input['serviceName'] !== 'anico-dev-applications' || !preg_match('/^[a-f0-9]{64}$/', $input['token'])) throw new RuntimeException('Invalid input');
+    $name = $input['environment'];
+    if (!in_array($name, ['dev', 'prod'], true) || $input['serviceName'] !== 'anico-'.$name.'-applications' || !preg_match('/^[a-f0-9]{64}$/', $input['token'])) throw new RuntimeException('Invalid input');
     $changed = false;
-    $result = Illuminate\Support\Facades\DB::transaction(function () use ($input, &$changed) {
+    $result = Illuminate\Support\Facades\DB::transaction(function () use ($input, $name, &$changed) {
         $project = App\Models\Project::where('team_id', 0)->where('name', 'AniCo')->sole();
         if ($project->description !== 'Managed by AniCo Ansible: application environments') throw new RuntimeException('Unmanaged project');
-        $environment = $project->environments()->where('name', 'dev')->sole();
+        $environment = $project->environments()->where('name', $name)->sole();
         $server = App\Models\Server::findOrFail(0);
         $destination = $server->destinations()->firstOrFail();
         $matches = $environment->services()->where('name', $input['serviceName'])->get();
@@ -24,20 +25,20 @@ try {
             $previous = parseDockerComposeYaml($service->docker_compose_raw);
             if (isset($previous['services']['auth']) && !isset($compose['services']['auth'])) throw new RuntimeException('Auth downgrade refused');
             // Doménové služby z CI releasu nesmí zmizet starším bootstrapem; zaregistruj čtyřsložkový release.
-            foreach (['animal', 'breeder'] as $name) if (isset($previous['services'][$name]) && !isset($compose['services'][$name])) throw new RuntimeException('Domain service downgrade refused');
+            foreach (['animal', 'breeder'] as $part) if (isset($previous['services'][$part]) && !isset($compose['services'][$part])) throw new RuntimeException('Domain service downgrade refused');
             $repositories = ['frontend' => 'frontend', 'auth' => 'auth-service', 'animal' => 'animal-service', 'breeder' => 'breeder-service'];
-            foreach ($repositories as $name => $repository) {
-                if (!isset($compose['services'][$name]) || !isset($previous['services'][$name])) continue;
-                $image = $previous['services'][$name]['image'] ?? '';
+            foreach ($repositories as $part => $repository) {
+                if (!isset($compose['services'][$part]) || !isset($previous['services'][$part])) continue;
+                $image = $previous['services'][$part]['image'] ?? '';
                 if (!preg_match('#^ghcr\.io/geo-cube/anico-'.$repository.'@sha256:[a-f0-9]{64}$#', $image)) throw new RuntimeException('Unmanaged image');
-                $compose['services'][$name]['image'] = $image;
-                $compose['services'][$name]['labels']['com.anico.revision'] = $previous['services'][$name]['labels']['com.anico.revision'];
+                $compose['services'][$part]['image'] = $image;
+                $compose['services'][$part]['labels']['com.anico.revision'] = $previous['services'][$part]['labels']['com.anico.revision'];
             }
             $revision = $compose['services']['frontend']['labels']['com.anico.revision'];
             $compose['services']['frontend']['volumes'][0]['source'] = './anico-release-'.$revision.'.json';
             $compose['services']['frontend']['volumes'][0]['target'] = '/usr/share/nginx/html/anico-release-'.$revision.'.json';
             $releaseImages = [];
-            foreach ($repositories as $name => $repository) if (isset($compose['services'][$name])) $releaseImages[$repository] = $compose['services'][$name]['image'];
+            foreach ($repositories as $part => $repository) if (isset($compose['services'][$part])) $releaseImages[$repository] = $compose['services'][$part]['image'];
             $compose['services']['frontend']['volumes'][0]['content'] = json_encode([
                 'revision' => $revision,
                 'images' => $releaseImages,
@@ -75,7 +76,8 @@ try {
             $oldSentryVariable->delete();
             $changed = true;
         }
-        foreach (['LOG_LEVEL'] as $key) {
+        // Prod má LOG_LEVEL napevno v compose; proměnné služby dostává i frontend.
+        foreach ($name === 'dev' ? ['LOG_LEVEL'] : [] as $key) {
             if (!$environment->environment_variables()->where('key', $key)->exists()) throw new RuntimeException('Missing shared variable');
             $variable = $service->environment_variables()->where('key', $key)->first() ?? new App\Models\EnvironmentVariable;
             $variable->fill(['key' => $key, 'value' => '{{environment.'.$key.'}}',
@@ -88,9 +90,10 @@ try {
         $instance->is_api_enabled = true;
         if ($instance->isDirty()) { $instance->save(); $changed = true; }
         $owner = App\Models\User::findOrFail(0);
-        $token = $owner->tokens()->where('name', 'AniCo development CI')->first() ?? new App\Models\PersonalAccessToken;
+        $tokenName = $name === 'dev' ? 'AniCo development CI' : 'AniCo production CI';
+        $token = $owner->tokens()->where('name', $tokenName)->first() ?? new App\Models\PersonalAccessToken;
         $rotated = $token->exists && $token->token !== hash('sha256', $input['token']);
-        $token->fill(['name' => 'AniCo development CI', 'token' => hash('sha256', $input['token']),
+        $token->fill(['name' => $tokenName, 'token' => hash('sha256', $input['token']),
             'team_id' => 0, 'abilities' => ['read', 'write', 'deploy']]);
         $token->tokenable()->associate($owner);
         if (!$token->exists || $rotated) $token->expires_at = now()->addYear();
@@ -105,6 +108,6 @@ try {
     }
     echo json_encode($result, JSON_THROW_ON_ERROR), "\n";
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Dev deployment configuration failed; values suppressed. '.get_class($error).' at '.basename($error->getFile()).':'.$error->getLine()."\n");
+    fwrite(STDERR, 'Deployment configuration failed; values suppressed. '.get_class($error).' at '.basename($error->getFile()).':'.$error->getLine()."\n");
     exit(1);
 }

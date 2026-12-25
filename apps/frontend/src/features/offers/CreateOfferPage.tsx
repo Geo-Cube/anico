@@ -525,6 +525,7 @@ function AnimalThumbnail({ animal }: { animal: Animal }) {
   const primary = animal.photos.find((photo) => photo.isPrimary);
   return primary ? (
     <img
+      loading="lazy"
       src={photoUrl(animal.id, primary.id, 'thumbnail')}
       alt=""
       className="size-8 shrink-0 rounded-md object-cover"

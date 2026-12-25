@@ -18,6 +18,8 @@ import {
 import { startTestMongo } from '../../scripts/start-test-mongo.mjs';
 // auth-service – skládá se jako modules/index.ts, jen s falešným OIDC providerem
 import { createApp as createAuthApp } from '../../apps/auth-service/src/app.js';
+import { createAccountDeletionService } from '../../apps/auth-service/src/modules/auth/application/account-deletion.js';
+import { mongoAccountDeletionRepository } from '../../apps/auth-service/src/modules/auth/infrastructure/account-deletion-repository.js';
 import { createAuthService } from '../../apps/auth-service/src/modules/auth/application/auth.js';
 import { createTestAccountService } from '../../apps/auth-service/src/modules/auth/application/test-accounts.js';
 import type {
@@ -205,6 +207,10 @@ export async function startStack(): Promise<Stack> {
         isReady: () => true,
         modules: authRouter({
           service,
+          accountDeletion: createAccountDeletionService({
+            auth: service,
+            repository: mongoAccountDeletionRepository(connections.auth),
+          }),
           signer: await identitySigner(signingKeyFile, ISSUER, AUDIENCE),
           publicOrigin: PUBLIC_ORIGIN,
           gatewayKey,

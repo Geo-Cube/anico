@@ -10,6 +10,10 @@ import { databaseTarget } from './database/policy.js';
 import { mongoVerifiedBreeders } from './modules/animal/infrastructure/verified-breeders.js';
 import { configuredVerificationConsumer } from './modules/animal/infrastructure/nats-verification-consumer.js';
 import { configuredBreederContacts } from './modules/offers/infrastructure/nats-breeder-contacts.js';
+import { gridFsFileStorage } from './files/gridfs-file-storage.js';
+import { deleteUserData } from './modules/account-deletion/application/delete-user-data.js';
+import { mongoUserAnimalData } from './modules/account-deletion/infrastructure/mongo-user-animal-data.js';
+import { configuredUserDeletionConsumer } from './modules/account-deletion/infrastructure/nats-user-deletion-consumer.js';
 import { apiDocsEnabled } from './openapi/docs-router.js';
 import { closeObservability, initObservability } from './observability.js';
 
@@ -75,11 +79,23 @@ try {
   const verification = mongoVerifiedBreeders(connection);
   const consumer = await configuredVerificationConsumer({
     file: env.ANIMAL_VERIFICATION_BROKER_FILE,
+    required: process.env.APP_ENV === 'prod',
     project: verification.project,
     logger,
   });
   const contacts = await configuredBreederContacts({
     file: env.ANIMAL_VERIFICATION_BROKER_FILE,
+    logger,
+  });
+  const deletions = await configuredUserDeletionConsumer({
+    file: env.ANIMAL_VERIFICATION_BROKER_FILE,
+    deleteUserData: deleteUserData({
+      registry: verification,
+      data: mongoUserAnimalData(connection),
+      documentFiles: gridFsFileStorage(connection, 'animalDocuments'),
+      photos: gridFsFileStorage(connection, 'animalPhotos'),
+      photoVariants: gridFsFileStorage(connection, 'animalPhotoVariants'),
+    }),
     logger,
   });
   const app = createApp({
@@ -92,7 +108,10 @@ try {
       contacts,
     }),
     isReady: () =>
-      !stopping && connection.readyState === 1 && consumer.isReady(),
+      !stopping &&
+      connection.readyState === 1 &&
+      consumer.isReady() &&
+      deletions.isReady(),
   });
   const server = app.listen(env.PORT, env.HOST, () =>
     logger.info({ port: env.PORT }, 'Server listening'),
@@ -113,6 +132,7 @@ try {
       });
       await consumer.close();
       await contacts.close();
+      await deletions.close();
       await connection.close();
       logger.info('Server stopped');
       process.exitCode = code;

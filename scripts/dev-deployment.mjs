@@ -1,14 +1,52 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
-export const deployment = {
-  hostname: 'dev.anico.online',
-  apiHostname: 'deploy-dev.anico.online',
-  serviceName: 'anico-dev-applications',
-  description: 'Managed by AniCo IaC: development applications',
-};
+const infrastructure = (name) =>
+  JSON.parse(
+    readFileSync(new URL(`../infrastructure/${name}`, import.meta.url), 'utf8'),
+  );
+const foundation = infrastructure('environments.json');
+const resourceLimits = infrastructure('resource-limits.json');
 
-/** Dev release = vždy všechny čtyři images ze stejné revize. */
+/**
+ * Verze souborové konfigurace Traefiku (`infrastructure/src/gateway.ts`), kterou release
+ * vyžaduje. Zvyš ji s každou změnou, bez níž by nové labely nefungovaly.
+ */
+export const GATEWAY_RUNTIME_VERSION = '5';
+
+/** Vše, čím se liší dev a prod. Nic jiného v předpisu na prostředí nezávisí. */
+export function deploymentFor(environment = 'dev') {
+  if (!Object.hasOwn(foundation.environments, environment))
+    throw new Error('Unknown deployment environment');
+  const settings = foundation.environments[environment];
+  const production = environment === 'prod';
+  return {
+    environment,
+    production,
+    hostname: settings.hostname,
+    apiHostname: `deploy-${environment}.${foundation.domain}`,
+    serviceName: `${settings.project}-applications`,
+    description: `Managed by AniCo IaC: ${production ? 'production' : 'development'} applications`,
+    root: `${foundation.rootDirectory}/${environment}`,
+    router: settings.project,
+    // Traefik je společný: názvy middleware prostředí se nesmí potkat.
+    middleware: production ? 'anico-prod' : 'anico',
+    networks: {
+      app: settings.appNetwork,
+      data: settings.dataNetwork,
+      events: settings.eventsNetwork,
+      ...(production ? { gateway: settings.gatewayNetwork } : {}),
+    },
+    origin: `https://${settings.hostname}`,
+    issuer: `https://${settings.hostname}/api/auth`,
+    audience: `anico-api-${environment}`,
+    // Jméno auth-service, na které míří forwardAuth ve vyhrazené síti gateway.
+    ...(production ? { gatewayAuthAlias: 'anico-prod-auth-gateway' } : {}),
+  };
+}
+
+/** Release = vždy všechny čtyři images ze stejné revize. */
 export const RELEASE_SERVICES = [
   'frontend',
   'auth-service',
@@ -40,7 +78,39 @@ export function validateRelease(references, revision) {
   return images;
 }
 
-export function composeForRelease(references, revision) {
+function limits(environment, component) {
+  const { memoryMiB, cpus } = resourceLimits[environment][component];
+  return { mem_limit: `${memoryMiB}m`, cpus };
+}
+
+/** Cesty auth-service dostupné z internetu; cokoli jiného končí na frontendu jako 404. */
+function authRule({ hostname, production }) {
+  const paths = [
+    'Path(`/api/auth/providers`)',
+    'Path(`/api/auth/session`)',
+    'Path(`/api/auth/logout`)',
+    'Path(`/api/auth/account/deletion`)',
+    `PathRegexp(\`^/api/auth/login/(${production ? 'google|microsoft' : 'google|microsoft|apple'})(/callback)?$\`)`,
+    'PathRegexp(`^/api/auth/connections/(google|microsoft)$`)',
+    'PathRegexp(`^/api/auth/users/[a-f0-9-]{36}/admin$`)',
+  ];
+  // Dokumentace, vývojové přihlášení, testovací účty a JWKS pro lokální služby jen na devu.
+  if (!production)
+    paths.push(
+      'Path(`/api/auth/docs`)',
+      'Path(`/api/auth/docs/`)',
+      'Path(`/api/auth/openapi.json`)',
+      'PathRegexp(`^/api/auth/docs/(initializer[.]js|swagger-ui[.]css|swagger-ui-bundle[.]js|favicon-(16x16|32x32)[.]png)$`)',
+      'Path(`/api/auth/.well-known/jwks.json`)',
+      'PathRegexp(`^/api/auth/development/(authorize|consent|approve|token|identity|logout)$`)',
+      'PathRegexp(`^/api/auth/test-accounts(/return|/[a-f0-9-]{36}/session)?$`)',
+    );
+  return `Host(\`${hostname}\`) && (${paths.join(' || ')})`;
+}
+
+export function composeForRelease(references, revision, environment = 'dev') {
+  const target = deploymentFor(environment);
+  const { production, router, middleware, networks } = target;
   const images = validateRelease(references, revision);
   const common = {
     restart: 'unless-stopped',
@@ -56,14 +126,14 @@ export function composeForRelease(references, revision) {
   };
   const labels = (service, port) => ({
     'traefik.enable': 'true',
-    'traefik.docker.network': 'anico-dev-app',
-    [`traefik.http.routers.anico-dev-${service}.entrypoints`]: 'http',
-    [`traefik.http.routers.anico-dev-${service}.rule`]: `Host(\`${deployment.hostname}\`)`,
-    [`traefik.http.routers.anico-dev-${service}.priority`]: '10',
-    [`traefik.http.routers.anico-dev-${service}.service`]: `anico-dev-${service}`,
-    [`traefik.http.services.anico-dev-${service}.loadbalancer.server.port`]:
+    'traefik.docker.network': networks.app,
+    [`traefik.http.routers.${router}-${service}.entrypoints`]: 'http',
+    [`traefik.http.routers.${router}-${service}.rule`]: `Host(\`${target.hostname}\`)`,
+    [`traefik.http.routers.${router}-${service}.priority`]: '10',
+    [`traefik.http.routers.${router}-${service}.service`]: `${router}-${service}`,
+    [`traefik.http.services.${router}-${service}.loadbalancer.server.port`]:
       String(port),
-    'com.anico.environment': 'dev',
+    'com.anico.environment': environment,
     'com.anico.managed-by': 'coolify',
     'com.anico.revision': revision,
   });
@@ -72,9 +142,14 @@ export function composeForRelease(references, revision) {
     services: {
       frontend: {
         ...common,
+        ...limits(environment, 'frontend'),
         image: images.frontend,
         networks: ['app'],
-        labels: labels('frontend', 8080),
+        labels: {
+          ...labels('frontend', 8080),
+          // Statický web nepotřebuje relaci ani hlavičky gateway.
+          [`traefik.http.routers.${router}-frontend.middlewares`]: `${middleware}-client-clear@file`,
+        },
         // Manifest release je veřejný až ve chvíli, kdy jsou zdravé všechny backendy.
         depends_on: { auth: healthy, animal: healthy, breeder: healthy },
         volumes: [
@@ -92,16 +167,17 @@ export function composeForRelease(references, revision) {
       // DSN jen pro backendy: Coolify dává proměnné služby všem komponentám včetně frontendu.
       // Prázdný soubor = monitoring vypnutý.
       'sentry-dsn': {
-        file: '/srv/anico/dev/applications/secrets/sentry-dsn',
+        file: `${target.root}/applications/secrets/sentry-dsn`,
       },
     },
-    networks: {
-      app: { external: true, name: 'anico-dev-app' },
-      data: { external: true, name: 'anico-dev-data' },
-      events: { external: true, name: 'anico-dev-events' },
-    },
+    networks: Object.fromEntries(
+      Object.entries(networks).map(([key, name]) => [
+        key,
+        { external: true, name },
+      ]),
+    ),
   };
-  const root = '/srv/anico/dev/auth/secrets/';
+  const root = `${target.root}/auth/secrets/`;
   for (const name of [
     'mongodb-uri',
     'provider.env',
@@ -114,11 +190,20 @@ export function composeForRelease(references, revision) {
     };
   compose.services.auth = {
     ...common,
+    ...limits(environment, 'auth'),
     image: images['auth-service'],
-    networks: ['app', 'data', 'events'],
+    // Coolify zahodí síť bez parametrů v mapovém zápisu, proto má alias každá z nich.
+    networks: production
+      ? {
+          app: { aliases: ['auth'] },
+          data: { aliases: ['auth'] },
+          events: { aliases: ['auth'] },
+          gateway: { aliases: [target.gatewayAuthAlias] },
+        }
+      : ['app', 'data', 'events'],
     environment: {
       NODE_ENV: 'production',
-      APP_ENV: 'dev',
+      APP_ENV: environment,
       HOST: '0.0.0.0',
       PORT: '3000',
       AUTH_TRUSTED_PROXY_CIDRS_FILE: '/run/config/trusted-proxy-cidrs',
@@ -126,14 +211,18 @@ export function composeForRelease(references, revision) {
       SENTRY_RELEASE: revision,
       MIGRATE_ON_START: 'true',
       MONGODB_URI_FILE: '/run/secrets/auth-mongodb-uri',
-      AUTH_PUBLIC_ORIGIN: 'https://dev.anico.online',
-      AUTH_ISSUER: 'https://dev.anico.online/api/auth',
-      AUTH_AUDIENCE: 'anico-api-dev',
+      AUTH_PUBLIC_ORIGIN: target.origin,
+      AUTH_ISSUER: target.issuer,
+      AUTH_AUDIENCE: target.audience,
       AUTH_SIGNING_KEY_FILE: '/run/secrets/auth-signing-key-pem',
       AUTH_GATEWAY_KEY_FILE: '/run/secrets/auth-gateway-key',
       AUTH_PROVIDER_ENV_FILE: '/run/secrets/auth-provider-env',
-      AUTH_DEVELOPMENT_ENABLED: 'true',
-      AUTH_TEST_ACCOUNTS_ENABLED: 'true',
+      ...(production
+        ? {}
+        : {
+            AUTH_DEVELOPMENT_ENABLED: 'true',
+            AUTH_TEST_ACCOUNTS_ENABLED: 'true',
+          }),
       AUTH_REGISTRATION_PUBLISHER_ENABLED: 'true',
       AUTH_REGISTRATION_BROKER_FILE:
         '/run/secrets/auth-registration-broker-json',
@@ -147,7 +236,7 @@ export function composeForRelease(references, revision) {
     volumes: [
       {
         type: 'bind',
-        source: '/srv/anico/dev/auth/trusted-proxy-cidrs',
+        source: `${target.root}/auth/trusted-proxy-cidrs`,
         target: '/run/config/trusted-proxy-cidrs',
         read_only: true,
         bind: { create_host_path: false },
@@ -160,15 +249,15 @@ export function composeForRelease(references, revision) {
     ],
     labels: {
       ...labels('auth', 3000),
-      'traefik.http.routers.anico-dev-auth.rule':
-        'Host(`dev.anico.online`) && (Path(`/api/auth/docs`) || Path(`/api/auth/docs/`) || Path(`/api/auth/openapi.json`) || PathRegexp(`^/api/auth/docs/(initializer[.]js|swagger-ui[.]css|swagger-ui-bundle[.]js|favicon-(16x16|32x32)[.]png)$`) || Path(`/api/auth/providers`) || Path(`/api/auth/session`) || Path(`/api/auth/logout`) || Path(`/api/auth/.well-known/jwks.json`) || PathRegexp(`^/api/auth/login/(google|microsoft|apple)(/callback)?$`) || PathRegexp(`^/api/auth/development/(authorize|consent|approve|token|identity|logout)$`) || PathRegexp(`^/api/auth/connections/(google|microsoft)$`) || PathRegexp(`^/api/auth/users/[a-f0-9-]{36}/admin$`) || PathRegexp(`^/api/auth/test-accounts(/return|/[a-f0-9-]{36}/session)?$`))',
-      'traefik.http.routers.anico-dev-auth.priority': '200',
-      'traefik.http.routers.anico-dev-auth.middlewares': 'anico-auth-prefix',
-      'traefik.http.middlewares.anico-auth-prefix.stripprefix.prefixes':
+      ...(production ? { 'traefik.docker.network': networks.gateway } : {}),
+      [`traefik.http.routers.${router}-auth.rule`]: authRule(target),
+      [`traefik.http.routers.${router}-auth.priority`]: '200',
+      [`traefik.http.routers.${router}-auth.middlewares`]: `${middleware}-auth-entry@file,${middleware}-auth-prefix`,
+      [`traefik.http.middlewares.${middleware}-auth-prefix.stripprefix.prefixes`]:
         '/api/auth',
     },
   };
-  addDomainServices(compose, images, common, revision);
+  addDomainServices(compose, images, common, revision, target);
   return compose;
 }
 
@@ -177,40 +266,52 @@ export function composeForRelease(references, revision) {
  * (`anico-session`), veřejné jen health/ready. Ověření chovatele přenáší broker
  * do lokální projekce animal-service, bez synchronního volání breeder-service.
  */
-function addDomainServices(compose, images, common, revision) {
+function addDomainServices(compose, images, common, revision, target) {
+  const { environment, production, middleware: gateway } = target;
+  if (production)
+    // Jen veřejné klíče; backendy tak při ověřování identity nevolají auth-service.
+    compose.secrets['identity-jwks'] = {
+      file: `${target.root}/applications/identity-jwks.json`,
+    };
   const domain = (name, workspace) => {
-    const router = `anico-dev-${name}`;
+    const router = `${target.router}-${name}`;
     const prefix = `/api/${name}`;
-    const middleware = `anico-dev-${name}-prefix`;
+    const middleware = `${router}-prefix`;
     compose.secrets[`${name}-mongodb-uri`] = {
-      file: `/srv/anico/dev/applications/secrets/${name}-mongodb-uri`,
+      file: `${target.root}/applications/secrets/${name}-mongodb-uri`,
     };
     const broker = `${name}-verification-broker-json`;
     compose.secrets[broker] = {
-      file: `/srv/anico/dev/applications/secrets/${name}-verification-broker.json`,
+      file: `${target.root}/applications/secrets/${name}-verification-broker.json`,
     };
     return {
       ...common,
+      ...limits(environment, name),
       image: images[workspace],
       environment: {
         NODE_ENV: 'production',
-        APP_ENV: 'dev',
+        APP_ENV: environment,
         MIGRATE_ON_START: 'true',
         // DB CLI (`status`, `seed --shared`) v kontejneru čte URI ze souboru, server z exportu.
         MONGODB_URI_FILE: `/run/secrets/${name}-mongodb-uri`,
         HOST: '0.0.0.0',
         PORT: '3000',
-        LOG_LEVEL: '${LOG_LEVEL:-debug}',
+        LOG_LEVEL: production ? 'info' : '${LOG_LEVEL:-debug}',
         SENTRY_RELEASE: revision,
-        AUTH_JWKS_URL: 'http://auth:3000/.well-known/jwks.json',
-        AUTH_ISSUER: 'https://dev.anico.online/api/auth',
-        AUTH_AUDIENCE: 'anico-api-dev',
+        ...(production
+          ? { AUTH_JWKS_FILE: '/run/secrets/identity-jwks' }
+          : { AUTH_JWKS_URL: 'http://auth:3000/.well-known/jwks.json' }),
+        AUTH_ISSUER: target.issuer,
+        AUTH_AUDIENCE: target.audience,
         [`${name.toUpperCase()}_VERIFICATION_BROKER_FILE`]: `/run/secrets/${broker}`,
       },
       networks: ['app', 'data', 'events'],
       secrets: [
         { source: `${name}-mongodb-uri`, target: `${name}-mongodb-uri` },
         { source: broker, target: broker },
+        ...(production
+          ? [{ source: 'identity-jwks', target: 'identity-jwks' }]
+          : []),
         { source: 'sentry-dsn', target: 'sentry-dsn' },
       ],
       command: [
@@ -221,20 +322,20 @@ function addDomainServices(compose, images, common, revision) {
       depends_on: { auth: { condition: 'service_healthy' } },
       labels: {
         'traefik.enable': 'true',
-        'traefik.docker.network': 'anico-dev-app',
+        'traefik.docker.network': target.networks.app,
         [`traefik.http.routers.${router}.entrypoints`]: 'http',
-        [`traefik.http.routers.${router}.rule`]: `Host(\`${deployment.hostname}\`) && (Path(\`${prefix}\`) || PathPrefix(\`${prefix}/\`))`,
+        [`traefik.http.routers.${router}.rule`]: `Host(\`${target.hostname}\`) && (Path(\`${prefix}\`) || PathPrefix(\`${prefix}/\`))`,
         [`traefik.http.routers.${router}.priority`]: '180',
         [`traefik.http.routers.${router}.service`]: router,
-        [`traefik.http.routers.${router}.middlewares`]: `anico-session@file,${middleware}`,
+        [`traefik.http.routers.${router}.middlewares`]: `${gateway}-session@file,${middleware}`,
         [`traefik.http.routers.${router}-health.entrypoints`]: 'http',
-        [`traefik.http.routers.${router}-health.rule`]: `Host(\`${deployment.hostname}\`) && (Path(\`${prefix}/health\`) || Path(\`${prefix}/ready\`))`,
+        [`traefik.http.routers.${router}-health.rule`]: `Host(\`${target.hostname}\`) && (Path(\`${prefix}/health\`) || Path(\`${prefix}/ready\`))`,
         [`traefik.http.routers.${router}-health.priority`]: '190',
         [`traefik.http.routers.${router}-health.service`]: router,
-        [`traefik.http.routers.${router}-health.middlewares`]: middleware,
+        [`traefik.http.routers.${router}-health.middlewares`]: `${gateway}-public@file,${middleware}`,
         [`traefik.http.middlewares.${middleware}.stripprefix.prefixes`]: prefix,
         [`traefik.http.services.${router}.loadbalancer.server.port`]: '3000',
-        'com.anico.environment': 'dev',
+        'com.anico.environment': environment,
         'com.anico.managed-by': 'coolify',
         'com.anico.revision': revision,
       },
@@ -269,6 +370,7 @@ export function readReleaseFiles(directory) {
 }
 
 export async function deployRelease({
+  environment = 'dev',
   references,
   revision,
   serviceId,
@@ -285,7 +387,8 @@ export async function deployRelease({
     !clientSecret
   )
     throw new Error('Missing deployment credentials or service identity');
-  const compose = composeForRelease(references, revision);
+  const target = deploymentFor(environment);
+  const compose = composeForRelease(references, revision, environment);
   const headers = {
     Authorization: `Bearer ${token}`,
     'CF-Access-Client-Id': clientId,
@@ -294,7 +397,7 @@ export async function deployRelease({
   };
   async function request(method, suffix = '', body) {
     const response = await fetchImpl(
-      `https://${deployment.apiHostname}/api/v1/services/${serviceId}${suffix}`,
+      `https://${target.apiHostname}/api/v1/services/${serviceId}${suffix}`,
       {
         method,
         headers,
@@ -311,18 +414,15 @@ export async function deployRelease({
   }
   // A reviewed runtime config must be present before a new auth release can
   // change running applications. Missing/legacy config leaves the old release up.
-  const ready = await fetchImpl(
-    `https://${deployment.apiHostname}/__auth_ready`,
-    {
-      headers: {
-        'CF-Access-Client-Id': clientId,
-        'CF-Access-Client-Secret': clientSecret,
-      },
-      redirect: 'error',
-      signal: AbortSignal.timeout(10000),
+  const ready = await fetchImpl(`https://${target.apiHostname}/__auth_ready`, {
+    headers: {
+      'CF-Access-Client-Id': clientId,
+      'CF-Access-Client-Secret': clientSecret,
     },
-  );
-  if (ready.headers?.get('X-Anico-Gateway-Version') !== '4')
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (ready.headers?.get('X-Anico-Gateway-Version') !== GATEWAY_RUNTIME_VERSION)
     throw new Error(
       'Auth gateway runtime is not ready; apply reviewed deploy:dev-auth before deployment',
     );
@@ -345,7 +445,7 @@ export async function deployRelease({
     let releaseMatches = false;
     try {
       const response = await fetchImpl(
-        `https://${deployment.apiHostname}/__release/${revision}`,
+        `https://${target.apiHostname}/__release/${revision}`,
         {
           headers,
           redirect: 'error',
@@ -375,7 +475,7 @@ export async function deployRelease({
       .filter((app) => !(app.name in expected))
       .every((app) => String(app.status ?? '').startsWith('exited'));
     if (releaseMatches && servicesHealthy && staleStopped) {
-      console.log(`Development release ${revision} is healthy.`);
+      console.log(`${environment} release ${revision} is healthy.`);
       return;
     }
     await wait(5_000);
@@ -387,18 +487,24 @@ export async function deployRelease({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const revision = process.env.GITHUB_SHA;
+    const { positionals, values } = parseArgs({
+      allowPositionals: true,
+      options: { environment: { type: 'string', default: 'dev' } },
+    });
+    const { environment } = deploymentFor(values.environment);
+    const name = environment.toUpperCase();
     await deployRelease({
-      references: readReleaseFiles(process.argv[2]),
-      revision,
-      serviceId: process.env.COOLIFY_DEV_SERVICE_UUID,
-      token: process.env.COOLIFY_DEV_TOKEN,
-      clientId: process.env.CF_DEV_DEPLOY_CLIENT_ID,
-      clientSecret: process.env.CF_DEV_DEPLOY_CLIENT_SECRET,
+      environment,
+      references: readReleaseFiles(positionals[0]),
+      revision: process.env.GITHUB_SHA,
+      serviceId: process.env[`COOLIFY_${name}_SERVICE_UUID`],
+      token: process.env[`COOLIFY_${name}_TOKEN`],
+      clientId: process.env[`CF_${name}_DEPLOY_CLIENT_ID`],
+      clientSecret: process.env[`CF_${name}_DEPLOY_CLIENT_SECRET`],
     });
   } catch {
     console.error(
-      'Development deployment failed. Inspect Coolify status; credentials and API responses suppressed.',
+      'Deployment failed. Inspect Coolify status; credentials and API responses suppressed.',
     );
     process.exitCode = 1;
   }

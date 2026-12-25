@@ -14,6 +14,8 @@ export interface DevelopmentCode {
 }
 export interface DevelopmentSession {
   userId: string;
+  /** Browser session that approved the delegation; its end ends this session too. */
+  parentSessionHash: string;
   origin: string;
   csrfToken: string;
   expiresAt: Date;

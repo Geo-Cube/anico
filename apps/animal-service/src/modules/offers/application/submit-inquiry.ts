@@ -1,6 +1,10 @@
 import type { Identity } from '@anico/auth';
 import type { CreateInquiryInput } from '@anico/shared-schemas';
-import { OfferError, offerNotFound } from '../domain/errors.js';
+import {
+  animalHistoryFull,
+  OfferError,
+  offerNotFound,
+} from '../domain/errors.js';
 import { offerStatus, type InquiryRecord } from '../domain/offer.js';
 import { breederVerified } from './breeder-verification.js';
 import type { SentInquiryView } from './views.js';
@@ -56,5 +60,6 @@ export async function submitInquiry(
     throw new OfferError('CONFLICT', 'Offer is no longer active', {
       current: { id: after.offer.id, status: afterStatus },
     });
+  if (await repository.historyFull(after.animalId)) throw animalHistoryFull();
   throw new OfferError('CONFLICT', 'Inquiry is already pending');
 }

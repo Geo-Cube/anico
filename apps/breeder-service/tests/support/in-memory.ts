@@ -141,7 +141,8 @@ export function inMemoryBreeders(): BreederRepository {
         request.requestId !== requestId ||
         request.status !== 'RETURNED' ||
         request.breedingStationCertificate.fileReference !==
-          resubmission.currentCertificateReference
+          resubmission.currentCertificateReference ||
+        request.revision !== resubmission.currentRevision
       ) {
         return null;
       }

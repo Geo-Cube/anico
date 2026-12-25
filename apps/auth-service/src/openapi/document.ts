@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AccountDeletionSchema,
   AuthProviderSchema,
   ConnectionStartResponseSchema,
   CreateTestAccountSchema,
@@ -88,10 +89,10 @@ const commonErrors = {
 };
 const authErrors = {
   '401': error(
-    'AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.',
+    'AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.',
   ),
   '403': error(
-    'CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.',
+    'CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.',
   ),
 };
 function operation(
@@ -204,6 +205,7 @@ export function openApiDocument(): JsonObject {
     ['AuthProvider', AuthProviderSchema],
     ['ProvidersResponse', ProvidersResponseSchema],
     ['Session', SessionSchema],
+    ['AccountDeletion', AccountDeletionSchema],
     ['Identity', IdentitySchema],
     ['ConnectionStartResponse', ConnectionStartResponseSchema],
     ['LoginErrorCode', LoginErrorCodeSchema],
@@ -402,12 +404,43 @@ export function openApiDocument(): JsonObject {
           },
         ),
       },
+      '/account/deletion': {
+        post: operation(
+          'Požádat o smazání účtu',
+          {
+            '200': response(
+              'Uložená žádost. Po `scheduledFor` (7 dní od první žádosti) se účet nevratně uzavře; opakovaná žádost termín nemění.',
+              ref('AccountDeletion'),
+            ),
+            ...authErrors,
+            '409': error(
+              'OWNER_ACCOUNT_DELETION_FORBIDDEN: účet vlastníka takto smazat nelze.',
+            ),
+          },
+          {
+            security: browserSecurity,
+            parameters: [origin, csrf],
+            description:
+              'Jen browser; development hlavička je odmítnuta ACCOUNT_MANAGEMENT_REQUIRES_BROWSER, testovací účet TEST_ACCOUNT_DELETION_FORBIDDEN. Poslední přihlášení musí být nejvýše 5 minut staré, jinak RECENT_LOGIN_REQUIRED. Do uzavření účtu lze AniCo dál používat. Po uzavření zaniknou relace, propojená přihlášení i osobní údaje a ostatní služby smažou svá data; nové přihlášení stejným poskytovatelem založí nový účet.',
+          },
+        ),
+        delete: operation(
+          'Zrušit žádost o smazání účtu',
+          {
+            '204': response(
+              'Účet zůstává. Idempotentní i bez podané žádosti; možné, dokud účet není uzavřený.',
+            ),
+            ...authErrors,
+          },
+          { security: browserSecurity, parameters: [origin, csrf] },
+        ),
+      },
       '/session': {
         get: operation(
           'Aktuální identita a CSRF token',
           {
             '200': response(
-              'Session včetně linkedProviders. canManageAccounts=false pro development grant.',
+              'Session včetně linkedProviders. canManageAccounts=false pro development grant. accountDeletion jen v browser relaci s podanou žádostí o smazání účtu.',
               ref('Session'),
             ),
             ...authErrors,

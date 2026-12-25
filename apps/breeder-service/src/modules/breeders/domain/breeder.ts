@@ -83,6 +83,11 @@ export interface Resubmission extends BreederDetails {
    * uložen, takže po úspěchu se maže právě nahrazený soubor.
    */
   currentCertificateReference: string;
+  /**
+   * Revize vrácené žádosti, ze které oprava vychází: opožděná oprava
+   * staršího kola nesmí přepsat novější podání.
+   */
+  currentRevision: number;
 }
 
 /** Kontakt pro účastníka schválené poptávky (UC-10): jen tato čtyři pole. */

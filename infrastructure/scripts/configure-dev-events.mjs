@@ -2,20 +2,21 @@ import { spawn, execFileSync } from 'node:child_process';
 import net from 'node:net';
 import { once } from 'node:events';
 import { connect } from '@nats-io/transport-node';
-import { jetstreamManager, JetStreamApiError } from '@nats-io/jetstream';
-import { secret } from './private-config.mjs';
-import {
-  devEventsCredentialsSchema,
-  devRegistrationStream,
-  devBreederVerificationStream,
-  devAnimalVerificationConsumer,
-} from '../src/dev-events.ts';
+import { jetstreamManager } from '@nats-io/jetstream';
+import { environmentArgument, secret } from './private-config.mjs';
+import { devEventsCredentialsSchema, eventStreams } from '../src/dev-events.ts';
+import { reconcileEventStreams } from '../src/event-streams.ts';
 
 let tunnel, connection;
 try {
-  const host = process.argv[2] ?? 'anico-server';
+  const { environment, args } = environmentArgument();
+  const verify = args.includes('--verify');
+  const [host = 'anico-server'] = args.filter((arg) => arg !== '--verify');
+  const container = `anico-${environment}-events`;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(host)) throw new Error();
-  const c = devEventsCredentialsSchema.parse(secret('devEventsCredentials'));
+  const c = devEventsCredentialsSchema.parse(
+    secret(`${environment}EventsCredentials`),
+  );
   const ip = execFileSync(
     'ssh',
     [
@@ -24,7 +25,7 @@ try {
       '-o',
       'ConnectTimeout=10',
       host,
-      'docker inspect --format \'{{(index .NetworkSettings.Networks "anico-dev-events").IPAddress}}\' anico-dev-events',
+      `docker inspect --format '{{(index .NetworkSettings.Networks "${container}").IPAddress}}' ${container}`,
     ],
     { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] },
   ).trim();
@@ -69,60 +70,14 @@ try {
   }
   if (!connection) throw new Error();
   const manager = await jetstreamManager(connection, { timeout: 5000 });
-  let changed = false;
-  const streams = [devRegistrationStream, devBreederVerificationStream];
-  for (const stream of streams) {
-    let current;
-    try {
-      current = await manager.streams.info(stream.name);
-    } catch (error) {
-      if (!(error instanceof JetStreamApiError) || error.status !== 404)
-        throw error;
-    }
-    if (!current) {
-      if (process.argv.includes('--verify')) throw new Error('Stream missing');
-      await manager.streams.add(stream);
-      changed = true;
-    } else {
-      for (const [key, value] of Object.entries(stream))
-        if (JSON.stringify(current.config[key]) !== JSON.stringify(value))
-          throw new Error('Existing stream differs; review required');
-    }
-  }
-  let consumer;
-  try {
-    consumer = await manager.consumers.info(
-      devBreederVerificationStream.name,
-      devAnimalVerificationConsumer.durable_name,
-    );
-  } catch (error) {
-    if (!(error instanceof JetStreamApiError) || error.status !== 404)
-      throw error;
-  }
-  if (!consumer) {
-    if (process.argv.includes('--verify')) throw new Error('Consumer missing');
-    await manager.consumers.add(
-      devBreederVerificationStream.name,
-      devAnimalVerificationConsumer,
-    );
-    changed = true;
-  } else {
-    if (consumer.config.deliver_subject)
-      throw new Error('Existing consumer is not pull; review required');
-    for (const [key, value] of Object.entries(devAnimalVerificationConsumer))
-      if (JSON.stringify(consumer.config[key]) !== JSON.stringify(value))
-        throw new Error('Existing consumer differs; review required');
-  }
   console.log(
-    JSON.stringify({
-      changed,
-      streams: streams.map((stream) => stream.name),
-      consumer: devAnimalVerificationConsumer.durable_name,
-    }),
+    JSON.stringify(
+      await reconcileEventStreams(manager, eventStreams, { verify }),
+    ),
   );
 } catch {
   console.error(
-    'Dev event stream configuration failed; private values hidden. Check SSH, broker health and existing stream configuration.',
+    'Event stream configuration failed; private values hidden. Check SSH, broker health and existing stream configuration.',
   );
   process.exitCode = 1;
 } finally {

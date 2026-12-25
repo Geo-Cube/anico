@@ -206,16 +206,20 @@ describe('mongooseBreederRepository', () => {
       requestId: string,
       certificate: Submission['breedingStationCertificate'] | null = null,
       currentCertificateReference?: string,
-    ) =>
-      repository.resubmitVerification(breederId, requestId, {
+      currentRevision?: number,
+    ) => {
+      const stored = (await repository.findByBreederId(breederId))
+        ?.verificationRequest;
+      return repository.resubmitVerification(breederId, requestId, {
         ...submission(9),
         breedingStationCertificate: certificate,
         currentCertificateReference:
           currentCertificateReference ??
-          (await repository.findByBreederId(breederId))?.verificationRequest
-            ?.breedingStationCertificate.fileReference ??
+          stored?.breedingStationCertificate.fileReference ??
           'none',
+        currentRevision: currentRevision ?? stored?.revision ?? 0,
       });
+    };
 
     async function submitted(breederId: string, n = 1) {
       await provision(breederId);
@@ -284,6 +288,18 @@ describe('mongooseBreederRepository', () => {
       expect(breeder?.verificationRequest?.lastSubmittedAt).toEqual(
         breeder?.verificationRequest?.submittedAt,
       );
+    });
+
+    it('a late correction of an older round cannot overwrite a newer one', async () => {
+      const requestId = await submitted('b1');
+      await giveBack(requestId, 'admin-3', 'Doplňte', 1);
+      await resubmit('b1', requestId);
+      await giveBack(requestId, 'admin-3', 'Doplňte', 2);
+      const before = await repository.findByBreederId('b1');
+
+      // stejný certifikát i stav RETURNED, ale revize 1 už není aktuální
+      expect(await resubmit('b1', requestId, null, undefined, 1)).toBeNull();
+      expect(await repository.findByBreederId('b1')).toEqual(before);
     });
 
     it('second submit returns null and keeps the data', async () => {

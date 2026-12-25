@@ -69,6 +69,7 @@ describe('HTTP and database integration', () => {
       database: 'anico_auth_test',
       personal: true,
       sharedDev: false,
+      production: false,
     };
     const seed = await loadSeed();
     await seedDatabase(connection, migrations, seed, target);

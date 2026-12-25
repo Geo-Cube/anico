@@ -12,12 +12,11 @@ import {
   type JetStreamManager,
   type StreamConfig,
 } from '@nats-io/jetstream';
+import { USER_DELETIONS_STREAM } from '@anico/shared-schemas';
 import { prepareTestBroker } from '../../scripts/prepare-test-broker.mjs';
 import {
-  devAnimalVerificationConsumer,
-  devBreederVerificationStream,
   devEventsConfiguration,
-  devRegistrationStream,
+  eventStreams,
 } from '../../infrastructure/src/dev-events.js';
 
 export interface DevEventsBroker {
@@ -33,15 +32,21 @@ export interface DevEventsBroker {
   /** Správce streamů pod účtem `events-admin` (jen pro kontroly testu). */
   manager: JetStreamManager;
   admin: NatsConnection;
+  /** Ukončí proces brokeru; `manager` a `admin` pak už nefungují. */
+  stop(): Promise<void>;
+  /** Spustí broker znovu na stejném portu a datech, případně s jiným oprávněním číst mazání. */
+  start(changes?: { deletionReads: boolean }): Promise<void>;
   close(): Promise<void>;
 }
 
 /**
  * Skutečný nats-server s konfigurací dev sběrnice z `infrastructure/src/dev-events.ts`:
- * stejní uživatelé a oprávnění, streamy i durable consumer animal-service. Mění se jen
+ * stejní uživatelé a oprávnění, streamy i durable consumery služeb. Mění se jen
  * adresa (náhodný loopback port), úložiště a vypnutý monitoring port.
  */
-export async function startDevEventsBroker(): Promise<DevEventsBroker> {
+export async function startDevEventsBroker(
+  options: { deletionReads?: boolean } = {},
+): Promise<DevEventsBroker> {
   const binary = await prepareTestBroker();
   const folder = await mkdtemp(join(tmpdir(), 'anico-contract-events-'));
   const listener = createServer().listen(0, '127.0.0.1');
@@ -58,18 +63,38 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
   const { http: _monitoring, ...configuration } =
     devEventsConfiguration(credentials);
   const server = `nats://127.0.0.1:${port}`;
-  await writeFile(
-    join(folder, 'server.json'),
-    JSON.stringify({
-      ...configuration,
-      listen: `127.0.0.1:${port}`,
-      jetstream: {
-        ...configuration.jetstream,
-        store_dir: join(folder, 'store'),
-      },
-    }),
-    { mode: 0o600 },
-  );
+  /** Zákaz jen pro `CONSUMER.MSG.NEXT`: čtení stavu odběru zůstává povolené. */
+  const configure = (deletionReads: boolean) => {
+    const readsDeletions = (subject: string) =>
+      subject.startsWith(`$JS.API.CONSUMER.MSG.NEXT.${USER_DELETIONS_STREAM}.`);
+    const { authorization, ...rest } = configuration;
+    return writeFile(
+      join(folder, 'server.json'),
+      JSON.stringify({
+        ...rest,
+        authorization: {
+          users: authorization.users.map((user) => ({
+            ...user,
+            permissions: {
+              ...user.permissions,
+              publish: {
+                allow: user.permissions.publish.allow.filter(
+                  (subject) => deletionReads || !readsDeletions(subject),
+                ),
+              },
+            },
+          })),
+        },
+        listen: `127.0.0.1:${port}`,
+        jetstream: {
+          ...configuration.jetstream,
+          store_dir: join(folder, 'store'),
+        },
+      }),
+      { mode: 0o600 },
+    );
+  };
+  await configure(options.deletionReads ?? true);
   const files = {
     breederPublisher: join(folder, 'breeder-service.json'),
     animalConsumer: join(folder, 'animal-service.json'),
@@ -92,16 +117,18 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
     }),
     { mode: 0o600 },
   );
-  const child = spawn(binary, ['-c', join(folder, 'server.json')], {
-    stdio: 'ignore',
-  });
-  const exited = once(child, 'exit');
+  const launch = () =>
+    spawn(binary, ['-c', join(folder, 'server.json')], { stdio: 'ignore' });
+  let child = launch();
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    child.kill('SIGTERM');
+    await exited;
+  };
   const close = async () => {
     await admin?.close();
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
-      await exited;
-    }
+    await stop();
     await rm(folder, { recursive: true, force: true });
   };
   let admin: NatsConnection | undefined;
@@ -124,16 +151,13 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
     if (!admin) throw new Error('nats-server did not start');
     const manager = await jetstreamManager(admin, { timeout: 5000 });
     // konfigurace streamů je z IaC; typ StreamConfig v klientu vyžaduje i pole, která NATS doplní sám
-    await manager.streams.add(
-      devRegistrationStream as Partial<StreamConfig> & { name: string },
-    );
-    await manager.streams.add(
-      devBreederVerificationStream as Partial<StreamConfig> & { name: string },
-    );
-    await manager.consumers.add(
-      devBreederVerificationStream.name,
-      devAnimalVerificationConsumer,
-    );
+    for (const { stream, consumers } of eventStreams) {
+      await manager.streams.add(
+        stream as Partial<StreamConfig> & { name: string },
+      );
+      for (const consumer of consumers)
+        await manager.consumers.add(stream.name, consumer);
+    }
     return {
       server,
       passwords: {
@@ -144,6 +168,11 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
       files,
       manager,
       admin,
+      stop,
+      async start(changes) {
+        if (changes) await configure(changes.deletionReads);
+        child = launch();
+      },
       close,
     };
   } catch (error) {

@@ -23,6 +23,12 @@ import {
   type ContactResponder,
 } from './modules/breeders/infrastructure/nats-contact-responder.js';
 import { getBreederContact } from './modules/breeders/application/get-breeder-contact.js';
+import { deleteBreederData } from './modules/breeders/application/delete-breeder-data.js';
+import { mongoBreederDataEraser } from './modules/breeders/infrastructure/breeder-data-eraser.js';
+import {
+  configuredUserDeletionConsumer,
+  type UserDeletionConsumer,
+} from './modules/breeders/infrastructure/nats-user-deletion-consumer.js';
 import { closeObservability, initObservability } from './observability.js';
 
 const env = z
@@ -55,6 +61,7 @@ const logger = pino({
 const connection = mongoose.createConnection();
 let dispatcher: VerificationDispatcher | undefined;
 let contactResponder: ContactResponder | undefined;
+let deletionConsumer: UserDeletionConsumer | undefined;
 
 try {
   const authenticate = requestAuthenticator(process.env);
@@ -77,9 +84,10 @@ try {
   }
   // jeden repozitář: model `Breeder` lze na spojení zaregistrovat jen jednou
   const repository = mongooseBreederRepository(connection);
+  const files = gridFsFileStorage(connection);
   const modules = createModules(connection, {
     repository,
-    files: gridFsFileStorage(connection),
+    files,
     notifier: loggingDecisionNotifier(logger),
     logger,
   });
@@ -109,6 +117,18 @@ try {
       'Contact responder disabled: broker file missing; inquiry contacts unavailable',
     );
   }
+  deletionConsumer = configuredUserDeletionConsumer(process.env, {
+    deleteUserData: deleteBreederData({
+      eraser: mongoBreederDataEraser(connection),
+      files,
+    }),
+    logger,
+  });
+  if (!deletionConsumer) {
+    logger.warn(
+      'User deletion consumer disabled: broker file missing; data of deleted accounts are kept',
+    );
+  }
   logger.warn(
     'E-mail delivery is not configured: decision e-mails are only logged (development adapter)',
   );
@@ -118,7 +138,10 @@ try {
     modules,
     ...(authenticate ? { authenticate } : {}),
     apiDocs: apiDocsEnabled(process.env),
-    isReady: () => !stopping && connection.readyState === 1,
+    isReady: () =>
+      !stopping &&
+      connection.readyState === 1 &&
+      (deletionConsumer?.isReady() ?? true),
   });
   const server = app.listen(env.PORT, env.HOST, () =>
     logger.info({ port: env.PORT }, 'Server listening'),
@@ -139,6 +162,7 @@ try {
       });
       await dispatcher?.stop();
       await contactResponder?.close();
+      await deletionConsumer?.close();
       await connection.close();
       logger.info('Server stopped');
       process.exitCode = code;
@@ -146,6 +170,7 @@ try {
       logger.error({ err: error }, 'Shutdown failed');
       await dispatcher?.stop().catch(() => undefined);
       await contactResponder?.close().catch(() => undefined);
+      await deletionConsumer?.close().catch(() => undefined);
       await connection.close().catch(() => undefined);
       process.exitCode = 1;
     } finally {
@@ -163,6 +188,7 @@ try {
   await closeObservability(2_000);
   await dispatcher?.stop().catch(() => undefined);
   await contactResponder?.close().catch(() => undefined);
+  await deletionConsumer?.close().catch(() => undefined);
   await connection.close();
   process.exitCode = 1;
 }

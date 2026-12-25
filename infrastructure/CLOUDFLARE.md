@@ -2,13 +2,14 @@
 
 **DNS a politiky měň přes Pulumi, ne pouze ručně v dashboardu.**
 
-| Doména                    | Kdo smí dovnitř                             | Stav                      |
-| ------------------------- | ------------------------------------------- | ------------------------- |
-| `dev.anico.online`        | Schválené GitHub účty                       | Týmová aplikace běží      |
-| `admin.anico.online`      | Schválení správci + Coolify účet            | Běží                      |
-| `db-dev.anico.online`     | Schválení vývojáři + vlastní DB credentials | TCP tunel, není web       |
-| `deploy-dev.anico.online` | CI service token + Coolify API token        | Jen určené dev API cesty  |
-| `anico.online`            | Má být veřejná                              | Produkce zatím nenasazená |
+| Doména                     | Kdo smí dovnitř                             | Stav                      |
+| -------------------------- | ------------------------------------------- | ------------------------- |
+| `dev.anico.online`         | Schválené GitHub účty                       | Týmová aplikace běží      |
+| `admin.anico.online`       | Schválení správci + Coolify účet            | Běží                      |
+| `db-dev.anico.online`      | Schválení vývojáři + vlastní DB credentials | TCP tunel, není web       |
+| `deploy-dev.anico.online`  | CI service token + Coolify API token        | Jen určené dev API cesty  |
+| `deploy-prod.anico.online` | Produkční CI service token + Coolify token  | Vypnuté, jen po zapnutí   |
+| `anico.online`             | Má být veřejná                              | Vypnutá, zatím nenasazená |
 
 Cloudflared navazuje odchozí spojení z VPS, veřejné 80/443 ani DB porty na VPS
 nepotřebujeme. Traefik směruje webové požadavky. Originy ověřují příslušnou

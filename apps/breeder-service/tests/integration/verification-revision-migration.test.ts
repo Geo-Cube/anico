@@ -229,6 +229,7 @@ describe(`migrace ${MIGRATION_ID}`, () => {
         breedingStationNumber: '1',
         breedingStationCertificate: null,
         currentCertificateReference: 'ref-returned-twice',
+        currentRevision: returned!.verificationRequest!.revision,
       },
     );
     expect(resubmitted?.verificationRequest).toMatchObject({

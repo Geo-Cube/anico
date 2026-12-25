@@ -12,6 +12,8 @@ export interface DatabaseTarget {
   database: string;
   personal: boolean;
   sharedDev: boolean;
+  /** Production database; allows only appointing the first owner, never seed or reset. */
+  production: boolean;
 }
 
 export function databaseTarget(
@@ -67,6 +69,12 @@ export function databaseTarget(
       url.username === 'anico_auth_dev_app' &&
       !!url.password &&
       environment.APP_ENV === 'dev',
+    production:
+      database === 'anico_auth' &&
+      url.hostname === 'anico-prod-mongodb' &&
+      url.username === 'anico_auth_prod_app' &&
+      !!url.password &&
+      environment.APP_ENV === 'prod',
   };
 }
 
