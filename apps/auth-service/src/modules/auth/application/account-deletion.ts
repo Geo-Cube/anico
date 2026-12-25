@@ -70,3 +70,32 @@ export function accountClosingJob(options: {
   });
   return { once, start: loop.start, stop: loop.stop };
 }
+
+const OVERDUE_MS = 60 * 60 * 1000;
+
+/**
+ * Reports deletions that did not reach the broker within an hour. The message is
+ * repeated while the problem lasts; the server watchdog looks for its text.
+ */
+export function overdueDeletionMonitor(options: {
+  repository: AccountDeletionRepository;
+  logger: Logger;
+  now?: () => Date;
+}) {
+  const { repository, logger } = options;
+  const now = options.now ?? (() => new Date());
+  async function once() {
+    const count = await repository.countOverdue(
+      new Date(now().getTime() - OVERDUE_MS),
+    );
+    if (count > 0) logger.error(`Account deletion overdue; ${count} accounts`);
+    return false;
+  }
+  const loop = workerLoop({
+    name: 'Overdue deletion monitor',
+    once,
+    onError: () => logger.error('Account deletion state unavailable'),
+    pauseMs: 10 * 60_000,
+  });
+  return { once, start: loop.start, stop: loop.stop };
+}

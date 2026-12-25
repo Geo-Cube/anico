@@ -335,6 +335,7 @@ Pokud neprojde **předběžná kontrola**, čtyři sdílené DB i data JetStream
 o obnovu. Nepokračuj ručně destruktivní smyčkou. Lze znovu spustit broker a dosud nasazený release nad
 nezměněnými daty a zvolit opravu dopředu. Druhé porovnání po přepsání DB je nezávislá pojistka před startem.
 
+Účty smazané po bodu obnovy znovu zavři podle [postupu po obnově](OSOBNI-UDAJE.md#po-obnově-ze-zálohy).
 Při neshodě porovnej oba soubory pouze na chráněném úložišti. Odebranou roli (`admin` i `owner`) nevracej
 a deaktivovaný účet neaktivuj. Po schválené opravě zopakuj export obnoveného stavu a `cmp` proti původnímu
 souboru. Kontrola zachytí i přidaný či chybějící účet. Pokud rozdíl nelze bezpečně vyřešit, návrat přeruš

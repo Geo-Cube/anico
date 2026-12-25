@@ -46,8 +46,16 @@ Potřebuješ `userId` (uživatel ho před smazáním vidí v odpovědi `/api/aut
 - breeder `breeders`: záznam má `deletedAt` a nemá `pendingFiles`;
 - animal `deletedUsers`: záznam má `completedAt`.
 
-`deletion.status: 'failed'` nebo hlášení `User deletion stalled` v logu znamená, že smazání čeká na zásah.
-Obě consumer služby musí být v provozu dřív, než událost po 30 dnech z brokeru vyprší.
+### Hlídání nevyřízených smazání
+
+- breeder-service a animal-service nejsou `/ready`, dokud jejich odběr mazání neběží; nasazení bez něj neprojde.
+  Výpadek za běhu tolerují 10 minut, pak přejdou do `unhealthy`.
+- Watchdog hlásí každé nevyřízené mazání: `Account deletion overdue` (auth-service účet do hodiny nezavřela
+  nebo událost neodeslala), `User deletion stalled` (služba hodinu nepokročila), `Invalid user deletion event`
+  a nedostupný stav.
+
+Upozornění vyřeš do 30 dnů od uzavření účtu, potom událost z brokeru vyprší a mazání se samo nedokončí.
+Vypršelou událost zařaď znovu krokem B níže.
 
 ## Osiřelé soubory
 
@@ -75,9 +83,53 @@ Dokument zvířete nesmí přesáhnout 16 MiB, proto sleduj `largestAnimals`.
 
 Tato změna zálohy databází, volume brokeru ani body obnovy releasů nemaže. Jejich životnost musí lhůtu
 respektovat: kopie pořízená těsně před uzavřením účtu smí existovat nejvýš do 30. dne od žádosti, tedy
-**nejvýš 23 dní**. Po obnově ze zálohy se mohou smazané účty vrátit. Před zpřístupněním provozu proto
-znovu zařaď `user.deleted` pro účty uzavřené po pořízení zálohy; jejich seznam (`userId`) si ulož mimo
-obnovovanou databázi. Návrat na image starší než ADR-0011 náhrobky nezná a mazání nezpracovává.
+**nejvýš 23 dní**. Návrat na image starší než ADR-0011 náhrobky nezná a mazání nezpracovává.
+
+### Po obnově ze zálohy
+
+Obnova auth databáze vrátí účty smazané po pořízení zálohy jako **aktivní**, včetně relací. Samotné zařazení
+`user.deleted` by smazalo jen data v doménových službách a uživatel by se dál přihlásil. Seznam `userId`
+smazaných účtů (auth `users` se `status: 'deleted'`) proto před obnovou ulož mimo obnovovanou databázi.
+Se zastavenými aplikacemi a **před otevřením provozu** spusť v `anico_auth`:
+
+```js
+const ids = ['USER_ID', 'USER_ID'];
+const now = new Date();
+
+// A) účty, které obnova vrátila: hned zablokovat; auth-service je po startu zavře a pošle novou událost
+db.users.updateMany(
+  { userId: { $in: ids }, status: { $ne: 'deleted' } },
+  {
+    $set: {
+      status: 'disabled',
+      deletionRequest: { requestedAt: now, scheduledFor: now },
+    },
+  },
+);
+
+// B) účty v auth správně smazané, jejichž data se vrátila v breeder nebo animal databázi
+db.users.updateMany(
+  { userId: { $in: ids }, status: 'deleted' },
+  {
+    $set: { 'deletion.status': 'pending' },
+    $unset: { 'deletion.delivery': '' },
+  },
+);
+
+// Zneplatnit všechny obnovené relace a rozpracovaná přihlášení
+for (const name of [
+  'sessions',
+  'login_attempts',
+  'development_sessions',
+  'development_codes',
+  'development_requests',
+])
+  db.getCollection(name).deleteMany({});
+```
+
+Potom spusť broker a služby bez veřejného přístupu. Provoz otevři, až dotaz
+`db.users.countDocuments({ userId: { $in: ids }, status: { $ne: 'deleted' } })` vrátí 0 a každý účet projde
+[ověřením](#ověření-pro-konkrétní-účet) ve všech třech databázích (animal-service potřebuje aspoň 10 minut).
 
 Provozní logy a hlášení chyb obsahují nejvýš ID, ne jména ani e-maily. Jejich rotaci určuje konfigurace
 nasazení.

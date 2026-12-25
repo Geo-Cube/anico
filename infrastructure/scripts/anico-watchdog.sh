@@ -84,6 +84,21 @@ collect_containers() {
   fi
 }
 
+# Zdravý kontejner nedokládá, že se mažou data zavřených účtů. Služby proto nevyřízené
+# mazání opakovaně hlásí do logu (nejdéle po 30 minutách) a tady se hledá jen text hlášení.
+readonly DELETION_PATTERN='User deletion (stalled|state unavailable)|Invalid user deletion event|Account deletion (overdue|state unavailable)'
+deletion_failures() {
+  local environment name names messages message
+  for environment in dev prod; do
+    names=$(docker ps --format '{{.Names}}' --filter "label=com.anico.environment=$environment") || return 1
+    for name in $names; do
+      # Do proměnné, ne rourou do `grep -q`: ten by s pipefail ukončil `docker logs` chybou.
+      messages=$(docker logs --since 35m "$name" 2>&1 | grep -oE "$DELETION_PATTERN" | sort -u) || continue
+      while read -r message; do printf '%s: %s\n' "$name" "$message"; done <<<"$messages"
+    done
+  done
+}
+
 report() {
   curl --fail --silent --show-error --max-time 10 --retry 3 --output /dev/null "$@"
 }
@@ -98,6 +113,7 @@ main() {
   # Docker nedostupný je selhání sám o sobě; ping proto odejde i tak.
   if containers=$(collect_containers); then
     failures+=$(container_failures <<<"$containers")$'\n'
+    failures+=$(deletion_failures || echo 'deletion logs unavailable')$'\n'
   else
     failures+=$'docker unavailable\n'
   fi

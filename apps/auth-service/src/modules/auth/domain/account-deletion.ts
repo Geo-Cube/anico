@@ -41,6 +41,8 @@ export interface AccountDeletionRepository {
    * cancellation and closing exclude each other.
    */
   closeNextDue(now: Date): Promise<string | null>;
+  /** Accounts due or closed before `limit` whose `user.deleted` is not in the broker yet. */
+  countOverdue(limit: Date): Promise<number>;
   /** Removes sessions, delegated sessions and login attempts of the user. */
   removeSessions(userId: string): Promise<void>;
 }

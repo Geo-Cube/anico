@@ -44,7 +44,7 @@ class MainTests(unittest.TestCase):
     """Run the whole script with stubbed docker, df and curl."""
 
     def run_main(self, docker_ok=True, unhealthy=False, disk="40%", memory_kib=900000,
-                 prod_state=None, prod_required=None):
+                 prod_state=None, prod_required=None, log=""):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             calls = root / "curl.log"
@@ -61,6 +61,7 @@ case "$1" in
       *com.anico.environment=prod*) {'echo prod123' if prod_state else ':'} ;;
       *com.anico.role=monitoring*) echo abc123 ;;
     esac ;;
+  logs) printf '%s\\n' '{log}' ;;
   inspect)
     shift 2
     for id in "$@"; do
@@ -132,6 +133,15 @@ esac
         self.assertIn("anico-glitchtip unhealthy", calls)
         self.assertIn("disk / 91% used", calls)
         self.assertIn("memory available 100 MiB", calls)
+
+    def test_unfinished_account_deletion_is_reported_without_details(self):
+        result, _ = self.run_main(log='{"level":30,"msg":"Account closed; user.deleted event stored"}')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for message in ("User deletion stalled", "Account deletion overdue", "Invalid user deletion event"):
+            result, calls = self.run_main(log='{"level":50,"msg":"' + message + '; 2 accounts secret"}')
+            self.assertEqual(result.returncode, 1, message)
+            self.assertIn("dev123: " + message, calls)
+            self.assertNotIn("secret", calls)
 
     def test_docker_outage_still_reports_failure(self):
         result, calls = self.run_main(docker_ok=False)

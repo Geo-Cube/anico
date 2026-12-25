@@ -32,7 +32,10 @@ import {
   deletionDispatcher,
   registrationDispatcher,
 } from './modules/auth/application/event-dispatcher.js';
-import { accountClosingJob } from './modules/auth/application/account-deletion.js';
+import {
+  accountClosingJob,
+  overdueDeletionMonitor,
+} from './modules/auth/application/account-deletion.js';
 import { apiDocsEnabled } from './openapi/docs-router.js';
 import { closeObservability, initObservability } from './observability.js';
 
@@ -123,6 +126,10 @@ try {
       deletionDispatcher({
         outbox: mongoDeletionOutbox(connection),
         publisher: natsDeletionPublisher(broker),
+        logger,
+      }),
+      overdueDeletionMonitor({
+        repository: mongoAccountDeletionRepository(connection),
         logger,
       }),
     );

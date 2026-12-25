@@ -7,7 +7,15 @@ import mongoose, { type Connection } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { pino } from 'pino';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { UserDeletedEventSchema } from '@anico/shared-schemas';
 import { startTestMongo } from '../../../../scripts/start-test-mongo.mjs';
 import { createApp } from '../../src/app.js';
@@ -16,6 +24,7 @@ import { loadMigrations } from '../../src/database/registry.js';
 import {
   accountClosingJob,
   createAccountDeletionService,
+  overdueDeletionMonitor,
 } from '../../src/modules/auth/application/account-deletion.js';
 import { createAuthService } from '../../src/modules/auth/application/auth.js';
 import type { ProviderClient } from '../../src/modules/auth/domain/auth.js';
@@ -268,6 +277,63 @@ describe('account deletion', () => {
     await mongoAccountDeletionRepository(connection).closeNextDue(due);
     await session(signed).expect(401, { error: 'ACCOUNT_DISABLED' });
     await mutate('delete', signed).expect(401);
+  });
+
+  it('reports deletions that were not closed or published within an hour', async () => {
+    const logger = pino({ level: 'silent' });
+    const error = vi.spyOn(logger, 'error');
+    const repository = mongoAccountDeletionRepository(connection);
+    const monitor = overdueDeletionMonitor({
+      repository,
+      logger,
+      now: () => now,
+    });
+    const signed = await login();
+    await mutate('post', signed).expect(200);
+    await monitor.once();
+    expect(error).not.toHaveBeenCalled();
+
+    now = new Date(now.getTime() + 7 * DAY + 2 * 60 * 60 * 1000);
+    await monitor.once();
+    expect(error).toHaveBeenCalledWith('Account deletion overdue; 1 accounts');
+
+    await job.once();
+    await monitor.once();
+    expect(error).toHaveBeenCalledTimes(1);
+    now = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+    await monitor.once();
+    expect(error).toHaveBeenCalledTimes(2);
+    await users().updateOne(
+      { userId: signed.userId },
+      { $set: { 'deletion.status': 'published' } },
+    );
+    await monitor.once();
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes an account again after a restore that brought it back', async () => {
+    const signed = await login();
+    // Same writes as in docs/OSOBNI-UDAJE.md, section on restoring a backup.
+    await users().updateMany(
+      { userId: { $in: [signed.userId] }, status: { $ne: 'deleted' } },
+      {
+        $set: {
+          status: 'disabled',
+          deletionRequest: { requestedAt: now, scheduledFor: now },
+        },
+      },
+    );
+    await session(signed).expect(401, { error: 'ACCOUNT_DISABLED' });
+    expect(await job.once()).toBe(true);
+    expect(await users().findOne({ userId: signed.userId })).toMatchObject({
+      status: 'deleted',
+      deletion: { status: 'pending' },
+    });
+    expect(
+      await connection
+        .db!.collection('sessions')
+        .countDocuments({ userId: signed.userId }),
+    ).toBe(0);
   });
 
   it('gives a concurrent cancellation and closing exactly one winner', async () => {

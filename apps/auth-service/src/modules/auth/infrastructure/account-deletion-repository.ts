@@ -93,6 +93,18 @@ export function mongoAccountDeletionRepository(
         if (closed.modifiedCount === 1) return user.userId;
       }
     },
+    async countOverdue(limit) {
+      const [due, unpublished] = await Promise.all([
+        users.countDocuments({
+          'deletionRequest.scheduledFor': { $lte: limit },
+        }),
+        users.countDocuments({
+          'deletion.status': { $in: ['pending', 'failed'] },
+          'deletion.createdAt': { $lte: limit },
+        }),
+      ]);
+      return due + unpublished;
+    },
     async removeSessions(userId) {
       await Promise.all([
         db.collection('sessions').deleteMany({

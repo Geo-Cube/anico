@@ -34,6 +34,7 @@ import {
   type DevEventsBroker,
 } from '../support/broker.js';
 import { startStack, type Stack } from '../support/stack.js';
+import { eventStreams } from '../../infrastructure/src/dev-events.js';
 
 const logger = pino({ level: 'silent' });
 let stack: Stack;
@@ -62,6 +63,49 @@ const settled = async (durable: string) => {
 };
 
 describe('user.deleted mezi auth-service, breeder-service a animal-service', () => {
+  it('služba není připravená, dokud neběží její odběr mazání', async () => {
+    const { consumers } = eventStreams.find(
+      ({ stream }) => stream.name === USER_DELETIONS_STREAM,
+    )!;
+    for (const { durable_name } of consumers)
+      await broker.manager.consumers.delete(
+        USER_DELETIONS_STREAM,
+        durable_name,
+      );
+    const unavailable = pino({ level: 'silent' });
+    const warn = vi.spyOn(unavailable, 'warn');
+    const unused = async () => {
+      throw new Error('no event may be delivered');
+    };
+    const breeder = breederConsumer(
+      { BREEDER_VERIFICATION_BROKER_FILE: broker.files.breederPublisher },
+      { deleteUserData: unused, logger: unavailable },
+    )!;
+    const animal = await animalConsumer({
+      file: broker.files.animalConsumer,
+      deleteUserData: unused,
+      logger: unavailable,
+    });
+    try {
+      await vi.waitFor(
+        () => expect(warn.mock.calls.length).toBeGreaterThanOrEqual(2),
+        wait,
+      );
+      expect([breeder.isReady(), animal.isReady()]).toEqual([false, false]);
+      for (const consumer of consumers)
+        await broker.manager.consumers.add(USER_DELETIONS_STREAM, consumer);
+      await vi.waitFor(
+        () =>
+          expect([breeder.isReady(), animal.isReady()]).toEqual([true, true]),
+        wait,
+      );
+    } finally {
+      await breeder.close();
+      await animal.close();
+    }
+    expect([breeder.isReady(), animal.isReady()]).toEqual([false, false]);
+  });
+
   it('smaže údaje v obou službách a potvrdí událost až po dokončení', async () => {
     const browser = await stack.login('odchozi-uzivatelka');
     const { userId } = browser;

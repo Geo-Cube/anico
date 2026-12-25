@@ -58,6 +58,7 @@ a předběhnout jinou událost.
 - Poptávky smazaného uživatele zmizí i příjemcům a jeho nabídky odesílatelům.
 - `userId` zůstává v náhrobcích, `reviewedBy` a v auditu rolí jako pseudonymní ID bez vazby na osobu.
 - Zpráva animal-service je během odkladu nepotvrzená; krátkodobé `num_ack_pending` není chyba. Zaseknuté
-  mazání hlásí služby do logu po 30 minutách bez posunu.
+  mazání hlásí služby do logu po 30 minutách bez posunu a auth-service neodeslané po hodině; watchdog z toho
+  udělá upozornění. Bez běžícího odběru nejsou breeder-service ani animal-service připravené.
 - Nejdřív se nasazuje konfigurace brokeru (stream, consumery, oprávnění), potom služby. Bez streamu
   události čekají v outboxu a consumery se připojují opakovaně.

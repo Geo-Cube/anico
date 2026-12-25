@@ -4,12 +4,12 @@ Vše je zdarma. **GlitchTip** na našem VPS sbírá chyby a logy aplikací,
 **Healthchecks.io** zvenku hlídá, že server žije. Upozornění chodí do skupinového chatu v Microsoft Teams
 přes webhook z aplikace Pracovní postupy (Workflows).
 
-| Nástroj                                     | Co hlídá                                                                                           | Kde se nastavuje           |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------- |
-| GlitchTip `https://monitoring.anico.online` | Chyby 5xx backendů, chyby frontendu, logy backendů (info a výš)                                    | IaC + UI GlitchTipu        |
-| Healthchecks.io (watchdog)                  | Každých 5 min: zdraví kontejnerů (dev i prod), disk < 85 %, volná RAM > 200 MB; výpadek celého VPS | IaC + UI Healthchecks.io   |
-| GitHub workflow External health             | Veřejná adresa `anico.online` zvenku; vypnuté bez proměnné `PROD_HEALTH_ORIGIN`                    | GitHub                     |
-| Coolify notifikace                          | Selhaný deploy (GlitchTip deploye nevidí)                                                          | Jen UI Coolify (volitelné) |
+| Nástroj                                     | Co hlídá                                                                                                                    | Kde se nastavuje           |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| GlitchTip `https://monitoring.anico.online` | Chyby 5xx backendů, chyby frontendu, logy backendů (info a výš)                                                             | IaC + UI GlitchTipu        |
+| Healthchecks.io (watchdog)                  | Každých 5 min: zdraví kontejnerů (dev i prod), nevyřízená smazání účtů, disk < 85 %, volná RAM > 200 MB; výpadek celého VPS | IaC + UI Healthchecks.io   |
+| GitHub workflow External health             | Veřejná adresa `anico.online` zvenku; vypnuté bez proměnné `PROD_HEALTH_ORIGIN`                                             | GitHub                     |
+| Coolify notifikace                          | Selhaný deploy (GlitchTip deploye nevidí)                                                                                   | Jen UI Coolify (volitelné) |
 
 GlitchTip běží na stejném VPS, takže výpadek celého serveru neohlásí. To pokrývá
 Healthchecks.io: když přestanou chodit pingy z `anico-watchdog.timer`, pošle upozornění samo.

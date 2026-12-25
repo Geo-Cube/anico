@@ -108,7 +108,10 @@ try {
       contacts,
     }),
     isReady: () =>
-      !stopping && connection.readyState === 1 && consumer.isReady(),
+      !stopping &&
+      connection.readyState === 1 &&
+      consumer.isReady() &&
+      deletions.isReady(),
   });
   const server = app.listen(env.PORT, env.HOST, () =>
     logger.info({ port: env.PORT }, 'Server listening'),

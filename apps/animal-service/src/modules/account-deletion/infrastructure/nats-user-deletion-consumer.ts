@@ -16,6 +16,8 @@ interface Logger {
   error(message: string): void;
 }
 export interface UserDeletionConsumer {
+  /** Odběr běží, nebo po spuštění vypadl jen krátce; bez něj by se účty zavíraly bez smazání dat. */
+  isReady(): boolean;
   close(): Promise<void>;
 }
 
@@ -23,6 +25,8 @@ export interface UserDeletionConsumer {
 const STALL_CHECK_MS = 30 * 60_000;
 /** Mazání smí trvat déle než `ack_wait` (30 s); průběžně se hlásí, že pokračuje. */
 const WORKING_MS = 10_000;
+/** Krátký výpadek brokeru nesmí vyřadit celé API; událost mezitím čeká ve streamu. */
+const OUTAGE_TOLERANCE_MS = 10 * 60_000;
 
 /**
  * Odběr `user.deleted` z existujícího durable consumeru. Zpráva se potvrdí až po
@@ -42,6 +46,7 @@ export function natsUserDeletionConsumer(options: {
   let connection: NatsConnection | undefined;
   let messages: ConsumerMessages | undefined;
   let wake: (() => void) | undefined;
+  let lastAttachedAt: number | undefined;
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
@@ -127,6 +132,7 @@ export function natsUserDeletionConsumer(options: {
       } finally {
         clearInterval(stallCheck);
         messages?.stop();
+        if (messages) lastAttachedAt = Date.now();
         messages = undefined;
         await connection?.close();
         connection = undefined;
@@ -138,6 +144,11 @@ export function natsUserDeletionConsumer(options: {
     }
   })();
   return {
+    isReady: () =>
+      !stopping &&
+      (messages !== undefined ||
+        (lastAttachedAt !== undefined &&
+          Date.now() - lastAttachedAt < OUTAGE_TOLERANCE_MS)),
     async close() {
       stopping = true;
       wake?.();
@@ -158,7 +169,7 @@ export async function configuredUserDeletionConsumer(
     options.logger.warn(
       'ANIMAL_VERIFICATION_BROKER_FILE is not set; data of deleted accounts are kept',
     );
-    return { close: async () => undefined };
+    return { isReady: () => true, close: async () => undefined };
   }
   return natsUserDeletionConsumer({
     ...options,
