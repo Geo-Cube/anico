@@ -1,0 +1,64 @@
+{
+  "note": "Nezměřené výchozí hodnoty. Před otevřením produkce spusť scripts/measure-resources.py a uprav je.",
+  "hostMemoryMiB": 4096,
+  "reservedMiB": {
+    "system": 300,
+    "coolify": 700
+  },
+  "dev": {
+    "mongodb": {
+      "memoryMiB": 384,
+      "cpus": 1
+    },
+    "databaseTunnel": {
+      "memoryMiB": 48,
+      "cpus": 0.25
+    },
+    "events": {
+      "memoryMiB": 64,
+      "cpus": 0.25
+    },
+    "auth": {
+      "memoryMiB": 144,
+      "cpus": 0.75
+    },
+    "animal": {
+      "memoryMiB": 192,
+      "cpus": 0.75
+    },
+    "breeder": {
+      "memoryMiB": 144,
+      "cpus": 0.75
+    },
+    "frontend": {
+      "memoryMiB": 32,
+      "cpus": 0.25
+    }
+  },
+  "prod": {
+    "mongodb": {
+      "memoryMiB": 432,
+      "cpus": 1
+    },
+    "events": {
+      "memoryMiB": 64,
+      "cpus": 0.5
+    },
+    "auth": {
+      "memoryMiB": 176,
+      "cpus": 1
+    },
+    "animal": {
+      "memoryMiB": 256,
+      "cpus": 1
+    },
+    "breeder": {
+      "memoryMiB": 176,
+      "cpus": 1
+    },
+    "frontend": {
+      "memoryMiB": 32,
+      "cpus": 0.5
+    }
+  }
+}

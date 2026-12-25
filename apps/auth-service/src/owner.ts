@@ -15,7 +15,7 @@ try {
   if (!uri || !values.user || !values.confirm)
     throw new Error('Missing configuration');
   const target = databaseTarget(uri, process.env);
-  if (!target.personal && !target.sharedDev)
+  if (!target.personal && !target.sharedDev && !target.production)
     throw new Error('Explicit provisioning required');
   await connection.openUri(uri, { serverSelectionTimeoutMS: 10000 });
   await appointInitialOwner(connection, values.user, values.confirm);

@@ -14,10 +14,8 @@ import {
 } from '@nats-io/jetstream';
 import { prepareTestBroker } from '../../scripts/prepare-test-broker.mjs';
 import {
-  devAnimalVerificationConsumer,
-  devBreederVerificationStream,
   devEventsConfiguration,
-  devRegistrationStream,
+  eventStreams,
 } from '../../infrastructure/src/dev-events.js';
 
 export interface DevEventsBroker {
@@ -38,7 +36,7 @@ export interface DevEventsBroker {
 
 /**
  * Skutečný nats-server s konfigurací dev sběrnice z `infrastructure/src/dev-events.ts`:
- * stejní uživatelé a oprávnění, streamy i durable consumer animal-service. Mění se jen
+ * stejní uživatelé a oprávnění, streamy i durable consumery služeb. Mění se jen
  * adresa (náhodný loopback port), úložiště a vypnutý monitoring port.
  */
 export async function startDevEventsBroker(): Promise<DevEventsBroker> {
@@ -124,16 +122,13 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
     if (!admin) throw new Error('nats-server did not start');
     const manager = await jetstreamManager(admin, { timeout: 5000 });
     // konfigurace streamů je z IaC; typ StreamConfig v klientu vyžaduje i pole, která NATS doplní sám
-    await manager.streams.add(
-      devRegistrationStream as Partial<StreamConfig> & { name: string },
-    );
-    await manager.streams.add(
-      devBreederVerificationStream as Partial<StreamConfig> & { name: string },
-    );
-    await manager.consumers.add(
-      devBreederVerificationStream.name,
-      devAnimalVerificationConsumer,
-    );
+    for (const { stream, consumers } of eventStreams) {
+      await manager.streams.add(
+        stream as Partial<StreamConfig> & { name: string },
+      );
+      for (const consumer of consumers)
+        await manager.consumers.add(stream.name, consumer);
+    }
     return {
       server,
       passwords: {

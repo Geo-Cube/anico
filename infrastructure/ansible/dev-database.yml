@@ -1,13 +1,21 @@
-- name: Deploy isolated authenticated development databases and their Access tunnel
+- name: Deploy an isolated authenticated database for one environment (dev also with its Access tunnel)
   hosts: anico
   become: true
   gather_facts: false
   vars:
-    anico_database: '{{ lookup("ansible.builtin.file", playbook_dir + "/../dev-database.json") | from_json }}'
+    # Prostředí: výchozí dev, produkce jen výslovně přes `--extra-vars anico_target=prod`.
+    anico_environment_name: '{{ anico_target | default("dev") }}'
+    anico_database: '{{ lookup("ansible.builtin.file", playbook_dir + "/../" + anico_environment_name + "-database.json") | from_json }}'
+    anico_limits: '{{ (lookup("ansible.builtin.file", playbook_dir + "/../resource-limits.json") | from_json)[anico_environment_name] }}'
+    # Produkční DB nemá žádný přístup zvenku.
+    anico_database_tunnel: '{{ anico_database.hostname is defined }}'
     anico_tunnel: '{{ lookup("ansible.builtin.file", playbook_dir + "/../cloudflared.json") | from_json }}'
     anico_database_compose:
       [docker, compose, --project-name, '{{ anico_database.project }}']
   pre_tasks:
+    - name: Accept only a known environment
+      ansible.builtin.assert:
+        that: anico_environment_name in ['dev', 'prod']
     - name: Prepare private credentials from encrypted Pulumi configuration
       ansible.builtin.command:
         argv:
@@ -16,6 +24,8 @@
             --import,
             tsx,
             '{{ playbook_dir }}/../scripts/prepare-dev-database.mjs',
+            --environment,
+            '{{ anico_environment_name }}',
           ]
         chdir: '{{ playbook_dir }}/..'
       delegate_to: localhost
@@ -28,7 +38,7 @@
       ansible.builtin.set_fact:
         anico_database_enabled: '{{ (anico_database_prepared.stdout | from_json).enabled }}'
   tasks:
-    - name: Configure only the explicitly enabled development database
+    - name: Configure only the explicitly enabled database
       when: anico_database_enabled
       block:
         - name: Require a compatible running kernel
@@ -43,13 +53,13 @@
           register: anico_database_volume
           changed_when: false
           check_mode: false
-        - name: Refuse to adopt any production or unmanaged storage
+        - name: Refuse to adopt storage of another environment or unmanaged storage
           ansible.builtin.assert:
             that:
-              - anico_database.volume == 'anico-dev-mongodb'
-              - (anico_database_volume.stdout | from_json)[0].Labels['com.anico.environment'] == 'dev'
+              - anico_database.volume == 'anico-' + anico_environment_name + '-mongodb'
+              - (anico_database_volume.stdout | from_json)[0].Labels['com.anico.environment'] == anico_environment_name
               - (anico_database_volume.stdout | from_json)[0].Labels['com.anico.managed-by'] == 'ansible'
-              - (anico_database_volume.stdout | from_json)[0].Mountpoint is match('^/var/lib/docker/volumes/anico-dev-mongodb/_data$')
+              - (anico_database_volume.stdout | from_json)[0].Mountpoint == '/var/lib/docker/volumes/' + anico_database.volume + '/_data'
         - name: Inspect any existing database container without printing its environment
           ansible.builtin.command:
             argv:
@@ -92,11 +102,16 @@
             group: '{{ item.group }}'
             mode: '0750'
           loop:
-            - { name: mongodb-secrets, group: '999' }
-            - { name: tunnel-secrets, group: '65532' }
+            - { name: mongodb-secrets, group: '999', needed: true }
+            - {
+                name: tunnel-secrets,
+                group: '65532',
+                needed: '{{ anico_database_tunnel }}',
+              }
+          when: item.needed | bool
         - name: Install MongoDB secrets without exposing their values
           ansible.builtin.copy:
-            src: '{{ playbook_dir }}/../../.pulumi/dev-database/mongodb/{{ item }}'
+            src: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-database/mongodb/{{ item }}'
             dest: '{{ anico_database.rootDirectory }}/mongodb-secrets/{{ item }}'
             owner: root
             group: '999'
@@ -106,12 +121,13 @@
           diff: false
         - name: Install the dedicated tunnel token
           ansible.builtin.copy:
-            src: '{{ playbook_dir }}/../../.pulumi/dev-database/tunnel/tunnel-token'
+            src: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-database/tunnel/tunnel-token'
             dest: '{{ anico_database.rootDirectory }}/tunnel-secrets/tunnel-token'
             owner: root
             group: '65532'
             mode: '0440'
           register: anico_database_token
+          when: anico_database_tunnel | bool
           no_log: true
           diff: false
         - name: Prepare the runtime script directory
@@ -139,7 +155,7 @@
             mode: '0640'
         - name: Store public database settings for verification
           ansible.builtin.copy:
-            src: ../dev-database.json
+            src: '../{{ anico_environment_name }}-database.json'
             dest: '{{ anico_database.rootDirectory }}/settings.json'
             owner: root
             group: root
@@ -190,10 +206,10 @@
             chdir: '{{ anico_database.rootDirectory }}'
           register: anico_database_connector_up
           changed_when: anico_database_connector_up.stderr is search('Creat|Recreat|Start|Pulling')
-          when: not ansible_check_mode
+          when: anico_database_tunnel | bool and not ansible_check_mode
         - name: Verify private ports, runtime restrictions and environment boundaries
           ansible.builtin.script:
-            cmd: '../scripts/verify-dev-database.py {{ anico_database.rootDirectory }}/settings.json'
+            cmd: '../scripts/verify-dev-database.py {{ anico_database.rootDirectory }}/settings.json {{ anico_environment_name }}'
             executable: python3
           changed_when: false
           when: not ansible_check_mode

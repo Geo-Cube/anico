@@ -25,16 +25,29 @@ import {
   type JetStreamManager,
   type StreamConfig,
 } from '@nats-io/jetstream';
-import { UserRegisteredEventSchema } from '@anico/shared-schemas';
-import { prepareTestBroker } from '../../../../scripts/prepare-test-broker.mjs';
-import { mongoAuthRepository } from '../../src/modules/auth/infrastructure/repository.js';
-import { mongoRegistrationOutbox } from '../../src/modules/auth/infrastructure/registration-outbox.js';
-import { registrationDispatcher } from '../../src/modules/auth/application/registration-dispatcher.js';
 import {
+  USER_DELETED_SUBJECT,
+  USER_DELETIONS_STREAM,
+  UserDeletedEventSchema,
+  UserRegisteredEventSchema,
+} from '@anico/shared-schemas';
+import { prepareTestBroker } from '../../../../scripts/prepare-test-broker.mjs';
+import { mongoAccountDeletionRepository } from '../../src/modules/auth/infrastructure/account-deletion-repository.js';
+import { mongoAuthRepository } from '../../src/modules/auth/infrastructure/repository.js';
+import {
+  mongoDeletionOutbox,
+  mongoRegistrationOutbox,
+} from '../../src/modules/auth/infrastructure/event-outbox.js';
+import {
+  deletionDispatcher,
+  registrationDispatcher,
+} from '../../src/modules/auth/application/event-dispatcher.js';
+import {
+  natsDeletionPublisher,
   natsRegistrationPublisher,
   registrationSubject,
   registrationStream,
-  configuredRegistrationPublisher,
+  authBrokerCredentials,
 } from '../../src/modules/auth/infrastructure/nats-registration-publisher.js';
 import { migrateDatabase } from '../../src/database/engine.js';
 import { loadMigrations } from '../../src/database/registry.js';
@@ -59,7 +72,7 @@ describe('registration publisher with actual MongoDB and NATS JetStream', () => 
     manager: JetStreamManager;
   let now: Date;
   const password = randomBytes(32).toString('hex');
-  const publishers: ReturnType<typeof natsRegistrationPublisher>[] = [];
+  const publishers: { close(): Promise<void> }[] = [];
   beforeAll(async () => {
     binary = await prepareTestBroker();
     mongo = await startTestMongo(new MongoMemoryServer());
@@ -124,7 +137,7 @@ describe('registration publisher with actual MongoDB and NATS JetStream', () => 
               user: 'auth-publisher',
               password,
               permissions: {
-                publish: { allow: [registrationSubject] },
+                publish: { allow: [registrationSubject, USER_DELETED_SUBJECT] },
                 subscribe: { allow: ['_INBOX.auth-publisher.>'] },
               },
             },
@@ -248,6 +261,47 @@ describe('registration publisher with actual MongoDB and NATS JetStream', () => 
     );
     expect(await outbox.published(reclaimed!, now)).toBe(true);
     expect((await stored(user.userId))?.registration.delivery.attempts).toBe(2);
+  });
+  it('publishes the closed account to its own stream and marks it only after the acknowledgement', async () => {
+    const user = await register();
+    const accounts = mongoAccountDeletionRepository(connection);
+    await accounts.request(user.userId, {
+      requestedAt: now,
+      scheduledFor: now,
+    });
+    await accounts.closeNextDue(now);
+    const deletions = natsDeletionPublisher({
+      server: serverUrl,
+      user: 'auth-publisher',
+      password,
+    });
+    publishers.push(deletions);
+    const dispatcher = deletionDispatcher({
+      outbox: mongoDeletionOutbox(connection),
+      publisher: deletions,
+      logger,
+      now: () => now,
+    });
+    // Stream not created yet: the event must wait, not get lost.
+    await dispatcher.once();
+    expect((await stored(user.userId))?.deletion.status).toBe('pending');
+    await manager.streams.add({
+      name: USER_DELETIONS_STREAM,
+      subjects: [USER_DELETED_SUBJECT],
+      storage: 'file',
+    });
+    now = new Date(now.getTime() + 61000);
+    await dispatcher.once();
+    expect((await stored(user.userId))?.deletion.status).toBe('published');
+    const message = await manager.streams.getMessage(USER_DELETIONS_STREAM, {
+      seq: 1,
+    });
+    const event = UserDeletedEventSchema.parse(
+      JSON.parse(new TextDecoder().decode(message!.data)),
+    );
+    expect(event.data).toEqual({ userId: user.userId });
+    // The registration snapshot with personal data left with the account.
+    expect(await worker().once()).toBe(false);
   });
   it('quarantines invalid or mismatched events without publishing or logging profile data', async () => {
     const user = await register();
@@ -385,20 +439,40 @@ describe('registration publisher with actual MongoDB and NATS JetStream', () => 
       (await manager.streams.info(registrationStream)).state.messages,
     ).toBe(1);
   });
-  it('is disabled for ordinary development and rejects invalid enabled configuration without exposing values', () => {
-    expect(configuredRegistrationPublisher({})).toBeUndefined();
+  it('is disabled for ordinary development, required in production and never exposes private values', async () => {
+    expect(authBrokerCredentials({})).toBeUndefined();
+    for (const enabled of [undefined, 'false'])
+      expect(() =>
+        authBrokerCredentials({
+          APP_ENV: 'prod',
+          AUTH_REGISTRATION_PUBLISHER_ENABLED: enabled,
+        }),
+      ).toThrow('required in production');
     expect(() =>
-      configuredRegistrationPublisher({
+      authBrokerCredentials({
         AUTH_REGISTRATION_PUBLISHER_ENABLED: 'true',
         APP_ENV: 'prod',
       }),
-    ).toThrow('Invalid development');
-    expect(() =>
-      configuredRegistrationPublisher({
-        AUTH_REGISTRATION_PUBLISHER_ENABLED: 'true',
-        APP_ENV: 'dev',
-        AUTH_REGISTRATION_BROKER_FILE: 'missing-private-file',
-      }),
-    ).toThrow('private values hidden');
+    ).toThrow('Invalid event publisher configuration');
+    const file = join(folder, 'publisher.json');
+    const configured = {
+      AUTH_REGISTRATION_PUBLISHER_ENABLED: 'true',
+      APP_ENV: 'prod',
+      AUTH_REGISTRATION_BROKER_FILE: file,
+    };
+    const production = {
+      server: 'nats://anico-prod-events:4222',
+      user: 'auth-publisher',
+      password,
+    };
+    await writeFile(file, JSON.stringify(production));
+    expect(authBrokerCredentials(configured)).toEqual(production);
+    await writeFile(
+      file,
+      JSON.stringify({ ...production, server: 'nats://attacker.test:4222' }),
+    );
+    expect(() => authBrokerCredentials(configured)).toThrow(
+      /^Invalid event broker credentials; private values hidden$/,
+    );
   });
 });

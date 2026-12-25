@@ -12,6 +12,9 @@ config:
   anico-foundation:githubOnly: false
   anico-foundation:coolifySsoEnabled: false
   anico-foundation:coolifySsoOnly: false
+  # Production deployment API and applications; see docs/PRODUKCE.md. This never publishes anico.online.
+  anico-foundation:prodDeploymentApiEnabled: false
+  anico-foundation:prodDeploymentEnabled: false
   # Real coolifyTeam and githubClientSecret are encrypted secrets, never examples.
   # Keep disabled until the read-only preflight and Pulumi preview have been reviewed.
   anico-foundation:cloudflare:

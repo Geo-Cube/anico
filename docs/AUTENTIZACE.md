@@ -88,21 +88,23 @@ Fixture nevytváří token, cookie ani přihlašovací endpoint.
 Prefix `/api/auth` zajišťuje lokální Vite nebo nasazené cloudové routování;
 backend poslouchá následující cesty bez prefixu:
 
-| Metoda a cesta                                  | Účel                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------ |
-| `GET /providers`                                | Skutečně nakonfigurovaní poskytovatelé                             |
-| `GET /login/google` (nebo `microsoft`, `apple`) | Zahájení OIDC; volitelný bezpečný `returnTo`                       |
-| `GET /login/:provider/callback`                 | Callback Google/Microsoft; chyba = 303 s kódem, ne JSON            |
-| `POST /login/apple/callback`                    | Apple `form_post` callback; chyby stejně jako u GET                |
-| `GET /session`                                  | Identita, CSRF token a expirace; bez relace 401                    |
-| `POST /connections/:provider`                   | Zahájení propojení Google/Microsoft; čerstvá relace, Origin a CSRF |
-| `POST /logout`                                  | Zneplatnění aktuální relace; vyžaduje Origin a CSRF                |
-| `PUT /users/:userId/admin`                      | `{ "admin": true/false }`, pouze owner a CSRF                      |
-| `GET/POST /test-accounts`                       | Jen dev: seznam a založení testovacího účtu (admin/owner, CSRF)    |
-| `POST /test-accounts/:userId/session`           | Jen dev: přepnout browser do testovacího účtu                      |
-| `POST /test-accounts/return`                    | Jen dev: vrátit se do vlastní relace                               |
-| `GET /.well-known/jwks.json`                    | Veřejný klíč pro ověření identity                                  |
-| `GET /internal/verify`                          | Soukromý ForwardAuth endpoint, nikdy veřejná route                 |
+| Metoda a cesta                                  | Účel                                                                               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /providers`                                | Skutečně nakonfigurovaní poskytovatelé                                             |
+| `GET /login/google` (nebo `microsoft`, `apple`) | Zahájení OIDC; volitelný bezpečný `returnTo`                                       |
+| `GET /login/:provider/callback`                 | Callback Google/Microsoft; chyba = 303 s kódem, ne JSON                            |
+| `POST /login/apple/callback`                    | Apple `form_post` callback; chyby stejně jako u GET                                |
+| `GET /session`                                  | Identita, CSRF token a expirace; bez relace 401                                    |
+| `POST /connections/:provider`                   | Zahájení propojení Google/Microsoft; čerstvá relace, Origin a CSRF                 |
+| `POST /account/deletion`                        | Žádost o smazání účtu za 7 dní; přihlášení do 5 minut, Origin a CSRF, vlastník 409 |
+| `DELETE /account/deletion`                      | Zrušení žádosti, dokud účet není uzavřený; Origin a CSRF                           |
+| `POST /logout`                                  | Zneplatnění aktuální relace; vyžaduje Origin a CSRF                                |
+| `PUT /users/:userId/admin`                      | `{ "admin": true/false }`, pouze owner a CSRF                                      |
+| `GET/POST /test-accounts`                       | Jen dev: seznam a založení testovacího účtu (admin/owner, CSRF)                    |
+| `POST /test-accounts/:userId/session`           | Jen dev: přepnout browser do testovacího účtu                                      |
+| `POST /test-accounts/return`                    | Jen dev: vrátit se do vlastní relace                                               |
+| `GET /.well-known/jwks.json`                    | Veřejný klíč pro ověření identity                                                  |
+| `GET /internal/verify`                          | Soukromý ForwardAuth endpoint, nikdy veřejná route                                 |
 
 Relace trvá standardně 8 hodin bez automatického prodlužování. Cookie je
 HttpOnly, na HTTPS Secure s prefixem `__Host-`, host-only a SameSite=Lax.
@@ -132,6 +134,7 @@ interní důvod je v logu auth-service (`Login callback rejected`). Cookies,
 CSRF, Origin a PKCE/state/nonce zůstávají beze změny.
 Kontrakty odpovědí `/session`, `/providers` a `/connections/:provider` jsou
 `SessionSchema`, `ProvidersResponseSchema` a `ConnectionStartResponseSchema`.
+Podanou žádost o smazání účtu nese `/session` v `accountDeletion` ([osobní údaje](OSOBNI-UDAJE.md)).
 
 ## Role a první vlastník
 
@@ -284,7 +287,7 @@ a podpisový klíč zachová. Google hodnoty se nedávají do sdílených Coolif
 Runtime mounty dostává pouze auth-service; frontend ani ostatní backendy je nemají.
 Samotná příprava secrets stávající release nepřepíná.
 Aktuální `deploy:dev-auth` aplikuj až po zeleném CI a code owner review, před
-merge do dev. CI před změnou aplikací vyžaduje verzi runtime gateway 3;
+merge do dev. CI před změnou aplikací vyžaduje verzi runtime gateway 5;
 chybějící nebo stará konfigurace ponechá dosavadní release běžet.
 
 Při prvním rolloutu CI po schválení a merge do `dev` sestavilo, publikovalo a nasadilo tři images
@@ -415,7 +418,7 @@ loopback Origin. Před business backendem jej odstraní. Proxy na localhostu kon
 Host/Origin a cross-site požadavky, takže web z internetu nemůže používat přihlášený
 lokální prostředník. Cookies z cloudu ani Access tokeny se neposílají do lokálního backendu.
 
-Vývojová relace platí nejvýše 8 hodin, nikdy déle než schvalující app relace. Lokální
+Vývojová relace platí nejvýše 8 hodin, nikdy déle než schvalující app relace; odhlášení nebo nové přihlášení v prohlížeči ji ukončí okamžitě. Lokální
 logout ji zruší, ale neruší jiné zařízení. Role a stav uživatele se kontrolují při
 ověření; již vydaný interní JWT může platit maximálně 30 sekund. Správa propojení účtů
 zůstává v cloudové aplikaci. Migrace `20261103104355-development-login-grants` je aplikovaná,

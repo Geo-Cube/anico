@@ -1,0 +1,153 @@
+import { connect, type NatsConnection } from '@nats-io/transport-node';
+import { jetstream, type ConsumerMessages } from '@nats-io/jetstream';
+import {
+  BREEDER_USER_DELETIONS_CONSUMER,
+  USER_DELETIONS_STREAM,
+  UserDeletedEventSchema,
+  type UserDeletedEvent,
+} from '@anico/shared-schemas';
+import {
+  breederBrokerCredentials,
+  type BreederBrokerCredentials,
+} from './nats-verification-publisher.js';
+
+interface Logger {
+  warn(message: string): void;
+  error(message: string): void;
+}
+export interface UserDeletionConsumer {
+  close(): Promise<void>;
+}
+
+/** Bez posunu potvrzené pozice mezi dvěma kontrolami jde o zaseknuté mazání. */
+const STALL_CHECK_MS = 30 * 60_000;
+/** Mazání smí trvat déle než `ack_wait` (30 s); průběžně se hlásí, že pokračuje. */
+const WORKING_MS = 10_000;
+
+/**
+ * Odběr `user.deleted` z existujícího durable consumeru. Zpráva se potvrdí až po úspěšném
+ * smazání; při chybě se doručí znovu. Do logu nejdou ID ani osobní údaje.
+ */
+export function natsUserDeletionConsumer(options: {
+  credentials: BreederBrokerCredentials;
+  deleteUserData(userId: string): Promise<void>;
+  logger: Logger;
+}): UserDeletionConsumer {
+  const { credentials, logger } = options;
+  let stopping = false;
+  let stallCheck: NodeJS.Timeout | undefined;
+  let connection: NatsConnection | undefined;
+  let messages: ConsumerMessages | undefined;
+  let wake: (() => void) | undefined;
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        wake = undefined;
+        resolve();
+      }, ms);
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  const done = (async () => {
+    let delay = 250;
+    while (!stopping) {
+      try {
+        connection = await connect({
+          servers: credentials.server,
+          user: credentials.user,
+          pass: credentials.password,
+          name: 'anico-breeder-user-deletions',
+          inboxPrefix: '_INBOX.breeder-publisher',
+          reconnect: true,
+          maxReconnectAttempts: -1,
+          reconnectTimeWait: 500,
+          timeout: 1_000,
+        });
+        if (stopping) break;
+        const consumer = await jetstream(connection).consumers.get(
+          USER_DELETIONS_STREAM,
+          BREEDER_USER_DELETIONS_CONSUMER,
+        );
+        if (stopping) break;
+        messages = await consumer.consume({ max_messages: 1 });
+        delay = 250;
+        let stalledAt: number | undefined;
+        stallCheck = setInterval(() => {
+          consumer.info().then(
+            (info) => {
+              const waiting = info.num_pending + info.num_ack_pending;
+              const position = info.ack_floor.stream_seq;
+              if (waiting > 0 && position === stalledAt)
+                logger.error(
+                  `User deletion stalled; ${waiting} deleted accounts waiting`,
+                );
+              stalledAt = waiting > 0 ? position : undefined;
+            },
+            () => logger.error('User deletion state unavailable'),
+          );
+        }, STALL_CHECK_MS);
+        stallCheck.unref();
+        for await (const message of messages) {
+          if (stopping) {
+            // doručená, ale nezpracovaná zpráva by jinak čekala na ack_wait
+            message.nak();
+            await connection.flush();
+            break;
+          }
+          let event: UserDeletedEvent;
+          try {
+            event = UserDeletedEventSchema.parse(JSON.parse(message.string()));
+          } catch {
+            logger.error('Invalid user deletion event terminated');
+            message.term();
+            continue;
+          }
+          const working = setInterval(() => message.working(), WORKING_MS);
+          try {
+            await options.deleteUserData(event.data.userId);
+            message.ack();
+          } catch {
+            logger.error('User data deletion failed; delivery delayed');
+            message.nak(5_000);
+          } finally {
+            clearInterval(working);
+          }
+        }
+      } catch {
+        if (!stopping)
+          logger.warn(
+            'User deletion broker unavailable; retrying with backoff',
+          );
+      } finally {
+        clearInterval(stallCheck);
+        messages?.stop();
+        messages = undefined;
+        await connection?.close();
+        connection = undefined;
+      }
+      if (!stopping) {
+        await pause(delay);
+        delay = Math.min(delay * 2, 30_000);
+      }
+    }
+  })();
+  return {
+    async close() {
+      stopping = true;
+      wake?.();
+      messages?.stop();
+      await done;
+    },
+  };
+}
+
+/** Bez credentials souboru odběr neběží (`undefined`); v produkci je to chyba startu. */
+export function configuredUserDeletionConsumer(
+  env: NodeJS.ProcessEnv,
+  options: Omit<Parameters<typeof natsUserDeletionConsumer>[0], 'credentials'>,
+): UserDeletionConsumer | undefined {
+  const credentials = breederBrokerCredentials(env);
+  return credentials && natsUserDeletionConsumer({ ...options, credentials });
+}

@@ -84,12 +84,12 @@ export function gridFsFileStorage(
     },
 
     async delete(fileReference) {
-      const found = await findFile(fileReference);
-      if (!found) return;
+      if (!mongo.ObjectId.isValid(fileReference)) return;
       try {
-        await bucket().delete(found.id);
+        // bez předchozího hledání: ovladač smaže i chunky, které po přerušeném
+        // smazání zůstaly bez záznamu souboru, a teprve pak hlásí chybějící soubor
+        await bucket().delete(new mongo.ObjectId(fileReference));
       } catch (error) {
-        // soubor mohl zmizet mezi find a delete (souběžný úklid) – idempotence
         if (error instanceof Error && /file ?not ?found/i.test(error.message)) {
           return;
         }

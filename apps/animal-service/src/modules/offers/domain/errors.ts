@@ -13,6 +13,7 @@ export type OfferErrorCode =
   | 'NOT_FOUND'
   | 'NOT_ACTIVE'
   | 'CONFLICT'
+  | 'HISTORY_FULL'
   | 'VERIFICATION_UNAVAILABLE'
   | 'CONTACT_UNAVAILABLE';
 
@@ -39,6 +40,10 @@ export class OfferError extends Error {
     super(message);
   }
 }
+
+/** Zvíře dosáhlo limitu velikosti historie nabídek; zásah patří správci. */
+export const animalHistoryFull = () =>
+  new OfferError('HISTORY_FULL', 'Animal offer history is full');
 
 export const offerNotFound = () =>
   new OfferError('NOT_FOUND', 'Offer not found');

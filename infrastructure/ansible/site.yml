@@ -22,6 +22,16 @@
 - name: Prepare private development registration broker when configured
   ansible.builtin.import_playbook: dev-events.yml
 
+- name: Deploy the private production database when explicitly enabled
+  ansible.builtin.import_playbook: dev-database.yml
+  vars:
+    anico_target: prod
+
+- name: Prepare the private production broker when configured
+  ansible.builtin.import_playbook: dev-events.yml
+  vars:
+    anico_target: prod
+
 - name: Deploy shared monitoring and host watchdog when configured
   ansible.builtin.import_playbook: monitoring.yml
 
@@ -30,3 +40,13 @@
 
 - name: Install auth runtime when configured
   ansible.builtin.import_playbook: dev-auth.yml
+
+- name: Configure production applications when explicitly enabled
+  ansible.builtin.import_playbook: dev-deployment.yml
+  vars:
+    anico_target: prod
+
+- name: Install the production auth runtime when configured
+  ansible.builtin.import_playbook: dev-auth.yml
+  vars:
+    anico_target: prod

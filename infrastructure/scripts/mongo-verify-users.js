@@ -55,7 +55,7 @@ try {
   );
 } catch (error) {
   print(
-    `Development DB access verification failed (code ${Number(error.code) || 0}); credentials hidden.`,
+    `Database access verification failed (code ${Number(error.code) || 0}); credentials hidden.`,
   );
   quit(1);
 }

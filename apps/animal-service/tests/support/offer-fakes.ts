@@ -351,6 +351,7 @@ function memoryRepository(initial: FakeAnimal[] = []) {
         return null;
       },
     ),
+    historyFull: vi.fn(async () => false),
     appendInquiry: vi.fn(async (target, inquiry, senderBreederId, now) => {
       const entry = animals.get(target.animalId);
       if (

@@ -5,7 +5,8 @@ services:
     container_name: coolify-proxy
     restart: unless-stopped
     extra_hosts: ['host.docker.internal:host-gateway']
-    networks: [coolify, anico-dev-app]
+    # Produkční síť gateway sdílí Traefik jen s produkční auth-service.
+    networks: [coolify, anico-dev-app, anico-prod-app, anico-prod-gateway]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /data/coolify/proxy:/traefik
@@ -38,6 +39,12 @@ networks:
   anico-dev-app:
     external: true
     name: anico-dev-app
+  anico-prod-app:
+    external: true
+    name: anico-prod-app
+  anico-prod-gateway:
+    external: true
+    name: anico-prod-gateway
   coolify:
     external: true
     name: {{ anico_foundation.managementNetwork }}

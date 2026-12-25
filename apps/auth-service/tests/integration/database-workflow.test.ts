@@ -62,6 +62,7 @@ describe('database lifecycle against isolated temporary MongoDB', () => {
     database: connection.name,
     personal: true,
     sharedDev: false,
+    production: false,
   });
   const history = () =>
     connection.db!.collection<{ _id: string; state: string; checksum: string }>(

@@ -9,6 +9,7 @@ images z větve `dev`. Když některý předchozí krok selže, nová verze se n
 
 Zelené CI → čtyři GHCR artifacts ze stejného commitu → ověření repository/revize/digestu
 → Coolify API → zdravý auth, animal, breeder a frontend s odpovídajícím release manifestem.
+Release vyžaduje gateway runtime 5; přechod ze starší verze popisuje [krok 1 zavedení produkce](PRODUKCE.md#1-dev-na-nové-verzi-gateway).
 Nasazení jsou postupná; čekající starší commit se přeskočí, pokud není hlavou `dev`.
 Aktuálně workflow publikuje a nasazuje frontend, auth-service, animal-service a
 breeder-service; všechny čtyři images jsou v releasu povinné. Další workspace je potřeba

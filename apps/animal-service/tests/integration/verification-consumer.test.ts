@@ -184,6 +184,31 @@ describe('verified breeder projection with real Mongo and NATS', () => {
     occurredAt: new Date().toISOString(),
     data: { breederId, verifiedAt: new Date().toISOString() },
   });
+  it('reports a projection that stops advancing', async () => {
+    const log = recordingLogger();
+    const projection = mongoVerifiedBreeders(connection);
+    let broken = true;
+    worker = natsVerificationConsumer({
+      credentials: credentials(),
+      project: async (item) => {
+        if (broken) throw new Error('database unavailable');
+        await projection.project(item);
+      },
+      logger: log,
+      stallCheckMs: 50,
+    });
+    const breederId = randomUUID();
+    await publish(event(breederId));
+    await expect
+      .poll(() => log.errors)
+      .toContain('Breeder verification projection stalled; 1 events waiting');
+
+    broken = false;
+    await expect.poll(undelivered, { timeout: 5_000 }).toBe(0);
+    await connection
+      .db!.collection('verifiedBreeders')
+      .deleteOne({ breederId });
+  });
   it('projects approved breeders, authorizes API, deduplicates, terminates invalid messages and resumes after restart', async () => {
     const identity = testIdentity({ roles: ['breeder'] });
     const projection = mongoVerifiedBreeders(connection);
@@ -359,6 +384,7 @@ describe('verified breeder projection with real Mongo and NATS', () => {
 
     worker = await configuredVerificationConsumer({
       file,
+      required: true,
       project: projection.project,
       logger: log,
     });
@@ -425,6 +451,7 @@ describe('configuredVerificationConsumer credentials file', () => {
 
     const consumer = await configuredVerificationConsumer({
       file: undefined,
+      required: false,
       project,
       logger: log,
     });
@@ -434,6 +461,14 @@ describe('configuredVerificationConsumer credentials file', () => {
       'ANIMAL_VERIFICATION_BROKER_FILE is not set; serving stored breeder projection without consumer',
     ]);
     expect(log.errors).toEqual([]);
+    await expect(
+      configuredVerificationConsumer({
+        file: undefined,
+        required: true,
+        project,
+        logger: log,
+      }),
+    ).rejects.toThrow('ANIMAL_VERIFICATION_BROKER_FILE is required');
   });
 
   it.each([
@@ -467,6 +502,7 @@ describe('configuredVerificationConsumer credentials file', () => {
 
       const failure = await configuredVerificationConsumer({
         file,
+        required: false,
         project,
         logger: log,
       }).catch((error: unknown) => error as Error);
@@ -485,6 +521,7 @@ describe('configuredVerificationConsumer credentials file', () => {
     await expect(
       configuredVerificationConsumer({
         file: join(folder, 'missing.json'),
+        required: false,
         project,
         logger: recordingLogger(),
       }),

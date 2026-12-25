@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dead-man switch pro dev VPS: kontroluje zdraví kontejnerů, disk a paměť
+# Dead-man switch pro VPS (dev i prod): kontroluje zdraví kontejnerů, disk a paměť
 # a výsledek hlásí na Healthchecks.io. Spouští ho anico-watchdog.timer.
 # Do hlášení jdou jen názvy kontejnerů, stavy a procenta, nikdy tajné hodnoty.
 set -euo pipefail
@@ -9,12 +9,14 @@ readonly MEMORY_MIN_KIB=$((200 * 1024))
 CORE_CONTAINERS=(coolify coolify-db coolify-proxy)
 # Přepis cesty slouží jen testům s fixture daty.
 readonly MEMINFO=${ANICO_WATCHDOG_MEMINFO:-/proc/meminfo}
+# Seznam povinných produkčních kontejnerů; vzniká až prvním ověřeným startem produkce.
+readonly PROD_REQUIRED=${ANICO_WATCHDOG_PROD_REQUIRED:-/srv/anico/prod/applications/required-containers}
 readonly INSPECT_FORMAT='{{.Name}}{{"\t"}}{{.State.Status}}{{"\t"}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
 
 # Vstup: řádky "název<TAB>stav<TAB>health<TAB>povinný(0|1)".
 # Běžící kontejner s healthcheckem musí být healthy (starting je omezený
 # start_period a retries, pak Docker sám přejde na unhealthy). Zastavený
-# dev nebo monitoring kontejner je záměr operátora; jádro Coolify ale běžet musí.
+# dev nebo monitoring kontejner je záměr operátora; jádro Coolify a nasazený prod běžet musí.
 container_failures() {
   local name state health required
   while IFS=$'\t' read -r name state health required; do
@@ -50,9 +52,15 @@ memory_failure() {
 }
 
 collect_containers() {
-  local name ids
+  local name ids prod_ids
+  local -a required=("${CORE_CONTAINERS[@]}")
   docker version --format '{{.Server.Version}}' >/dev/null || return 1
-  for name in "${CORE_CONTAINERS[@]}"; do
+  if [[ -e "$PROD_REQUIRED" ]]; then
+    while read -r name; do
+      if [[ -n "$name" ]]; then required+=("$name"); fi
+    done <"$PROD_REQUIRED" || return 1
+  fi
+  for name in "${required[@]}"; do
     if ! docker inspect --format "$INSPECT_FORMAT{{\"\t\"}}1" "$name" 2>/dev/null; then
       printf '%s\tmissing\tnone\t1\n' "$name"
     fi
@@ -63,10 +71,16 @@ collect_containers() {
     docker ps --all --quiet --no-trunc --filter label=com.anico.role=monitoring
   ) || return 1
   ids=$(sort -u <<<"$ids")
+  # Existující produkční kontejner je povinný i bez seznamu (zastavený = chyba).
+  prod_ids=$(docker ps --all --quiet --no-trunc --filter label=com.anico.environment=prod) || return 1
   if [[ -n "$ids" ]]; then
     # Kontejner smazaný mezi `ps` a `inspect` není chyba; ID neobsahují mezery.
     # shellcheck disable=SC2086
     docker inspect --format "$INSPECT_FORMAT{{\"\t\"}}0" $ids 2>/dev/null || true
+  fi
+  if [[ -n "$prod_ids" ]]; then
+    # shellcheck disable=SC2086
+    docker inspect --format "$INSPECT_FORMAT{{\"\t\"}}1" $prod_ids 2>/dev/null || true
   fi
 }
 
@@ -92,7 +106,7 @@ main() {
   available=$(awk '/^MemAvailable:/ { print $2 }' "$MEMINFO") || available=''
   failures+=$(disk_failure "$percent")$'\n'
   failures+=$(memory_failure "$available")
-  failures=$(printf '%s\n' "$failures" | awk 'NF')
+  failures=$(printf '%s\n' "$failures" | awk 'NF && !seen[$0]++')
   if [[ -n "$failures" ]]; then
     printf '%s\n' "$failures"
     report --data-binary "$failures" "$url/fail"

@@ -6,7 +6,15 @@ import {
   devRegistrationStream,
   devBreederVerificationStream,
   devAnimalVerificationConsumer,
+  devUserDeletionStream,
+  eventsCompose,
+  eventsSettingsSchema,
+  eventStreams,
 } from '../src/dev-events.js';
+import { readFileSync } from 'node:fs';
+import { containerLimits } from '../src/environment.js';
+
+const DAY = 24 * 60 * 60 * 1e9;
 
 test('publisher is scoped to registration publishing and a private reply inbox', () => {
   const config = devEventsConfiguration({
@@ -18,22 +26,23 @@ test('publisher is scoped to registration publishing and a private reply inbox',
   const publisher = config.authorization.users.find(
     (user) => user.user === 'auth-publisher',
   )!;
-  assert.deepEqual(
-    publisher.permissions.publish.allow,
-    devRegistrationStream.subjects,
-  );
+  assert.deepEqual(publisher.permissions.publish.allow, [
+    ...devRegistrationStream.subjects,
+    ...devUserDeletionStream.subjects,
+  ]);
   assert.deepEqual(publisher.permissions.subscribe.allow, [
     '_INBOX.auth-publisher.>',
   ]);
   assert.equal(config.http, '127.0.0.1:8222');
   assert.equal(config.jetstream.sync_interval, 'always');
-  assert.equal(devRegistrationStream.max_age, 0);
+  // 7 dní lhůta po žádosti o smazání + 21 dní < slíbených 30 dní
+  assert.equal(devRegistrationStream.max_age, 21 * DAY);
   assert.equal(devRegistrationStream.discard, 'new');
   assert.equal(devRegistrationStream.storage, 'file');
   assert.equal(devRegistrationStream.deny_delete, true);
   assert.equal(devRegistrationStream.deny_purge, true);
   assert.ok(
-    devRegistrationStream.max_bytes + devBreederVerificationStream.max_bytes <=
+    eventStreams.reduce((sum, { stream }) => sum + stream.max_bytes, 0) <=
       config.jetstream.max_file_store,
   );
   assert.equal(
@@ -54,7 +63,8 @@ test('verification stream preserves events and the durable consumer replays with
     'ANICO_BREEDER_VERIFICATIONS',
   );
   assert.equal(devBreederVerificationStream.storage, 'file');
-  assert.equal(devBreederVerificationStream.max_age, 0);
+  assert.equal(devBreederVerificationStream.max_age, 21 * DAY);
+  assert.equal(devUserDeletionStream.max_age, 30 * DAY);
   assert.equal(devBreederVerificationStream.discard, 'new');
   assert.equal(devBreederVerificationStream.deny_delete, true);
   assert.equal(devBreederVerificationStream.deny_purge, true);
@@ -84,7 +94,14 @@ test('verification users cannot manage streams, read other consumers or publish 
   )!;
   // UC-10: odebírá jen dotaz na kontakt a smí poslat jednu odpověď do 5 s
   assert.deepEqual(publisher.permissions, {
-    publish: { allow: ['anico.dev.breeder.verified.v1'] },
+    publish: {
+      allow: [
+        'anico.dev.breeder.verified.v1',
+        '$JS.API.CONSUMER.MSG.NEXT.ANICO_USER_DELETIONS.breeder-user-deletions',
+        '$JS.ACK.ANICO_USER_DELETIONS.breeder-user-deletions.>',
+        '$JS.API.CONSUMER.INFO.ANICO_USER_DELETIONS.breeder-user-deletions',
+      ],
+    },
     subscribe: {
       allow: ['_INBOX.breeder-publisher.>', 'anico.dev.breeder.contact.get.v1'],
     },
@@ -101,6 +118,9 @@ test('verification users cannot manage streams, read other consumers or publish 
         '$JS.ACK.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders.>',
         '$JS.API.CONSUMER.INFO.ANICO_BREEDER_VERIFICATIONS.animal-verified-breeders',
         'anico.dev.breeder.contact.get.v1',
+        '$JS.API.CONSUMER.MSG.NEXT.ANICO_USER_DELETIONS.animal-user-deletions',
+        '$JS.ACK.ANICO_USER_DELETIONS.animal-user-deletions.>',
+        '$JS.API.CONSUMER.INFO.ANICO_USER_DELETIONS.animal-user-deletions',
       ],
     },
     subscribe: { allow: ['_INBOX.animal-consumer.>'] },
@@ -117,4 +137,21 @@ test('verification users cannot manage streams, read other consumers or publish 
       false,
     );
   }
+});
+
+test('each environment has its own broker, volume and network', () => {
+  const load = (name: 'dev' | 'prod'): unknown =>
+    JSON.parse(
+      readFileSync(new URL(`../${name}-events.json`, import.meta.url), 'utf8'),
+    );
+  const compose = JSON.stringify(
+    eventsCompose(
+      eventsSettingsSchema('prod').parse(load('prod')),
+      'prod',
+      containerLimits('prod', 'events'),
+    ),
+  );
+  assert.match(compose, /anico-prod-events-data/);
+  assert.doesNotMatch(compose, /anico-dev|\/dev\/events/);
+  assert.throws(() => eventsSettingsSchema('prod').parse(load('dev')));
 });

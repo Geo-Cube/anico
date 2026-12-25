@@ -19,7 +19,7 @@ Payload a credentials se nelogují.
 
 Každý pokus má stejné `eventId`. Broker deduplikuje v dvouminutovém okně, ale
 po delším výpadku je opakování možné. Budoucí consumer musí být idempotentní.
-Payload v MongoDB se po publikaci nemaže.
+Payload v MongoDB se po publikaci nemaže, zmizí až se [smazáním účtu](OSOBNI-UDAJE.md).
 
 ## Může přijímat animal-service?
 
@@ -41,7 +41,7 @@ Admin a publisher credentials se kolegům neposílají; consumer bude mít vlast
 
 - Samostatný Docker projekt, interní síť `anico-dev-events`, žádné publikované porty ani DNS routy.
 - Připnutá verze/image digest; file storage ve vlastním volume, `sync_interval: always`.
-- Stream bez časové expirace, kapacita 128 MiB a discard-new: po zaplnění se nové
+- Stream drží zprávy nejvýš 21 dní ([proč](OSOBNI-UDAJE.md)), kapacita 128 MiB a discard-new: po zaplnění se nové
   zprávy odmítnou a zůstanou v MongoDB, nejstarší se nezahodí.
 - Celkový file store 256 MiB, zpráva nejvýše 16 KiB, rotace logů.
 - Samostatný admin a publisher. Publisher smí jen odesílat tento subject a číst
@@ -81,7 +81,7 @@ verze 2, potom breeder-service; starší consumer by verzi 2 ukončil (`term`) a
 by se mu už znovu nedoručila ([ADR-0007, Změny](adr/0007-projekce-overenych-chovatelu-pres-nats.md)).
 
 Nový stream má stejné bezpečnostní vlastnosti jako registrační: file storage,
-žádnou časovou expiraci, discard-new, zákaz delete/purge, limit zprávy 16 KiB
+expiraci 21 dní, discard-new, zákaz delete/purge, limit zprávy 16 KiB
 a dvouminutovou deduplikaci. Oba streamy mají po 128 MiB; jejich součet přesně
 využívá stávající rozpočet file store 256 MiB, bez zmenšení existujícího streamu.
 Po zaplnění se nové události odmítají a zůstávají v outboxu.
@@ -107,6 +107,20 @@ přes `BREEDER_VERIFICATION_BROKER_FILE`, animal
 Obě služby se připojí k interní events síti; mounty jsou read-only,
 hesla nepatří do env. Animal už nemá `BREEDER_SERVICE_URL` ani compose závislost
 na běžícím breeder kontejneru.
+
+## Události smazání účtu: auth → breeder a animal
+
+| Nastavení             | Hodnota                                                  |
+| --------------------- | -------------------------------------------------------- |
+| Stream                | `ANICO_USER_DELETIONS`, nejvýš 30 dní                    |
+| Subject               | `anico.dev.auth.user.deleted.v1`                         |
+| Kontrakt              | `UserDeletedEventSchema` z `@anico/shared-schemas`       |
+| Durable pull consumer | `breeder-user-deletions`, `animal-user-deletions`        |
+| Účty                  | `auth-publisher`; `breeder-publisher`, `animal-consumer` |
+
+Služby používají stávající credentials soubory. Událost nese jen `userId` a consumer ji potvrdí až po
+smazání dat i souborů. V produkci je publisher auth-service povinný: vypnutá nebo chybějící konfigurace
+je chyba startu. Návrh je v [ADR-0011](adr/0011-smazani-uctu-udalosti-user-deleted.md).
 
 ## Nasazení a obnova správcem po review a zeleném CI
 

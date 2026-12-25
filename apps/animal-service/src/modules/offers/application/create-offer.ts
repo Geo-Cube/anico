@@ -7,7 +7,7 @@ import {
   planValidity,
   type OfferRecord,
 } from '../domain/offer.js';
-import { OfferError } from '../domain/errors.js';
+import { animalHistoryFull, OfferError } from '../domain/errors.js';
 import { viewOf, type OfferView } from './views.js';
 import type { OfferContext } from './offers.js';
 
@@ -74,6 +74,7 @@ export async function createOffer(
           status: offerStatus(blocking, checkedAt),
         },
       });
+    if (await repository.historyFull(animalId)) throw animalHistoryFull();
     // blokující nabídka mezitím zanikla (stažení nebo vypršení): zápis zopakovat
   }
   throw new OfferError('CONFLICT', 'Animal already has an active offer');

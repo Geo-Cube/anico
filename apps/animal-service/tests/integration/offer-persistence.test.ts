@@ -223,6 +223,57 @@ describe('Perzistence nabídek v MongoDB', () => {
       },
     );
 
+    it('nepřidá poptávku ani nabídku zvířeti s plnou historií', async () => {
+      const animalId = await createAnimal();
+      const offerId = await storeOffer(animalId);
+      const repository = mongooseOffersRepository(fixture.connection);
+      const target = (await repository.findForInquiry(offerId))!;
+      expect(await repository.historyFull(animalId)).toBe(false);
+      await animals().updateOne(
+        { _id: new Types.ObjectId(animalId) },
+        { $set: { filler: 'x'.repeat(12 * 1024 * 1024) } },
+      );
+
+      expect(await repository.historyFull(animalId)).toBe(true);
+      expect(
+        await repository.appendInquiry(
+          target,
+          {
+            id: new Types.ObjectId().toString(),
+            offerId,
+            senderBreederId: stranger.userId,
+            message: 'Mám zájem',
+            status: 'PENDING',
+            submittedAt: NOW,
+            decidedAt: null,
+          },
+          stranger.userId,
+          NOW,
+        ),
+      ).toBe(false);
+      // stažení uvolňující nabídku musí projít i s plnou historií
+      expect(
+        await repository.withdraw(offerId, target.ownerUserId, NOW),
+      ).not.toBeNull();
+      expect(
+        await repository.append(
+          {
+            id: new Types.ObjectId().toString(),
+            animalId,
+            ownerUserId: target.ownerUserId,
+            regionId: target.offer.regionId,
+            validFrom: NOW,
+            validTo: null,
+            message: null,
+            createdAt: NOW,
+            createdBy: target.ownerUserId,
+            withdrawn: false,
+          },
+          NOW,
+        ),
+      ).toBe(false);
+    });
+
     it('UC07-DB-2 zachová existující nabídku při neplatném zápisu zprávy', async () => {
       const animalId = await createAnimal();
       const offerId = await storeOffer(animalId);

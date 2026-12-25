@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Environment } from './environment.js';
 
 const serviceName = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-service$/);
 
@@ -109,6 +110,18 @@ export const databaseMembersSchema = z
         message: 'Duplicate database identity',
       });
   });
+
+/** Produkční DB nemá přístup zvenku: žádný tunel, hostname ani lokální port. */
+export const prodDatabaseSettingsSchema = z.strictObject({
+  project: z.literal('anico-prod-database'),
+  containerName: z.literal('anico-prod-mongodb'),
+  volume: z.literal('anico-prod-mongodb'),
+  dataNetwork: z.literal('anico-prod-data'),
+  rootDirectory: z.literal('/srv/anico/prod/database'),
+  image: devDatabaseSettingsSchema.shape.image,
+  wiredTigerCacheGB: devDatabaseSettingsSchema.shape.wiredTigerCacheGB,
+  perThreadAllocator: z.literal(false),
+});
 const password = z.string().regex(/^[a-f0-9]{64}$/);
 const developerAccount = z.strictObject({
   login: databaseMemberSchema.shape.login,
@@ -118,87 +131,99 @@ const developerAccount = z.strictObject({
   password,
   active: z.boolean(),
 });
-/** Nasazené doménové služby se sdílenou dev DB: vlastní DB a účet každé služby. */
-export const DEPLOYED_SERVICE_ACCOUNTS = {
-  'animal-service': {
-    username: 'anico_animal_dev_app',
-    database: 'anico_animal',
-  },
-  'breeder-service': {
-    username: 'anico_breeder_dev_app',
-    database: 'anico_breeder',
-  },
-} as const;
-type DeployedService = keyof typeof DEPLOYED_SERVICE_ACCOUNTS;
-const deployedServices = Object.keys(DEPLOYED_SERVICE_ACCOUNTS) as [
+/** Nasazené doménové služby: v každém prostředí vlastní DB a účet každé služby. */
+export const deployedServiceAccounts = (environment: Environment) =>
+  ({
+    'animal-service': {
+      username: `anico_animal_${environment}_app`,
+      database: 'anico_animal',
+    },
+    'breeder-service': {
+      username: `anico_breeder_${environment}_app`,
+      database: 'anico_breeder',
+    },
+  }) as const;
+type DeployedService = keyof ReturnType<typeof deployedServiceAccounts>;
+const deployedServices = Object.keys(deployedServiceAccounts('dev')) as [
   DeployedService,
   ...DeployedService[],
 ];
 const serviceAccount = z.strictObject({
-  username: z.string().regex(/^anico_[a-z]+_dev_app$/),
+  username: z.string().regex(/^anico_[a-z]+_(?:dev|prod)_app$/),
   database: z.string().regex(/^anico_[a-z]+$/),
   password,
 });
-export const databaseCredentialsSchema = z.preprocess(
-  // Uložené credentials mohou obsahovat vyřazený účet ukázkové služby (`app`);
-  // čtení ho zahodí, další `init:dev-database` zapíše už jen aktuální tvar.
-  (raw) => {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
-      return raw;
-    const { app: _app, ...current } = raw as Record<string, unknown>;
-    return current;
-  },
-  z
-    .strictObject({
-      version: z.literal(1),
-      root: z.strictObject({ username: z.literal('anico_root'), password }),
-      // Starší konfigurace pole nemá; doplní ho další `init:dev-database`.
-      services: z
-        .partialRecord(z.enum(deployedServices), serviceAccount)
-        .optional(),
-      developers: z.array(developerAccount),
-    })
-    .superRefine((credentials, context) => {
-      const services = Object.entries(credentials.services ?? {});
-      const accounts = [
-        ...services.map(([, value]) => value),
-        ...credentials.developers,
-      ];
-      if (
-        new Set(accounts.map((a) => a.database)).size !== accounts.length ||
-        new Set(accounts.map((a) => a.username)).size !== accounts.length ||
-        new Set([credentials.root.password, ...accounts.map((a) => a.password)])
-          .size !==
-          accounts.length + 1
-      )
-        context.addIssue({
-          code: 'custom',
-          message: 'Database accounts must be independent',
-        });
-      for (const [name, value] of services) {
-        const expected = DEPLOYED_SERVICE_ACCOUNTS[name as DeployedService];
+const credentialsSchemaFor = (environment: Environment) =>
+  z.preprocess(
+    // Uložené credentials mohou obsahovat vyřazený účet ukázkové služby (`app`);
+    // čtení ho zahodí, další `init:dev-database` zapíše už jen aktuální tvar.
+    (raw) => {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+        return raw;
+      const { app: _app, ...current } = raw as Record<string, unknown>;
+      return current;
+    },
+    z
+      .strictObject({
+        version: z.literal(1),
+        root: z.strictObject({ username: z.literal('anico_root'), password }),
+        // Starší konfigurace pole nemá; doplní ho další `init:dev-database`.
+        services: z
+          .partialRecord(z.enum(deployedServices), serviceAccount)
+          .optional(),
+        developers: z.array(developerAccount),
+      })
+      .superRefine((credentials, context) => {
+        if (environment === 'prod' && credentials.developers.length)
+          context.addIssue({
+            code: 'custom',
+            message: 'Production has no developer accounts',
+          });
+        const services = Object.entries(credentials.services ?? {});
+        const accounts = [
+          ...services.map(([, value]) => value),
+          ...credentials.developers,
+        ];
         if (
-          value.username !== expected.username ||
-          value.database !== expected.database
+          new Set(accounts.map((a) => a.database)).size !== accounts.length ||
+          new Set(accounts.map((a) => a.username)).size !== accounts.length ||
+          new Set([
+            credentials.root.password,
+            ...accounts.map((a) => a.password),
+          ]).size !==
+            accounts.length + 1
         )
           context.addIssue({
             code: 'custom',
-            message: 'Unexpected deployed service account',
+            message: 'Database accounts must be independent',
           });
-      }
-      for (const member of credentials.developers) {
-        const suffix = member.login.toLowerCase().replaceAll('-', '_');
-        if (
-          member.username !== `dev_${suffix}` ||
-          member.database !== `anico_breeding_${suffix}`
-        )
-          context.addIssue({
-            code: 'custom',
-            message: 'Workspace does not match its owner',
-          });
-      }
-    }),
-);
+        for (const [name, value] of services) {
+          const expected =
+            deployedServiceAccounts(environment)[name as DeployedService];
+          if (
+            value.username !== expected.username ||
+            value.database !== expected.database
+          )
+            context.addIssue({
+              code: 'custom',
+              message: 'Unexpected deployed service account',
+            });
+        }
+        for (const member of credentials.developers) {
+          const suffix = member.login.toLowerCase().replaceAll('-', '_');
+          if (
+            member.username !== `dev_${suffix}` ||
+            member.database !== `anico_breeding_${suffix}`
+          )
+            context.addIssue({
+              code: 'custom',
+              message: 'Workspace does not match its owner',
+            });
+        }
+      }),
+  );
+export const databaseCredentialsSchema = credentialsSchemaFor('dev');
+export const prodDatabaseCredentialsSchema = credentialsSchemaFor('prod');
 export type DatabaseCredentials = z.infer<typeof databaseCredentialsSchema>;
 
 export function reconcileDatabaseCredentials(
@@ -234,6 +259,17 @@ export function reconcileDatabaseCredentials(
     }
   }
   return databaseCredentialsSchema.parse({
+    ...sharedAccounts('dev', existing, generatePassword),
+    developers,
+  });
+}
+
+function sharedAccounts(
+  environment: Environment,
+  existing: DatabaseCredentials | undefined,
+  generatePassword: () => string,
+) {
+  return {
     version: 1,
     root: existing?.root ?? {
       username: 'anico_root',
@@ -243,11 +279,25 @@ export function reconcileDatabaseCredentials(
       deployedServices.map((name) => [
         name,
         existing?.services?.[name] ?? {
-          ...DEPLOYED_SERVICE_ACCOUNTS[name],
+          ...deployedServiceAccounts(environment)[name],
           password: generatePassword(),
         },
       ]),
     ),
-    developers,
+  };
+}
+
+/** Produkční účty; opakované spuštění zachová hesla. */
+export function reconcileProdDatabaseCredentials(
+  rawExisting: unknown,
+  generatePassword: () => string,
+): DatabaseCredentials {
+  const existing =
+    rawExisting === undefined
+      ? undefined
+      : prodDatabaseCredentialsSchema.parse(rawExisting);
+  return prodDatabaseCredentialsSchema.parse({
+    ...sharedAccounts('prod', existing, generatePassword),
+    developers: [],
   });
 }

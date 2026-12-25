@@ -61,6 +61,9 @@ export function createDevelopmentAuthService(options: {
     // Test accounts are never delegated, regardless of the dev feature flag.
     if (!user || user.status !== 'active' || user.fixture || user.testAccount)
       throw new AuthError(401, 'ACCOUNT_DISABLED');
+    const parent = await users.session(session.parentSessionHash, now());
+    if (!parent || parent.userId !== session.userId)
+      throw new AuthError(401, 'DEVELOPMENT_SESSION_EXPIRED');
     return { user: publicIdentity(user), session };
   }
   return {
@@ -136,6 +139,7 @@ export function createDevelopmentAuthService(options: {
       );
       await repository.saveSession(hash(token), {
         userId: user.userId,
+        parentSessionHash: grant.parentSessionHash,
         origin: new URL(redirectUri).origin,
         csrfToken: random(),
         expiresAt,

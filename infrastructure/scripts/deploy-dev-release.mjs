@@ -1,4 +1,4 @@
-import { pulumi, secret } from './private-config.mjs';
+import { environmentArgument, pulumi, secret } from './private-config.mjs';
 import { readFileSync } from 'node:fs';
 import {
   deployRelease,
@@ -6,7 +6,10 @@ import {
 } from '../../scripts/dev-deployment.mjs';
 
 try {
-  const [revision, directory] = process.argv.slice(2);
+  const {
+    environment,
+    args: [revision, directory],
+  } = environmentArgument();
   const references = readReleaseFiles(directory);
   const outputs = JSON.parse(
     pulumi([
@@ -20,21 +23,25 @@ try {
   );
   const metadata = JSON.parse(
     readFileSync(
-      new URL('../../.pulumi/dev-deployment/metadata.json', import.meta.url),
+      new URL(
+        `../../.pulumi/${environment}-deployment/metadata.json`,
+        import.meta.url,
+      ),
       'utf8',
     ),
   );
   await deployRelease({
+    environment,
     references,
     revision,
     serviceId: metadata.uuid,
-    token: secret('devDeploymentCredentials').token,
-    clientId: outputs.devDeployClientId,
-    clientSecret: outputs.devDeployClientSecret,
+    token: secret(`${environment}DeploymentCredentials`).token,
+    clientId: outputs[`${environment}DeployClientId`],
+    clientSecret: outputs[`${environment}DeployClientSecret`],
   });
 } catch {
   console.error(
-    'Development release failed; credentials and API responses suppressed. Inspect Coolify.',
+    'Release deployment failed; credentials and API responses suppressed. Inspect Coolify.',
   );
   process.exitCode = 1;
 }

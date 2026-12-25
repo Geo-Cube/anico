@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import express from 'express';
 import { SignJWT, exportJWK, generateKeyPair, type CryptoKey } from 'jose';
 import request from 'supertest';
@@ -86,6 +89,45 @@ describe('requestAuthenticator', () => {
     ).toThrow('Invalid public identity keys; values hidden');
   });
 
+  it('produkce přijme jen připnuté veřejné klíče ze souboru', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'anico-jwks-'));
+    try {
+      const file = join(folder, 'jwks.json');
+      const env = {
+        APP_ENV: 'prod',
+        NODE_ENV: 'production',
+        AUTH_ISSUER: issuer,
+        AUTH_AUDIENCE: audience,
+      };
+      await writeFile(file, JSON.stringify({ keys: [publicJwk] }));
+      expect(requestAuthenticator({ ...env, AUTH_JWKS_FILE: file })).toBeTypeOf(
+        'function',
+      );
+      const pinned = /requires pinned identity keys/;
+      const url = 'https://identity.example.test/jwks.json';
+      expect(() => requestAuthenticator(env)).toThrow(pinned);
+      expect(() =>
+        requestAuthenticator({ ...env, AUTH_JWKS_URL: url }),
+      ).toThrow(pinned);
+      expect(() =>
+        requestAuthenticator({
+          ...env,
+          AUTH_JWKS_FILE: file,
+          AUTH_JWKS_URL: url,
+        }),
+      ).toThrow(pinned);
+      await writeFile(
+        file,
+        JSON.stringify({ keys: [{ ...publicJwk, d: 'secret' }] }),
+      );
+      expect(() =>
+        requestAuthenticator({ ...env, AUTH_JWKS_FILE: file }),
+      ).toThrow('Invalid public identity keys; values hidden');
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('odmítne současně AUTH_JWKS_JSON i AUTH_JWKS_URL', () => {
     expect(() =>
       requestAuthenticator({
@@ -98,7 +140,7 @@ describe('requestAuthenticator', () => {
   it.each(['AUTH_ISSUER', 'AUTH_AUDIENCE'])('odmítne chybějící %s', (name) => {
     const env = {
       NODE_ENV: 'production',
-      APP_ENV: 'prod',
+      APP_ENV: 'dev',
       AUTH_JWKS_URL: 'https://identity.example.test/jwks.json',
       AUTH_ISSUER: issuer,
       AUTH_AUDIENCE: audience,
@@ -109,11 +151,11 @@ describe('requestAuthenticator', () => {
     );
   });
 
-  it('vzdálené JWKS v produkci vytvoří middleware', () => {
+  it('vzdálené JWKS na sdíleném devu vytvoří middleware', () => {
     expect(
       requestAuthenticator({
         NODE_ENV: 'production',
-        APP_ENV: 'prod',
+        APP_ENV: 'dev',
         AUTH_JWKS_URL: 'https://identity.example.test/jwks.json',
         AUTH_ISSUER: issuer,
         AUTH_AUDIENCE: audience,
@@ -123,7 +165,6 @@ describe('requestAuthenticator', () => {
 
   it.each([
     ['produkce bez APP_ENV', { NODE_ENV: 'production' }],
-    ['produkce s APP_ENV=prod', { NODE_ENV: 'production', APP_ENV: 'prod' }],
     ['sdílený dev', { NODE_ENV: 'development', APP_ENV: 'dev' }],
   ])('bez JWKS selže: %s', (_, env) => {
     expect(() => requestAuthenticator(env)).toThrow(

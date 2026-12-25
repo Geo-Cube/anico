@@ -8,6 +8,10 @@ try {
   const accounts = JSON.parse(
     fs.readFileSync('/run/secrets/users.json', 'utf8'),
   );
+  const environment = process.env.ANICO_ENVIRONMENT;
+  if (!['dev', 'prod'].includes(environment))
+    throw new Error('Unknown environment');
+  const managedBy = `anico-${environment}-database`;
   let changes = 0;
   for (const account of accounts) {
     if (
@@ -19,7 +23,7 @@ try {
       throw new Error('Invalid account');
     const target = db.getSiblingDB(account.database);
     const current = target.getUser(account.username);
-    if (current && current.customData?.managedBy !== 'anico-dev-database')
+    if (current && current.customData?.managedBy !== managedBy)
       throw new Error('Unmanaged user');
     if (account.active === false) {
       if (current) {
@@ -71,8 +75,8 @@ try {
         pwd: account.password,
         roles,
         customData: {
-          managedBy: 'anico-dev-database',
-          owner: account.login ?? 'dev-application',
+          managedBy,
+          owner: account.login ?? `${environment}-application`,
         },
       });
       changes++;
@@ -93,7 +97,7 @@ try {
   print(changes ? 'ANICO_CHANGED' : 'ANICO_UNCHANGED');
 } catch (error) {
   print(
-    `Development DB provisioning failed (code ${Number(error.code) || 0}); credentials hidden.`,
+    `Database provisioning failed (code ${Number(error.code) || 0}); credentials hidden.`,
   );
   quit(1);
 }

@@ -10,6 +10,7 @@ import { Alert } from '@/shared/ui/alert';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { eyebrowClassName, pageTitleClassName } from '@/shared/ui/page-header';
+import { AccountDeletionCard } from './AccountDeletionCard';
 import { startConnection } from './api';
 import { useCurrentSession } from './guards';
 import { displayName, loginErrorMessages, providerNames } from './messages';
@@ -148,6 +149,8 @@ export function AccountPage() {
           </p>
         )}
       </Card>
+
+      {session.canManageAccounts && <AccountDeletionCard />}
     </div>
   );
 }

@@ -925,7 +925,15 @@
             }
           },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" },
+          "507": {
+            "description": "Historie nabídek zvířete dosáhla limitu velikosti – `{\"error\":\"Animal offer history is full\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
         }
       }
     },
@@ -1292,7 +1300,15 @@
             }
           },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" },
+          "507": {
+            "description": "Historie nabídek zvířete dosáhla limitu velikosti – `{\"error\":\"Animal offer history is full\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
         }
       }
     },

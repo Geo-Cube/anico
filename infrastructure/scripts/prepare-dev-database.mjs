@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import {
   configuration,
+  environmentArgument,
   secret,
   pulumi,
   privateFile,
@@ -8,25 +9,38 @@ import {
 import {
   devDatabaseSettingsSchema,
   databaseCredentialsSchema,
+  prodDatabaseCredentialsSchema,
+  prodDatabaseSettingsSchema,
   databaseProvisioningAccounts,
   discoverDatabaseServices,
 } from '../src/dev-database.ts';
 
 try {
+  const { environment } = environmentArgument();
+  const production = environment === 'prod';
   if (
-    configuration()['anico-foundation:devDatabaseEnabled']?.value !== 'true'
+    configuration()[`anico-foundation:${environment}DatabaseEnabled`]?.value !==
+    'true'
   ) {
     console.log(JSON.stringify({ enabled: false }));
   } else {
-    const settings = devDatabaseSettingsSchema.parse(
+    const settings = (
+      production ? prodDatabaseSettingsSchema : devDatabaseSettingsSchema
+    ).parse(
       JSON.parse(
-        readFileSync(new URL('../dev-database.json', import.meta.url), 'utf8'),
+        readFileSync(
+          new URL(`../${environment}-database.json`, import.meta.url),
+          'utf8',
+        ),
       ),
     );
-    const credentials = databaseCredentialsSchema.parse(
-      secret('devDatabaseCredentials'),
+    const credentials = (
+      production ? prodDatabaseCredentialsSchema : databaseCredentialsSchema
+    ).parse(secret(`${environment}DatabaseCredentials`));
+    const directory = new URL(
+      `../../.pulumi/${environment}-database/`,
+      import.meta.url,
     );
-    const directory = new URL('../../.pulumi/dev-database/', import.meta.url);
     privateFile(
       new URL('mongodb/root-username', directory),
       credentials.root.username,
@@ -39,10 +53,12 @@ try {
       credentials,
       discoverDatabaseServices(),
     );
-    const auth = secret('devAuthCredentials', true);
+    const auth = secret(`${environment}AuthCredentials`, true);
+    if (!auth && production)
+      throw new Error('Initialize production auth credentials first');
     if (auth) {
       if (
-        auth.database?.username !== 'anico_auth_dev_app' ||
+        auth.database?.username !== `anico_auth_${environment}_app` ||
         auth.database.database !== 'anico_auth' ||
         !/^[a-f0-9]{64}$/.test(auth.database.password)
       )
@@ -53,6 +69,11 @@ try {
       new URL('mongodb/users.json', directory),
       JSON.stringify(users),
     );
+    // Produkční DB nemá tunel ani soukromé konfigurace vývojářů.
+    if (production) {
+      console.log(JSON.stringify({ enabled: true }));
+      process.exit(0);
+    }
     const token = pulumi([
       'stack',
       'output',

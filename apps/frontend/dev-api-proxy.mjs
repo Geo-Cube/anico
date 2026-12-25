@@ -156,7 +156,7 @@ export function createDevApiProxy(
               }
               if (
                 !localAuthService &&
-                path.startsWith('/api/auth/connections/')
+                /^\/api\/auth\/(connections|account)\//.test(path)
               ) {
                 reject(
                   res,

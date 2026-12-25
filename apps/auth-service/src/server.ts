@@ -18,9 +18,21 @@ import { createModules } from './modules/index.js';
 import { migrateDatabase } from './database/engine.js';
 import { loadMigrations } from './database/registry.js';
 import { databaseTarget } from './database/policy.js';
-import { configuredRegistrationPublisher } from './modules/auth/infrastructure/nats-registration-publisher.js';
-import { mongoRegistrationOutbox } from './modules/auth/infrastructure/registration-outbox.js';
-import { registrationDispatcher } from './modules/auth/application/registration-dispatcher.js';
+import {
+  authBrokerCredentials,
+  natsDeletionPublisher,
+  natsRegistrationPublisher,
+} from './modules/auth/infrastructure/nats-registration-publisher.js';
+import {
+  mongoDeletionOutbox,
+  mongoRegistrationOutbox,
+} from './modules/auth/infrastructure/event-outbox.js';
+import { mongoAccountDeletionRepository } from './modules/auth/infrastructure/account-deletion-repository.js';
+import {
+  deletionDispatcher,
+  registrationDispatcher,
+} from './modules/auth/application/event-dispatcher.js';
+import { accountClosingJob } from './modules/auth/application/account-deletion.js';
 import { apiDocsEnabled } from './openapi/docs-router.js';
 import { closeObservability, initObservability } from './observability.js';
 
@@ -72,7 +84,8 @@ const logger = pino({
 });
 
 const connection = mongoose.createConnection();
-let dispatcher: ReturnType<typeof registrationDispatcher> | undefined;
+const workers: { start(): void; stop(): Promise<void> }[] = [];
+const stopWorkers = () => Promise.all(workers.map((worker) => worker.stop()));
 
 try {
   await connection.openUri(env.MONGODB_URI, {
@@ -93,14 +106,26 @@ try {
     }
   }
   let stopping = false;
-  const publisher = configuredRegistrationPublisher(process.env);
-  if (publisher) {
-    dispatcher = registrationDispatcher({
-      outbox: mongoRegistrationOutbox(connection),
-      publisher,
+  workers.push(
+    accountClosingJob({
+      repository: mongoAccountDeletionRepository(connection),
       logger,
-    });
-  }
+    }),
+  );
+  const broker = authBrokerCredentials(process.env);
+  if (broker)
+    workers.push(
+      registrationDispatcher({
+        outbox: mongoRegistrationOutbox(connection),
+        publisher: natsRegistrationPublisher(broker),
+        logger,
+      }),
+      deletionDispatcher({
+        outbox: mongoDeletionOutbox(connection),
+        publisher: natsDeletionPublisher(broker),
+        logger,
+      }),
+    );
   const app = createApp({
     logger,
     modules: await createModules(connection),
@@ -112,7 +137,9 @@ try {
   const server = app.listen(env.PORT, env.HOST, () =>
     logger.info({ port: env.PORT }, 'Server listening'),
   );
-  server.once('listening', () => dispatcher?.start());
+  server.once('listening', () => {
+    for (const worker of workers) worker.start();
+  });
   server.on('error', (error) => {
     logger.fatal({ err: error }, 'HTTP server failed');
     void shutdown(1);
@@ -127,13 +154,13 @@ try {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
-      await dispatcher?.stop();
+      await stopWorkers();
       await connection.close();
       logger.info('Server stopped');
       process.exitCode = code;
     } catch (error) {
       logger.error({ err: error }, 'Shutdown failed');
-      await dispatcher?.stop().catch(() => undefined);
+      await stopWorkers().catch(() => undefined);
       await connection.close().catch(() => undefined);
       process.exitCode = 1;
     } finally {
@@ -149,7 +176,7 @@ try {
     'Startup failed; inspect database connectivity and migration status. Private details suppressed.',
   );
   await closeObservability(2_000);
-  await dispatcher?.stop().catch(() => undefined);
+  await stopWorkers().catch(() => undefined);
   await connection.close();
   process.exitCode = 1;
 }

@@ -83,7 +83,8 @@
             },
             "required": ["userId", "givenName", "familyName"],
             "additionalProperties": false
-          }
+          },
+          "accountDeletion": { "$ref": "#/components/schemas/AccountDeletion" }
         },
         "required": [
           "identity",
@@ -92,6 +93,24 @@
           "linkedProviders",
           "canManageAccounts"
         ],
+        "additionalProperties": false
+      },
+      "AccountDeletion": {
+        "$id": "#/components/schemas/AccountDeletion",
+        "type": "object",
+        "properties": {
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "scheduledFor": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["requestedAt", "scheduledFor"],
         "additionalProperties": false
       },
       "Identity": {
@@ -887,7 +906,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -901,7 +920,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1011,6 +1030,262 @@
         "description": "Jen browser; development hlavička je odmítnuta ACCOUNT_MANAGEMENT_REQUIRES_BROWSER. Poslední přihlášení musí být nejvýše 5 minut staré, jinak RECENT_LOGIN_REQUIRED."
       }
     },
+    "/account/deletion": {
+      "post": {
+        "summary": "Požádat o smazání účtu",
+        "tags": ["Přihlášení"],
+        "security": [{ "BrowserSession": [] }, { "LocalBrowserSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Uložená žádost. Po `scheduledFor` (7 dní od první žádosti) se účet nevratně uzavře; opakovaná žádost termín nemění.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AccountDeletion" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (Zod validace), Invalid JSON nebo chybný vstup dle operace.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "OWNER_ACCOUNT_DELETION_FORBIDDEN: účet vlastníka takto smazat nelze.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large: JSON nad 32 KiB nebo formulář nad 16 KiB.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "Limit 120 požadavků za 60 sekund na IP. Textová odpověď express-rate-limit; health, ready a internal/verify jsou vyňaty.",
+            "headers": {
+              "Retry-After": {
+                "schema": { "type": "integer" },
+                "description": "Počet sekund do opakování."
+              },
+              "RateLimit": {
+                "schema": { "type": "string" },
+                "description": "Standardní hlavička draft-8."
+              },
+              "RateLimit-Policy": { "schema": { "type": "string" } }
+            },
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          },
+          "500": {
+            "description": "Internal server error; soukromé detaily se nevracejí.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Přesně AUTH_PUBLIC_ORIGIN pro browser; pro development grant přesný loopback origin, na který byl vydán."
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "csrfToken z GET /session. Browser mutace vyžadují současně správný Origin."
+          }
+        ],
+        "description": "Jen browser; development hlavička je odmítnuta ACCOUNT_MANAGEMENT_REQUIRES_BROWSER, testovací účet TEST_ACCOUNT_DELETION_FORBIDDEN. Poslední přihlášení musí být nejvýše 5 minut staré, jinak RECENT_LOGIN_REQUIRED. Do uzavření účtu lze AniCo dál používat. Po uzavření zaniknou relace, propojená přihlášení i osobní údaje a ostatní služby smažou svá data; nové přihlášení stejným poskytovatelem založí nový účet."
+      },
+      "delete": {
+        "summary": "Zrušit žádost o smazání účtu",
+        "tags": ["Přihlášení"],
+        "security": [{ "BrowserSession": [] }, { "LocalBrowserSession": [] }],
+        "responses": {
+          "204": {
+            "description": "Účet zůstává. Idempotentní i bez podané žádosti; možné, dokud účet není uzavřený.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (Zod validace), Invalid JSON nebo chybný vstup dle operace.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large: JSON nad 32 KiB nebo formulář nad 16 KiB.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "Limit 120 požadavků za 60 sekund na IP. Textová odpověď express-rate-limit; health, ready a internal/verify jsou vyňaty.",
+            "headers": {
+              "Retry-After": {
+                "schema": { "type": "integer" },
+                "description": "Počet sekund do opakování."
+              },
+              "RateLimit": {
+                "schema": { "type": "string" },
+                "description": "Standardní hlavička draft-8."
+              },
+              "RateLimit-Policy": { "schema": { "type": "string" } }
+            },
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          },
+          "500": {
+            "description": "Internal server error; soukromé detaily se nevracejí.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Auth routy se nesmí cachovat.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Přesně AUTH_PUBLIC_ORIGIN pro browser; pro development grant přesný loopback origin, na který byl vydán."
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "csrfToken z GET /session. Browser mutace vyžadují současně správný Origin."
+          }
+        ]
+      }
+    },
     "/session": {
       "get": {
         "summary": "Aktuální identita a CSRF token",
@@ -1022,7 +1297,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Session včetně linkedProviders. canManageAccounts=false pro development grant.",
+            "description": "Session včetně linkedProviders. canManageAccounts=false pro development grant. accountDeletion jen v browser relaci s podanou žádostí o smazání účtu.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1050,7 +1325,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1064,7 +1339,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1170,7 +1445,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1184,7 +1459,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1305,7 +1580,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1319,7 +1594,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1465,7 +1740,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1479,7 +1754,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1572,7 +1847,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1586,7 +1861,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1704,7 +1979,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1718,7 +1993,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1847,7 +2122,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1861,7 +2136,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2003,7 +2278,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2354,7 +2629,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2368,7 +2643,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2700,7 +2975,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2714,7 +2989,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2812,7 +3087,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
+            "description": "AUTHENTICATION_REQUIRED, SESSION_EXPIRED, ACCOUNT_DISABLED; propojení a smazání účtu: RECENT_LOGIN_REQUIRED; schválení delegace: DEVELOPMENT_REQUEST_EXPIRED; development token: DEVELOPMENT_LOGIN_REQUIRED, DEVELOPMENT_SESSION_EXPIRED, DEVELOPMENT_LOGIN_UNAVAILABLE.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -2826,7 +3101,7 @@
             }
           },
           "403": {
-            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
+            "description": "CSRF_REJECTED nebo DEVELOPMENT_ORIGIN_REJECTED; změna admin role: OWNER_REQUIRED; propojení a smazání účtu s development hlavičkou: ACCOUNT_MANAGEMENT_REQUIRES_BROWSER.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",

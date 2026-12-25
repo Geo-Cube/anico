@@ -188,9 +188,12 @@ export interface OfferRepository {
   load(animalId: string): Promise<AnimalOffers | null>;
   /**
    * Jeden atomický podmíněný zápis: přidá nabídku jen zvířeti `offer.ownerUserId`, které
-   * k `now` nemá blokující (SCHEDULED/ACTIVE) nabídku a není archivované; jinak `false`.
+   * k `now` nemá blokující (SCHEDULED/ACTIVE) nabídku, není archivované a má místo
+   * v historii (`historyFull`); jinak `false`.
    */
   append(offer: OfferRecord, now: Date): Promise<boolean>;
+  /** Dokument zvířete dosáhl limitu velikosti; nabídky ani poptávky už nepřibývají. */
+  historyFull(animalId: string): Promise<boolean>;
   /** Všechny nabídky vlastníka se základními údaji zvířete – jeden dotaz do DB. */
   listByOwner(
     ownerUserId: string,
@@ -271,7 +274,7 @@ export interface OfferRepository {
   findInquiry(inquiryId: string): Promise<InquiryContactSource | null>;
   /**
    * Jeden podmíněný zápis: aktivní cizí nabídka, bez PENDING poptávky stejného odesílatele.
-   * `false` znamená duplicitní/inaktivní stav nebo změnu vlastníka/nabídky.
+   * `false` znamená duplicitní/inaktivní stav, změnu vlastníka/nabídky nebo plnou historii.
    */
   appendInquiry(
     target: OfferInquiryTarget,

@@ -1,3 +1,4 @@
+import { createHash, createPublicKey } from 'node:crypto';
 import { z } from 'zod';
 
 // Single-quoted dotenv values preserve #, $, backslashes and spaces literally.
@@ -57,4 +58,84 @@ export function authProviderEnvironment(providers: AuthProviders): string {
     );
   }
   return lines.join('\n') + '\n';
+}
+
+/** Produkce potřebuje oba poskytovatele a vlastní OIDC registrace, ne ty z devu. */
+export function assertProductionProviders(
+  production: AuthProviders,
+  development: Partial<AuthProviders> | undefined,
+) {
+  if (!production.microsoft)
+    throw new Error('Production requires Google and Microsoft credentials');
+  if (
+    production.google.clientId === development?.google?.clientId ||
+    production.microsoft.clientId === development?.microsoft?.clientId
+  )
+    throw new Error('Production must not reuse development OIDC clients');
+}
+
+export interface SigningKeys {
+  signingKey: string;
+  /** Připravený, ještě nepoužívaný klíč; veřejná část už je v sadě. */
+  nextSigningKey?: string | undefined;
+  /** Veřejná část předchozího klíče, dokud mohou platit jím podepsané tokeny. */
+  previousPublicKey?: string | undefined;
+}
+
+const publicPem = (pem: string) =>
+  createPublicKey(pem).export({ type: 'spki', format: 'pem' }).toString();
+
+/** Veřejná JWKS sada ve stejném tvaru a se stejným `kid` jako `signer.ts` v auth-service. */
+export function identityKeySet(keys: SigningKeys) {
+  return {
+    keys: [keys.signingKey, keys.nextSigningKey, keys.previousPublicKey]
+      .filter((pem) => pem !== undefined)
+      .map((pem) => {
+        const spki = publicPem(pem);
+        const { kty, crv, x, y } = createPublicKey(spki).export({
+          format: 'jwk',
+        });
+        if (kty !== 'EC' || crv !== 'P-256')
+          throw new Error('Identity signing requires a P-256 key');
+        return {
+          kty,
+          crv,
+          x,
+          y,
+          kid: createHash('sha256').update(spki).digest('base64url'),
+          alg: 'ES256',
+          use: 'sig',
+        };
+      }),
+  };
+}
+
+export const rotationSteps = ['prepare', 'activate', 'finish'] as const;
+export type RotationStep = (typeof rotationSteps)[number];
+
+/**
+ * Rotace bez výpadku: backendy musí nový veřejný klíč znát dřív, než jím auth-service
+ * začne podepisovat, a starý až do vypršení posledního tokenu.
+ */
+export function rotateSigningKey<T extends SigningKeys>(
+  config: T,
+  step: RotationStep,
+  generate: () => string,
+): T {
+  const { nextSigningKey, previousPublicKey, ...rest } = config;
+  if (step === 'prepare') {
+    if (nextSigningKey || previousPublicKey)
+      throw new Error('A signing key rotation is already in progress');
+    return { ...config, nextSigningKey: generate() };
+  }
+  if (step === 'activate') {
+    if (!nextSigningKey) throw new Error('Prepare the next signing key first');
+    return {
+      ...rest,
+      signingKey: nextSigningKey,
+      previousPublicKey: publicPem(config.signingKey),
+    } as unknown as T;
+  }
+  if (!previousPublicKey) throw new Error('Activate the new signing key first');
+  return rest as unknown as T;
 }

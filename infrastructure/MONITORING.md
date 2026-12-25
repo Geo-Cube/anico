@@ -4,11 +4,12 @@ Vše je zdarma. **GlitchTip** na našem VPS sbírá chyby a logy aplikací,
 **Healthchecks.io** zvenku hlídá, že server žije. Upozornění chodí do skupinového chatu v Microsoft Teams
 přes webhook z aplikace Pracovní postupy (Workflows).
 
-| Nástroj                                     | Co hlídá                                                                              | Kde se nastavuje           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------- |
-| GlitchTip `https://monitoring.anico.online` | Chyby 5xx backendů, chyby frontendu, logy backendů (info a výš)                       | IaC + UI GlitchTipu        |
-| Healthchecks.io (watchdog)                  | Každých 5 min: zdraví kontejnerů, disk < 85 %, volná RAM > 200 MB; výpadek celého VPS | IaC + UI Healthchecks.io   |
-| Coolify notifikace                          | Selhaný deploy (GlitchTip deploye nevidí)                                             | Jen UI Coolify (volitelné) |
+| Nástroj                                     | Co hlídá                                                                                           | Kde se nastavuje           |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------- |
+| GlitchTip `https://monitoring.anico.online` | Chyby 5xx backendů, chyby frontendu, logy backendů (info a výš)                                    | IaC + UI GlitchTipu        |
+| Healthchecks.io (watchdog)                  | Každých 5 min: zdraví kontejnerů (dev i prod), disk < 85 %, volná RAM > 200 MB; výpadek celého VPS | IaC + UI Healthchecks.io   |
+| GitHub workflow External health             | Veřejná adresa `anico.online` zvenku; vypnuté bez proměnné `PROD_HEALTH_ORIGIN`                    | GitHub                     |
+| Coolify notifikace                          | Selhaný deploy (GlitchTip deploye nevidí)                                                          | Jen UI Coolify (volitelné) |
 
 GlitchTip běží na stejném VPS, takže výpadek celého serveru neohlásí. To pokrývá
 Healthchecks.io: když přestanou chodit pingy z `anico-watchdog.timer`, pošle upozornění samo.
@@ -16,7 +17,7 @@ Healthchecks.io: když přestanou chodit pingy z `anico-watchdog.timer`, pošle 
 ## Jak to funguje
 
 - **Jedna sdílená instance** pro všechna prostředí. Chyby i logy nesou `environment` (z `APP_ENV`)
-  a v GlitchTipu se podle něj filtrují. Zatím posílá jen dev; produkce se připojí, až bude existovat
+  a v GlitchTipu se podle něj filtrují. Zatím posílá jen dev; produkce není napojená
   (viz [produkce](#produkce)).
 - **Backendy** (`auth`, `breeder`, `animal`) mají `@sentry/node`. Bez
   `SENTRY_DSN` je SDK vypnuté a nic neodesílá. S DSN posílají neočekávané chyby (5xx)
@@ -151,7 +152,9 @@ Heslo PostgreSQL platí jen při prvním vytvoření DB; rotace není automatizo
 
 ## Produkce
 
-Produkce zatím neexistuje. Při jejím zavedení je potřeba rozhodnout:
+Produkce do GlitchTipu nic neposílá, její `sentry-dsn` je prázdný. Watchdog ji hlídá automaticky:
+každý existující produkční kontejner je povinný a po prvním ověřeném startu nesmí žádný chybět
+([postup](../docs/PRODUKCE.md)). Pro napojení na GlitchTip je potřeba rozhodnout:
 
 - **Síť:** dev a prod jsou oddělené (`anico-dev-app` / `anico-prod-app`). GlitchTip buď připojit i do
   `anico-prod-app` (jediné místo, kde se prostředí potkají), nebo nechat prod posílat přes veřejnou

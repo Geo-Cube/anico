@@ -51,7 +51,17 @@ describe('database command boundaries', () => {
       'mongodb://anico_auth_prod_app:example-only@anico-prod-mongodb:27017/anico_auth?authSource=anico_auth',
       { NODE_ENV: 'production', APP_ENV: 'prod' },
     );
+    expect(prod.production).toBe(true);
     expect(() => requireSeed(prod, true)).toThrow();
+    expect(() => requireReset(prod, 'anico_auth')).toThrow();
+    // Production is recognized only with its own host, account and environment.
+    expect(shared.production).toBe(false);
+    expect(
+      databaseTarget(
+        'mongodb://anico_auth_prod_app:example-only@anico-prod-mongodb:27017/anico_auth?authSource=anico_auth',
+        { NODE_ENV: 'production', APP_ENV: 'dev' },
+      ).production,
+    ).toBe(false);
   });
   it('refuses root, other services, admin authSource and malformed URIs', () => {
     for (const value of [

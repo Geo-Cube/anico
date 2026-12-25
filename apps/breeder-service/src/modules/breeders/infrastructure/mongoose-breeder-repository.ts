@@ -11,6 +11,7 @@ import type {
   DecisionRecord,
   VerificationStatus,
 } from '../domain/internal-types.js';
+import { BreederNotFoundError } from '../domain/errors.js';
 import type { BreederRepository } from '../domain/ports.js';
 
 const QUEUE_LIMIT = 500;
@@ -80,6 +81,11 @@ const breederSchema = new Schema({
   isVerified: { type: Boolean, default: false, required: true },
   verificationRequest: { type: verificationRequestSchema, default: null },
   verificationEvent: { type: verificationEventSchema, default: undefined },
+  /**
+   * Náhrobek smazaného účtu (viz `breeder-data-eraser.ts`): záznam bez osobních údajů, který
+   * přes unikátní `breederId` zabrání opožděnému požadavku profil znovu založit.
+   */
+  deletedAt: { type: Date, default: undefined },
 });
 
 //indexy
@@ -208,12 +214,14 @@ export function mongooseBreederRepository(
       if (!record) {
         throw new Error('Failed to provision breeder');
       }
+      if (record.deletedAt) throw new BreederNotFoundError();
       return toDomain(record);
     },
 
     async findByBreederId(breederId: string): Promise<Breeder | null> {
       const record = await mongooseBreederModel.findOne({
         breederId,
+        deletedAt: null,
       });
 
       if (!record) {
@@ -224,7 +232,7 @@ export function mongooseBreederRepository(
 
     async updateProfile(breederId, update) {
       const record = await mongooseBreederModel.findOneAndUpdate(
-        { breederId, verificationRequest: null },
+        { breederId, verificationRequest: null, deletedAt: null },
         { $set: update },
         { returnDocument: 'after' },
       );
@@ -253,7 +261,7 @@ export function mongooseBreederRepository(
       // jediný atomický zápis: uspěje jen, pokud žádost ještě neexistuje
       const now = new Date();
       const record = await mongooseBreederModel.findOneAndUpdate(
-        { breederId, verificationRequest: null },
+        { breederId, verificationRequest: null, deletedAt: null },
         {
           $set: {
             firstName: submission.firstName,
@@ -305,6 +313,7 @@ export function mongooseBreederRepository(
           'verificationRequest.status': 'RETURNED',
           'verificationRequest.breedingStationCertificate.fileReference':
             resubmission.currentCertificateReference,
+          'verificationRequest.revision': resubmission.currentRevision,
         },
         {
           $set: {
@@ -417,7 +426,7 @@ export function mongooseBreederRepository(
             },
           },
         ],
-        { returnDocument: 'after' },
+        { returnDocument: 'after', updatePipeline: true },
       );
       return record ? toDomain(record) : null;
     },

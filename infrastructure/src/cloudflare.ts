@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import * as cloudflare from '@pulumi/cloudflare';
 import * as pulumi from '@pulumi/pulumi';
-import { configureDevDeploymentAccess } from './dev-deployment-access.js';
+import {
+  configureDevDeploymentAccess,
+  deployHostname,
+} from './dev-deployment-access.js';
 import {
   accessConfigSchema,
   accessMembersSchema,
@@ -28,6 +31,7 @@ export function configureCloudflare(
   githubLogin?: GitHubLogin,
   privateMembers?: pulumi.Input<AccessMembers>,
   deploymentEnabled = false,
+  prodDeploymentEnabled = false,
 ) {
   const settings = cloudflareConfigSchema.parse(rawSettings);
   const access = accessConfigSchema.parse(rawAccess);
@@ -181,6 +185,31 @@ export function configureCloudflare(
   const deployment = deploymentEnabled
     ? configureDevDeploymentAccess(rawSettings, tunnel.id)
     : undefined;
+  const prodDeployment = prodDeploymentEnabled
+    ? configureDevDeploymentAccess(rawSettings, tunnel.id, 'prod')
+    : undefined;
+  // Vlastní Access audience pro každé prostředí: token jednoho neotevře druhé.
+  const deploymentRoutes = [
+    { hostname: deployHostname('dev'), access: deployment },
+    { hostname: deployHostname('prod'), access: prodDeployment },
+  ].flatMap(({ hostname, access }) =>
+    access
+      ? [
+          {
+            hostname,
+            service: 'http://coolify-proxy:80',
+            originRequest: {
+              httpHostHeader: hostname,
+              access: {
+                required: true,
+                teamName: settings.teamName,
+                audTags: [access.application.aud],
+              },
+            },
+          },
+        ]
+      : [],
+  );
   const tunnelConfiguration = new cloudflare.ZeroTrustTunnelCloudflaredConfig(
     'anico-tunnel-routing',
     {
@@ -188,22 +217,7 @@ export function configureCloudflare(
       tunnelId: tunnel.id,
       config: {
         ingresses: [
-          ...(deployment
-            ? [
-                {
-                  hostname: 'deploy-dev.anico.online',
-                  service: 'http://coolify-proxy:80',
-                  originRequest: {
-                    httpHostHeader: 'deploy-dev.anico.online',
-                    access: {
-                      required: true,
-                      teamName: settings.teamName,
-                      audTags: [deployment.application.aud],
-                    },
-                  },
-                },
-              ]
-            : []),
+          ...deploymentRoutes,
           ...routes.map((route) => ({
             hostname: route.hostname,
             service: route.service,
@@ -267,5 +281,6 @@ export function configureCloudflare(
     tunnelConfiguration,
     github,
     deployment,
+    prodDeployment,
   };
 }

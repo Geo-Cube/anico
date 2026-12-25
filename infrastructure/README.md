@@ -8,7 +8,7 @@ Příkazy jsou z kořene repozitáře, není-li výslovně uvedeno jinak.
 - Jeden Hetzner VPS: Ubuntu 26.04, ARM64, 2 CPU / 4 GB RAM / 40 GB.
 - Docker, rotace logů, live restore, oddělené dev/prod sítě a volumes.
 - Coolify + Traefik za Cloudflare Tunnel a GitHub Access.
-- Dev frontend/backend a MongoDB běží; produkční aplikace ani DB zatím ne.
+- Dev frontend/backend a MongoDB běží; produkce je v předpisu připravená, nasazená zatím není.
 - IaC používá existující server. Náhradní VPS zatím vytváří správce v Hetzneru.
 - Pulumi state a passphrase jsou na Macu. Automatické zálohy a úplná obnova VPS ještě nejsou hotové.
 
@@ -25,6 +25,7 @@ Příkazy jsou z kořene repozitáře, není-li výslovně uvedeno jinak.
 | Změna SSH IP                       | [Firewall](FIREWALL.md)                 |
 | Ztráta serveru nebo Macu           | [Obnova](RECOVERY.md)                   |
 | Chyby, logy a hlídání serveru      | [Monitoring](MONITORING.md)             |
+| Zavedení a provoz produkce         | [Produkce](../docs/PRODUKCE.md)         |
 | Co zbývá                           | [Checklist](NEXT-STEPS.md)              |
 
 ## Než použiješ IaC
@@ -67,7 +68,8 @@ Pulumi běží z `dist`, proto po změně TypeScriptu nevynechávej build.
 npm run bootstrap -w @anico/infrastructure
 ```
 
-Tento příkaz mění VPS: Docker, sítě, Tunnel, Coolify a zapnuté dev komponenty.
+Tento příkaz mění VPS: Docker, sítě, Tunnel, Coolify a zapnuté dev i produkční komponenty
+(produkční jen po jejich inicializaci podle [postupu](../docs/PRODUKCE.md)).
 **Nemění cloudové DNS ani firewall, neimportuje DB data a sám nespustí aplikační release.**
 Kernelová údržba a reboot jsou samostatné explicitní kroky.
 

@@ -9,6 +9,7 @@ import {
   createRemoteJWKSet,
   type JWTVerifyGetKey,
 } from 'jose';
+import { readFileSync } from 'node:fs';
 import type { RequestHandler } from 'express';
 export type { Identity, Role } from '@anico/shared-schemas';
 export { AuthorizationError, assertResourceOwner } from './authorization.js';
@@ -75,12 +76,36 @@ export function requireRole(...allowed: Role[]): RequestHandler {
   };
 }
 
+/** Pinned public keys; anything but public P-256 keys is rejected. */
+function publicKeySet(json: string): JWTVerifyGetKey {
+  try {
+    const jwks = JSON.parse(json);
+    if (
+      !Array.isArray(jwks.keys) ||
+      !jwks.keys.length ||
+      jwks.keys.some(
+        (item: Record<string, unknown>) =>
+          !item || item.kty !== 'EC' || item.crv !== 'P-256' || 'd' in item,
+      )
+    )
+      throw new Error();
+    return createLocalJWKSet(jwks);
+  } catch {
+    throw new Error('Invalid public identity keys; values hidden');
+  }
+}
+
 export function requestAuthenticator(
   env: NodeJS.ProcessEnv,
 ): RequestHandler | undefined {
   const local = env.AUTH_JWKS_JSON;
   const remote = env.AUTH_JWKS_URL;
-  if (!local && !remote) {
+  const file = env.AUTH_JWKS_FILE;
+  if (env.APP_ENV === 'prod' && (!file || local || remote))
+    throw new Error(
+      'Production API requires pinned identity keys (AUTH_JWKS_FILE)',
+    );
+  if (!local && !remote && !file) {
     if (
       env.APP_ENV === 'dev' ||
       (env.NODE_ENV === 'production' && env.APP_ENV !== 'local')
@@ -90,7 +115,11 @@ export function requestAuthenticator(
       );
     return undefined;
   }
-  if ((local && remote) || !env.AUTH_ISSUER || !env.AUTH_AUDIENCE)
+  if (
+    [local, remote, file].filter(Boolean).length !== 1 ||
+    !env.AUTH_ISSUER ||
+    !env.AUTH_AUDIENCE
+  )
     throw new Error('Invalid identity configuration');
   let key: JWTVerifyGetKey;
   if (local) {
@@ -100,22 +129,9 @@ export function requestAuthenticator(
       env.HOST !== '127.0.0.1'
     )
       throw new Error('Local identity keys require loopback development mode');
-    try {
-      const jwks = JSON.parse(local);
-      if (
-        !Array.isArray(jwks.keys) ||
-        !jwks.keys.length ||
-        jwks.keys.some(
-          (item: Record<string, unknown>) =>
-            !item || item.kty !== 'EC' || item.crv !== 'P-256' || 'd' in item,
-        )
-      )
-        throw new Error();
-      key = createLocalJWKSet(jwks);
-    } catch {
-      throw new Error('Invalid public identity keys; values hidden');
-    }
-  } else key = createRemoteJWKSet(new URL(remote!));
+    key = publicKeySet(local);
+  } else if (file) key = publicKeySet(readFileSync(file, 'utf8'));
+  else key = createRemoteJWKSet(new URL(remote!));
   return requireAuth(
     createIdentityVerifier({
       key,

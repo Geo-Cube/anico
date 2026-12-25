@@ -10,7 +10,7 @@ import type { VerificationPublisher } from '../domain/verification-outbox.js';
 
 const credentialsSchema = z.strictObject({
   server: z.string().refine((value) => {
-    if (value === 'nats://anico-dev-events:4222') return true;
+    if (/^nats:\/\/anico-(dev|prod)-events:4222$/.test(value)) return true;
     const match = /^nats:\/\/127\.0\.0\.1:(\d+)$/.exec(value);
     return match !== null && Number(match[1]) > 0 && Number(match[1]) <= 65535;
   }),
@@ -62,18 +62,28 @@ export function natsVerificationPublisher(options: {
 
 /**
  * Credentials scoped účtu `breeder-publisher` (publisher ověření i odpovědi na kontakt, UC-10);
- * bez souboru je broker vypnutý (`undefined`).
+ * bez souboru je broker vypnutý (`undefined`), v produkci je to chyba startu.
  */
 export function breederBrokerCredentials(
   env: NodeJS.ProcessEnv,
 ): BreederBrokerCredentials | undefined {
-  if (!env.BREEDER_VERIFICATION_BROKER_FILE) return undefined;
+  const required = env.APP_ENV === 'prod';
+  if (!env.BREEDER_VERIFICATION_BROKER_FILE) {
+    if (required)
+      throw new Error('BREEDER_VERIFICATION_BROKER_FILE is required');
+    return undefined;
+  }
   try {
     return credentialsSchema.parse(
       JSON.parse(readFileSync(env.BREEDER_VERIFICATION_BROKER_FILE, 'utf8')),
     );
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    if (
+      !required &&
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    ) {
       return undefined;
     }
     throw new Error(

@@ -8,6 +8,7 @@
       "project": "anico-dev",
       "appNetwork": "anico-dev-app",
       "dataNetwork": "anico-dev-data",
+      "eventsNetwork": "anico-dev-events",
       "databaseVolume": "anico-dev-mongodb"
     },
     "prod": {
@@ -15,6 +16,8 @@
       "project": "anico-prod",
       "appNetwork": "anico-prod-app",
       "dataNetwork": "anico-prod-data",
+      "eventsNetwork": "anico-prod-events",
+      "gatewayNetwork": "anico-prod-gateway",
       "databaseVolume": "anico-prod-mongodb"
     }
   }

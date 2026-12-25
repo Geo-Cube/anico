@@ -12,6 +12,8 @@ import { generateKeyPair, exportPKCS8, createLocalJWKSet } from 'jose';
 import { createIdentityVerifier, requestAuthenticator } from '@anico/auth';
 import { createApp } from '../../src/app.js';
 import { authConfiguration } from '../../src/config.js';
+import { createAccountDeletionService } from '../../src/modules/auth/application/account-deletion.js';
+import { mongoAccountDeletionRepository } from '../../src/modules/auth/infrastructure/account-deletion-repository.js';
 import {
   createAuthService,
   hash,
@@ -104,6 +106,11 @@ describe('local development authorization and PKCE', () => {
       isReady: () => true,
       modules: authRouter({
         service: auth,
+        accountDeletion: createAccountDeletionService({
+          auth: auth,
+          repository: mongoAccountDeletionRepository(connection),
+          now: () => now,
+        }),
         development,
         signer,
         publicOrigin: origin,
@@ -390,6 +397,18 @@ describe('local development authorization and PKCE', () => {
     const again = (await exchange(await code(signed))).body.access_token;
     now = new Date(now.getTime() + 3600001);
     await developmentRequest('/session', again).expect(401);
+  });
+  it('ends an issued development session when its browser session logs out', async () => {
+    const signed = await login();
+    const token = (await exchange(await code(signed))).body.access_token;
+    await developmentRequest('/session', token).expect(200);
+    await request(app)
+      .post('/logout')
+      .set('Cookie', signed.cookie)
+      .set('Origin', origin)
+      .set('X-CSRF-Token', signed.csrf)
+      .expect(204);
+    await developmentRequest('/session', token).expect(401);
   });
   it('lets a native token use the shared logout and owner actions without CSRF, but only from its loopback Origin', async () => {
     const signed = await login();

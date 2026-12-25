@@ -195,7 +195,7 @@ describe('OpenAPI document', () => {
       expect.arrayContaining(['firstName', 'emailAddress']),
     );
     expect(Object.keys(submit.responses).sort()).toEqual(
-      ['201', '400', '401', '409', '413', '415', '500'].sort(),
+      ['201', '400', '401', '404', '409', '413', '415', '500'].sort(),
     );
     expect(submit.responses['409'].content['application/json'].schema).toEqual({
       $ref: '#/components/schemas/MyAccountConflict',

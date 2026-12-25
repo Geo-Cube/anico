@@ -68,9 +68,13 @@ export function prepareApplicationEnvironments(
           throw new Error(
             `${key} is not an application variable; the GlitchTip backend DSN is delivered as a secret file by configure:dev-deployment`,
           );
-      // Dev-only switching into test accounts must never reach production.
-      if (name !== 'dev' && values.AUTH_TEST_ACCOUNTS_ENABLED !== undefined)
-        throw new Error('AUTH_TEST_ACCOUNTS_ENABLED is allowed only in dev');
+      // Test accounts and local development login must never reach production.
+      for (const key of [
+        'AUTH_TEST_ACCOUNTS_ENABLED',
+        'AUTH_DEVELOPMENT_ENABLED',
+      ])
+        if (name !== 'dev' && values[key] !== undefined)
+          throw new Error(`${key} is allowed only in dev`);
       return [
         name,
         {

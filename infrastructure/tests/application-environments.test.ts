@@ -54,15 +54,14 @@ test('runtime identity and log levels stay validated', () => {
   }
 });
 
-test('test accounts cannot be enabled outside dev', () => {
-  for (const value of ['true', 'false'])
-    assert.throws(
-      () =>
-        prepareApplicationEnvironments(settings, {
-          prod: { AUTH_TEST_ACCOUNTS_ENABLED: value },
-        }),
-      /only in dev/,
-    );
+test('test accounts and development login cannot be configured outside dev', () => {
+  for (const key of ['AUTH_TEST_ACCOUNTS_ENABLED', 'AUTH_DEVELOPMENT_ENABLED'])
+    for (const value of ['true', 'false'])
+      assert.throws(
+        () =>
+          prepareApplicationEnvironments(settings, { prod: { [key]: value } }),
+        /only in dev/,
+      );
 });
 
 test('SENTRY_DSN is retired from shared variables and rejected as an override', () => {

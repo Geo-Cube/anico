@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pulumi from '@pulumi/pulumi';
 import { unwrapMockSecrets } from './mock-secrets.js';
 
-test('CI Access token is accepted only on its separate deployment hostname', async () => {
+test('CI Access token of each environment is accepted only on its own deployment hostname', async () => {
   const resources: pulumi.runtime.MockResourceArgs[] = [];
   await pulumi.runtime.setMocks(
     {
@@ -29,18 +29,28 @@ test('CI Access token is accepted only on its separate deployment hostname', asy
   );
   const { configureDevDeploymentAccess } =
     await import('../src/dev-deployment-access.js');
-  const plan = configureDevDeploymentAccess(
-    {
-      enabled: true,
-      accountId: 'a'.repeat(32),
-      zoneId: 'b'.repeat(32),
-      teamName: 'anico-test',
-    },
-    'test-tunnel',
-  );
+  const cloud = {
+    enabled: true,
+    accountId: 'a'.repeat(32),
+    zoneId: 'b'.repeat(32),
+    teamName: 'anico-test',
+  };
+  const plans = [
+    configureDevDeploymentAccess(cloud, 'test-tunnel'),
+    configureDevDeploymentAccess(cloud, 'test-tunnel', 'prod'),
+  ];
   await new Promise<void>((resolve) =>
-    pulumi.all([plan.application.id, plan.dns.id]).apply(() => resolve()),
+    pulumi
+      .all(plans.flatMap((plan) => [plan.application.id, plan.dns.id]))
+      .apply(() => resolve()),
   );
+  const production = resources.find(
+    (x) => x.name === 'anico-prod-deploy-access',
+  )!;
+  assert.equal(production.inputs.domain, 'deploy-prod.anico.online');
+  assert.deepEqual(production.inputs.policies[0].includes, [
+    { serviceToken: { tokenId: 'anico-prod-deploy-token-id' } },
+  ]);
   const app = resources.find((x) => x.name === 'anico-dev-deploy-access')!;
   assert.equal(app.inputs.domain, 'deploy-dev.anico.online');
   assert.equal(app.inputs.policies[0].decision, 'non_identity');
@@ -50,7 +60,7 @@ test('CI Access token is accepted only on its separate deployment hostname', asy
   assert.equal(
     resources.filter((x) => x.type.endsWith(':ZeroTrustAccessApplication'))
       .length,
-    1,
+    2,
   );
   const dns = resources.find((x) => x.name === 'anico-dns-dev-deploy')!;
   assert.equal(dns.inputs.proxied, true);

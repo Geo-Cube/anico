@@ -30,7 +30,7 @@
     "@anico/shared-schemas": "^0.1.0",
     "@sentry/node": "^11.12.0",
     "express": "^5.1.0",
-    "mongoose": "^8.19.0",
+    "mongoose": "^9.13.6",
     "pino": "^10.0.0",
     "pino-http": "^11.0.0",
     "zod": "^4.1.0"

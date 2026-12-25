@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { expect } from './fixtures.ts';
+import { expect, type SeededBreeder } from './fixtures.ts';
 import { pdfFile } from './files.ts';
 
 /** Krátký náhodný suffix – data testů se nepřekrývají ani při paralelním běhu. */
@@ -127,6 +127,37 @@ export async function waitForAnimalAccess(breeder: Breeder) {
       { message: 'animal-service má přijmout breeder.verified přes NATS' },
     )
     .toBe(200);
+}
+
+export async function mopsId(breeder: SeededBreeder) {
+  const response = await breeder.api('GET', '/api/animal/breeds/dog');
+  expect(response.status).toBe(200);
+  const { breeds } = (await response.json()) as {
+    breeds: { id: string; name: string }[];
+  };
+  return breeds.find((breed) => breed.name === 'Mops')!.id;
+}
+
+/** Zvíře a nabídka přes API (příprava dat, ne předmět testu). */
+export async function seedOffer(
+  seller: SeededBreeder,
+  options: { name: string; regionId: string; breedId: string },
+) {
+  const animal = await seller.api('POST', '/api/animal/animals', {
+    name: options.name,
+    species: 'dog',
+    breedId: options.breedId,
+    sex: 'female',
+  });
+  expect(animal.status).toBe(201);
+  const { id: animalId } = (await animal.json()) as { id: string };
+  const offer = await seller.api('POST', '/api/animal/offers', {
+    animalId,
+    regionId: options.regionId,
+  });
+  expect(offer.status).toBe(201);
+  const { id: offerId } = (await offer.json()) as { id: string };
+  return { animalId, offerId };
 }
 
 /** Vybere položku z otevřeného seznamu zobrazeného po kliknutí na výběr. */

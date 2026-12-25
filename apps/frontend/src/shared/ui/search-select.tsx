@@ -146,6 +146,12 @@ export function SearchSelect<T extends string>({
             aria-expanded={open}
             aria-controls={open ? `${id}-choices` : undefined}
             onClick={() => setOpen(true)}
+            onKeyDown={(event) => {
+              // Enter and Space already click; a combobox also opens with arrows.
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+              event.preventDefault();
+              setOpen(true);
+            }}
             className={triggerClassName}
             {...aria}
           >

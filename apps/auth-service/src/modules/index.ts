@@ -10,6 +10,8 @@ import { authRouter } from './auth/http/router.js';
 import type { Provider, ProviderClient } from './auth/domain/auth.js';
 import { mongoDevelopmentRepository } from './auth/infrastructure/development-repository.js';
 import { createDevelopmentAuthService } from './auth/application/development.js';
+import { createAccountDeletionService } from './auth/application/account-deletion.js';
+import { mongoAccountDeletionRepository } from './auth/infrastructure/account-deletion-repository.js';
 import { createTestAccountService } from './auth/application/test-accounts.js';
 import { mongoTestAccountRepository } from './auth/infrastructure/test-account-repository.js';
 export async function createModules(connection: Connection) {
@@ -69,6 +71,10 @@ export async function createModules(connection: Connection) {
   });
   return authRouter({
     service,
+    accountDeletion: createAccountDeletionService({
+      auth: service,
+      repository: mongoAccountDeletionRepository(connection),
+    }),
     signer,
     publicOrigin: env.AUTH_PUBLIC_ORIGIN,
     gatewayKey,
