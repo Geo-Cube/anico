@@ -4,6 +4,7 @@
  * z `infrastructure/src/dev-events.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import {
   AccountDeletionSchema,

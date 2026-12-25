@@ -403,6 +403,31 @@ describe('verified breeder projection with real Mongo and NATS', () => {
       .poll(() => projection.isVerified(breederId), { timeout: 10_000 })
       .toBe(true);
   });
+  it('stops being ready after ten minutes without the broker and recovers', async () => {
+    const projection = mongoVerifiedBreeders(connection);
+    let elapsed = 0;
+    const running = natsVerificationConsumer({
+      credentials: credentials(),
+      project: projection.project,
+      logger,
+      stallCheckMs: 50,
+      now: () => Date.now() + elapsed,
+    });
+    worker = running;
+    await expect.poll(() => running.isReady()).toBe(true);
+    await stop();
+    elapsed = 9 * 60_000;
+    expect(running.isReady()).toBe(true);
+    elapsed = 11 * 60_000;
+    await expect.poll(() => running.isReady(), { timeout: 10_000 }).toBe(false);
+    await start();
+    await expect.poll(() => running.isReady(), { timeout: 40_000 }).toBe(true);
+    const breederId = randomUUID();
+    await publish(event(breederId));
+    await expect
+      .poll(() => projection.isVerified(breederId), { timeout: 10_000 })
+      .toBe(true);
+  }, 70_000);
   it('close ends the backoff pause immediately', async () => {
     // falešné časovače: pauza by bez probuzení nikdy neskončila
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

@@ -31,6 +31,10 @@ export interface DevEventsBroker {
   /** Správce streamů pod účtem `events-admin` (jen pro kontroly testu). */
   manager: JetStreamManager;
   admin: NatsConnection;
+  /** Ukončí proces brokeru; `manager` a `admin` pak už nefungují. */
+  stop(): Promise<void>;
+  /** Spustí broker znovu na stejném portu a se stejnými daty. */
+  start(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -90,16 +94,18 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
     }),
     { mode: 0o600 },
   );
-  const child = spawn(binary, ['-c', join(folder, 'server.json')], {
-    stdio: 'ignore',
-  });
-  const exited = once(child, 'exit');
+  const launch = () =>
+    spawn(binary, ['-c', join(folder, 'server.json')], { stdio: 'ignore' });
+  let child = launch();
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    child.kill('SIGTERM');
+    await exited;
+  };
   const close = async () => {
     await admin?.close();
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGTERM');
-      await exited;
-    }
+    await stop();
     await rm(folder, { recursive: true, force: true });
   };
   let admin: NatsConnection | undefined;
@@ -139,6 +145,10 @@ export async function startDevEventsBroker(): Promise<DevEventsBroker> {
       files,
       manager,
       admin,
+      stop,
+      async start() {
+        child = launch();
+      },
       close,
     };
   } catch (error) {

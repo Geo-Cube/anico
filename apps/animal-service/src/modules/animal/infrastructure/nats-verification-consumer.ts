@@ -60,17 +60,23 @@ export interface VerificationConsumer {
 }
 
 const STALL_CHECK_MS = 60_000;
+/** Krátký výpadek brokeru nesmí vyřadit celé API; uložená projekce mezitím platí. */
+const OUTAGE_TOLERANCE_MS = 10 * 60_000;
 
 /** Pouze připojení k existujícímu durable consumeru; žádné administrátorské operace. */
 export function natsVerificationConsumer(options: {
   credentials: VerificationBrokerCredentials;
   project(event: BreederVerifiedEvent): Promise<void>;
   logger: Logger;
-  /** Jak často se ověřuje, že projekce postupuje; přepisují jen testy. */
+  /** Jak často se ověřuje, že odběr existuje a projekce postupuje; přepisují jen testy. */
   stallCheckMs?: number;
+  now?: () => number;
 }): VerificationConsumer {
+  const now = options.now ?? Date.now;
   let stopping = false;
   let stallCheck: NodeJS.Timeout | undefined;
+  /** Kdy broker naposledy potvrdil odběr. Objekt `messages` výpadek spojení sám neodhalí. */
+  let confirmedAt: number | undefined;
   let connection: NatsConnection | undefined;
   let messages: ConsumerMessages | undefined;
   let wake: (() => void) | undefined;
@@ -112,9 +118,16 @@ export function natsVerificationConsumer(options: {
         // `/ready` zaseknutou projekci neodhalí: čekající zprávy bez posunu
         // potvrzené pozice mezi dvěma kontrolami jsou chyba pro monitoring.
         let stalledAt: number | undefined;
+        confirmedAt = now();
+        const current = messages;
+        const { created } = await consumer.info(true);
         stallCheck = setInterval(() => {
           consumer.info().then(
             (info) => {
+              if (messages !== current) return;
+              // Znovu vytvořený odběr: dosavadní čtení patří zaniklému a zprávy nedostává.
+              if (info.created !== created) return current.stop();
+              confirmedAt = now();
               const waiting = info.num_pending + info.num_ack_pending;
               const position = info.ack_floor.stream_seq;
               if (waiting > 0 && position === stalledAt)
@@ -123,10 +136,10 @@ export function natsVerificationConsumer(options: {
                 );
               stalledAt = waiting > 0 ? position : undefined;
             },
-            () =>
-              options.logger.error(
-                'Breeder verification projection state unavailable',
-              ),
+            // Broker nebo odběr není dostupný: ukončit čtení, smyčka se připojí znovu.
+            () => {
+              if (messages === current) current.stop();
+            },
           );
         }, options.stallCheckMs ?? STALL_CHECK_MS);
         stallCheck.unref();
@@ -178,7 +191,10 @@ export function natsVerificationConsumer(options: {
     }
   })();
   return {
-    isReady: () => !stopping && messages !== undefined,
+    isReady: () =>
+      !stopping &&
+      confirmedAt !== undefined &&
+      now() - confirmedAt < OUTAGE_TOLERANCE_MS,
     async close() {
       stopping = true;
       wake?.();

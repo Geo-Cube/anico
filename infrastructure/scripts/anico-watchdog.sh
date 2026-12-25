@@ -86,7 +86,7 @@ collect_containers() {
 
 # Zdravý kontejner nedokládá, že se mažou data zavřených účtů. Služby proto nevyřízené
 # mazání opakovaně hlásí do logu (nejdéle po 30 minutách) a tady se hledá jen text hlášení.
-readonly DELETION_PATTERN='User deletion (stalled|state unavailable)|Invalid user deletion event|Account deletion (overdue|state unavailable)'
+readonly DELETION_PATTERN='User deletion stalled|Invalid user deletion event|Account deletion (overdue|state unavailable)'
 deletion_failures() {
   local environment name names messages message
   for environment in dev prod; do

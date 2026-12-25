@@ -16,13 +16,15 @@ interface Logger {
   error(message: string): void;
 }
 export interface UserDeletionConsumer {
-  /** Odběr běží, nebo po spuštění vypadl jen krátce; bez něj by se účty zavíraly bez smazání dat. */
+  /** Broker odběr potvrdil v posledních 10 minutách; bez něj by se účty zavíraly bez smazání dat. */
   isReady(): boolean;
   close(): Promise<void>;
 }
 
-/** Bez posunu potvrzené pozice mezi dvěma kontrolami jde o zaseknuté mazání. */
-const STALL_CHECK_MS = 30 * 60_000;
+/** Jak často se u brokeru ověřuje, že odběr stále existuje a je dostupný. */
+const PROBE_MS = 60_000;
+/** Čekající zprávy bez posunu potvrzené pozice po tuto dobu znamenají zaseknuté mazání. */
+const STALL_MS = 30 * 60_000;
 /** Mazání smí trvat déle než `ack_wait` (30 s); průběžně se hlásí, že pokračuje. */
 const WORKING_MS = 10_000;
 /** Krátký výpadek brokeru nesmí vyřadit celé API; událost mezitím čeká ve streamu. */
@@ -39,14 +41,20 @@ export function natsUserDeletionConsumer(options: {
     userId: string,
   ): Promise<{ done: true } | { done: false; retryInMs: number }>;
   logger: Logger;
+  /** Přepisují jen testy. */
+  probeMs?: number;
+  now?: () => number;
 }): UserDeletionConsumer {
   const { credentials, logger } = options;
+  const now = options.now ?? Date.now;
   let stopping = false;
-  let stallCheck: NodeJS.Timeout | undefined;
+  let probe: NodeJS.Timeout | undefined;
   let connection: NatsConnection | undefined;
   let messages: ConsumerMessages | undefined;
   let wake: (() => void) | undefined;
-  let lastAttachedAt: number | undefined;
+  /** Kdy broker naposledy potvrdil odběr. Objekt `messages` výpadek spojení sám neodhalí. */
+  let confirmedAt: number | undefined;
+  let stalled: { position: number; since: number } | undefined;
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
@@ -81,22 +89,35 @@ export function natsUserDeletionConsumer(options: {
         if (stopping) break;
         messages = await consumer.consume({ max_messages: 1 });
         delay = 250;
-        let stalledAt: number | undefined;
-        stallCheck = setInterval(() => {
+        confirmedAt = now();
+        const current = messages;
+        const { created } = await consumer.info(true);
+        probe = setInterval(() => {
           consumer.info().then(
             (info) => {
+              if (messages !== current) return;
+              // Znovu vytvořený odběr: dosavadní čtení patří zaniklému a zprávy nedostává.
+              if (info.created !== created) return current.stop();
+              confirmedAt = now();
               const waiting = info.num_pending + info.num_ack_pending;
               const position = info.ack_floor.stream_seq;
-              if (waiting > 0 && position === stalledAt)
+              if (waiting === 0) stalled = undefined;
+              else if (stalled?.position !== position)
+                stalled = { position, since: confirmedAt };
+              else if (confirmedAt - stalled.since >= STALL_MS) {
                 logger.error(
                   `User deletion stalled; ${waiting} deleted accounts waiting`,
                 );
-              stalledAt = waiting > 0 ? position : undefined;
+                stalled.since = confirmedAt;
+              }
             },
-            () => logger.error('User deletion state unavailable'),
+            // Broker nebo odběr není dostupný: ukončit čtení, smyčka se připojí znovu.
+            () => {
+              if (messages === current) current.stop();
+            },
           );
-        }, STALL_CHECK_MS);
-        stallCheck.unref();
+        }, options.probeMs ?? PROBE_MS);
+        probe.unref();
         for await (const message of messages) {
           if (stopping) {
             // doručená, ale nezpracovaná zpráva by jinak čekala na ack_wait
@@ -130,9 +151,8 @@ export function natsUserDeletionConsumer(options: {
             'User deletion broker unavailable; retrying with backoff',
           );
       } finally {
-        clearInterval(stallCheck);
+        clearInterval(probe);
         messages?.stop();
-        if (messages) lastAttachedAt = Date.now();
         messages = undefined;
         await connection?.close();
         connection = undefined;
@@ -146,9 +166,8 @@ export function natsUserDeletionConsumer(options: {
   return {
     isReady: () =>
       !stopping &&
-      (messages !== undefined ||
-        (lastAttachedAt !== undefined &&
-          Date.now() - lastAttachedAt < OUTAGE_TOLERANCE_MS)),
+      confirmedAt !== undefined &&
+      now() - confirmedAt < OUTAGE_TOLERANCE_MS,
     async close() {
       stopping = true;
       wake?.();
