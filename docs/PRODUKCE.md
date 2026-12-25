@@ -29,7 +29,7 @@ skripty `--environment prod`, Ansible `--extra-vars anico_target=prod`. Bez něj
 - [ ] Zelené CI. Sken images v `publish-images.yml` zastaví release s opravitelnou zranitelností HIGH/CRITICAL.
 - [ ] VPN pro SSH, Pulumi state a passphrase ([předpoklady](../infrastructure/README.md#než-použiješ-iac)).
 - [ ] Změřený VPS (`ssh anico-server python3 - < infrastructure/scripts/measure-resources.py`).
-      Limity v `infrastructure/resource-limits.json` jsou **nezměřené výchozí hodnoty**, viz [kapacita](#kapacita).
+      Limity v `infrastructure/resource-limits.json` vycházejí z měření devu 25. 12. 2026, viz [kapacita](#kapacita).
 
 ## 1. Dev na nové verzi gateway
 
@@ -211,20 +211,21 @@ Hodnoty jsou v `infrastructure/src/gateway.ts`, změna vyžaduje `deploy:dev-aut
 
 ### Kapacita
 
-VPS má 4 GB RAM a nemá swap. Součet limitů (MiB):
+VPS má 3796 MiB použitelné RAM a nemá swap. Měření 25. 12. 2026 (běžel jen dev, 55 dní od restartu): dostupných
+1426 MiB, dev zabírá asi 810 MiB, žádný kontejner jádro neukončilo. Stropy (MiB):
 
-| Skupina                 | Strop | Poznámka                                 |
-| ----------------------- | ----- | ---------------------------------------- |
-| Dev                     | 1008  | `resource-limits.json`                   |
-| Produkce                | 1136  | `resource-limits.json`                   |
-| Monitoring              | 832   | `infrastructure/src/monitoring.ts`       |
-| Coolify, Traefik, tunel | 700   | Odhad bez vynuceného limitu              |
-| Systém a Docker         | 300   | Odhad                                    |
-| **Celkem**              | 3976  | Z 4096; skutečně použitelné bývá ~3,8 GB |
+| Skupina                 | Strop | Poznámka                                   |
+| ----------------------- | ----- | ------------------------------------------ |
+| Produkce                | 1296  | `resource-limits.json`                     |
+| Monitoring              | 832   | Naměřeno 325                               |
+| Coolify, Traefik, tunel | 700   | Naměřeno asi 580, bez vynuceného limitu    |
+| Systém a Docker         | 500   | Odvozeno z měření                          |
+| **Celkem bez devu**     | 3328  | Vejde se, i když všichni dosáhnou stropu   |
+| Dev                     | 1264  | S ním 4592: na stropy se společně nevejdou |
 
-Rezerva je minimální. Limit je strop, ne běžná spotřeba, ale když ho dosáhne víc služeb najednou, jádro začne
-kontejnery ukončovat. Měřicí skript ukazuje špičku a počet `oomKills`; měř po běžném provozu a po nahrávání
-fotografií. Nevejde-li se produkce s rezervou, zvětši VPS nebo zastav dev; limity nesnižuj pod naměřenou špičku.
+Při běžné spotřebě se dev i produkce vejdou společně s rezervou kolem 600 MiB (odhad: produkce jako dev). Po spuštění
+produkce znovu změř. Když bude dostupné paměti pod 400 MiB nebo přibude `oomKills`, zastav v Coolify službu
+`anico-dev-applications`; uvolní asi 440 MiB. Zastavení i dev databáze uvolní dalších asi 350 MiB.
 
 ### Chyby aplikací
 

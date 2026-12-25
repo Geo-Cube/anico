@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { resourceLimits } from '../src/environment.js';
 import { memoryLimits } from '../src/monitoring.js';
 
-test('memory limits of dev, prod and monitoring fit the host with the Coolify and system reserve', () => {
-  const { dev, prod, reservedMiB, hostMemoryMiB } = resourceLimits();
-  const containers = [...Object.values(dev), ...Object.values(prod)].reduce(
+test('memory limits of prod and monitoring fit the measured host once dev is stopped', () => {
+  const { prod, reservedMiB, hostMemoryMiB } = resourceLimits();
+  const containers = Object.values(prod).reduce(
     (sum, { memoryMiB }) => sum + memoryMiB,
     0,
   );
