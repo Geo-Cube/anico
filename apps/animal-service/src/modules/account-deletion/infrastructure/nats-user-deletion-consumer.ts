@@ -10,6 +10,7 @@ import {
   readVerificationBrokerCredentials,
   type VerificationBrokerCredentials,
 } from '../../animal/infrastructure/nats-verification-consumer.js';
+import { subscriptionHealth } from '../../../messaging/subscription-health.js';
 
 interface Logger {
   warn(message: string): void;
@@ -27,8 +28,6 @@ const PROBE_MS = 60_000;
 const STALL_MS = 30 * 60_000;
 /** Mazání smí trvat déle než `ack_wait` (30 s); průběžně se hlásí, že pokračuje. */
 const WORKING_MS = 10_000;
-/** Krátký výpadek brokeru nesmí vyřadit celé API; událost mezitím čeká ve streamu. */
-const OUTAGE_TOLERANCE_MS = 10 * 60_000;
 
 /**
  * Odběr `user.deleted` z existujícího durable consumeru. Zpráva se potvrdí až po
@@ -46,15 +45,24 @@ export function natsUserDeletionConsumer(options: {
   now?: () => number;
 }): UserDeletionConsumer {
   const { credentials, logger } = options;
-  const now = options.now ?? Date.now;
+  const health = subscriptionHealth({
+    probeMs: options.probeMs ?? PROBE_MS,
+    stallMs: STALL_MS,
+    now: options.now,
+    onStalled: (waiting) =>
+      logger.error(
+        `User deletion stalled; ${waiting} deleted accounts waiting`,
+      ),
+    onUnreadable: () =>
+      logger.error(
+        'User deletion subscription cannot read messages; check broker permissions',
+      ),
+  });
   let stopping = false;
-  let probe: NodeJS.Timeout | undefined;
+  let watched: Awaited<ReturnType<typeof health.watch>> | undefined;
   let connection: NatsConnection | undefined;
   let messages: ConsumerMessages | undefined;
   let wake: (() => void) | undefined;
-  /** Kdy broker naposledy potvrdil odběr. Objekt `messages` výpadek spojení sám neodhalí. */
-  let confirmedAt: number | undefined;
-  let stalled: { position: number; since: number } | undefined;
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
@@ -88,36 +96,7 @@ export function natsUserDeletionConsumer(options: {
         );
         if (stopping) break;
         messages = await consumer.consume({ max_messages: 1 });
-        delay = 250;
-        confirmedAt = now();
-        const current = messages;
-        const { created } = await consumer.info(true);
-        probe = setInterval(() => {
-          consumer.info().then(
-            (info) => {
-              if (messages !== current) return;
-              // Znovu vytvořený odběr: dosavadní čtení patří zaniklému a zprávy nedostává.
-              if (info.created !== created) return current.stop();
-              confirmedAt = now();
-              const waiting = info.num_pending + info.num_ack_pending;
-              const position = info.ack_floor.stream_seq;
-              if (waiting === 0) stalled = undefined;
-              else if (stalled?.position !== position)
-                stalled = { position, since: confirmedAt };
-              else if (confirmedAt - stalled.since >= STALL_MS) {
-                logger.error(
-                  `User deletion stalled; ${waiting} deleted accounts waiting`,
-                );
-                stalled.since = confirmedAt;
-              }
-            },
-            // Broker nebo odběr není dostupný: ukončit čtení, smyčka se připojí znovu.
-            () => {
-              if (messages === current) current.stop();
-            },
-          );
-        }, options.probeMs ?? PROBE_MS);
-        probe.unref();
+        watched = await health.watch(connection, consumer, messages);
         for await (const message of messages) {
           if (stopping) {
             // doručená, ale nezpracovaná zpráva by jinak čekala na ack_wait
@@ -125,25 +104,29 @@ export function natsUserDeletionConsumer(options: {
             await connection.flush();
             break;
           }
-          let event: UserDeletedEvent;
-          try {
-            event = UserDeletedEventSchema.parse(JSON.parse(message.string()));
-          } catch {
-            logger.error('Invalid user deletion event terminated');
-            message.term();
-            continue;
-          }
-          const working = setInterval(() => message.working(), WORKING_MS);
-          try {
-            const result = await options.deleteUserData(event.data.userId);
-            if (result.done) message.ack();
-            else message.nak(result.retryInMs);
-          } catch {
-            logger.error('User data deletion failed; delivery delayed');
-            message.nak(5_000);
-          } finally {
-            clearInterval(working);
-          }
+          await watched.process(async () => {
+            let event: UserDeletedEvent;
+            try {
+              event = UserDeletedEventSchema.parse(
+                JSON.parse(message.string()),
+              );
+            } catch {
+              logger.error('Invalid user deletion event terminated');
+              message.term();
+              return;
+            }
+            const working = setInterval(() => message.working(), WORKING_MS);
+            try {
+              const result = await options.deleteUserData(event.data.userId);
+              if (result.done) message.ack();
+              else message.nak(result.retryInMs);
+            } catch {
+              logger.error('User data deletion failed; delivery delayed');
+              message.nak(5_000);
+            } finally {
+              clearInterval(working);
+            }
+          });
         }
       } catch {
         if (!stopping)
@@ -151,7 +134,9 @@ export function natsUserDeletionConsumer(options: {
             'User deletion broker unavailable; retrying with backoff',
           );
       } finally {
-        clearInterval(probe);
+        // Pauza roste, dokud se čtení nepodaří.
+        if (watched?.end()) delay = 250;
+        watched = undefined;
         messages?.stop();
         messages = undefined;
         await connection?.close();
@@ -164,10 +149,7 @@ export function natsUserDeletionConsumer(options: {
     }
   })();
   return {
-    isReady: () =>
-      !stopping &&
-      confirmedAt !== undefined &&
-      now() - confirmedAt < OUTAGE_TOLERANCE_MS,
+    isReady: () => !stopping && health.isReady(),
     async close() {
       stopping = true;
       wake?.();

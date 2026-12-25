@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { jetstream } from '@nats-io/jetstream';
 import { pino } from 'pino';
 import {
   AccountDeletionSchema,
@@ -69,8 +70,18 @@ describe('výpadek odběru mazání za běhu', () => {
   let elapsed = 0;
   const deleted: string[] = [];
   let broken = false;
-  const log = pino({ level: 'silent' });
-  const errors = vi.spyOn(log, 'error');
+  const cannotRead =
+    'User deletion subscription cannot read messages; check broker permissions';
+  const logs = {
+    breeder: pino({ level: 'silent' }),
+    animal: pino({ level: 'silent' }),
+  };
+  const errors = vi.spyOn(logs.breeder, 'error');
+  const animalErrors = vi.spyOn(logs.animal, 'error');
+  const unreadable = (service: string) =>
+    (service === 'breeder' ? errors : animalErrors).mock.calls.filter(
+      ([text]) => (text as unknown) === cannotRead,
+    ).length;
   let breeder: NonNullable<ReturnType<typeof breederConsumer>>;
   let animal: Awaited<ReturnType<typeof animalConsumer>>;
   const ready = () => [breeder.isReady(), animal.isReady()];
@@ -83,7 +94,6 @@ describe('výpadek odběru mazání za běhu', () => {
   beforeAll(async () => {
     own = await startDevEventsBroker();
     const shared = {
-      logger: log,
       probeMs: 50,
       now: () => Date.now() + elapsed,
     };
@@ -91,6 +101,7 @@ describe('výpadek odběru mazání za běhu', () => {
       { BREEDER_VERIFICATION_BROKER_FILE: own.files.breederPublisher },
       {
         ...shared,
+        logger: logs.breeder,
         deleteUserData: async (id) => {
           if (broken) throw new Error('database unavailable');
           deleted.push(`breeder ${id}`);
@@ -99,6 +110,7 @@ describe('výpadek odběru mazání za běhu', () => {
     )!;
     animal = await animalConsumer({
       ...shared,
+      logger: logs.animal,
       file: own.files.animalConsumer,
       deleteUserData: async (id) => {
         if (broken) throw new Error('database unavailable');
@@ -129,16 +141,18 @@ describe('výpadek odběru mazání za běhu', () => {
     });
     await publisher.close();
   };
-  const processes = async () => {
-    const userId = randomUUID();
-    await publish(userId);
-    await vi.waitFor(
+  const deletes = (userId: string) =>
+    vi.waitFor(
       () =>
         expect(
           deleted.filter((entry) => entry.endsWith(userId)).sort(),
         ).toEqual([`animal ${userId}`, `breeder ${userId}`]),
       wait,
     );
+  const processes = async () => {
+    const userId = randomUUID();
+    await publish(userId);
+    await deletes(userId);
   };
 
   it('odebraný odběratel: po 10 minutách nepřipravené, po vrácení zase mažou', async () => {
@@ -180,6 +194,28 @@ describe('výpadek odběru mazání za běhu', () => {
     await processes();
   }, 60_000);
 
+  it('odebrané oprávnění číst: po 10 minutách nepřipravené, po vrácení zase mažou', async () => {
+    await own.stop();
+    await own.start({ deletionReads: false });
+    await vi.waitFor(
+      () => {
+        for (const service of ['breeder', 'animal'])
+          expect(unreadable(service)).toBeGreaterThanOrEqual(1);
+      },
+      { timeout: 40_000, interval: 100 },
+    );
+    expect(ready()).toEqual([true, true]);
+    elapsed += 14 * MINUTE;
+    await becomes(false);
+    const userId = randomUUID();
+    await publish(userId);
+    expect(ready()).toEqual([false, false]);
+    await own.stop();
+    await own.start({ deletionReads: true });
+    await becomes(true);
+    await deletes(userId);
+  }, 150_000);
+
   it('zastavený broker: po 10 minutách nepřipravené, po startu zase mažou', async () => {
     await own.stop();
     elapsed += 11 * MINUTE;
@@ -188,6 +224,65 @@ describe('výpadek odběru mazání za běhu', () => {
     await becomes(true);
     await processes();
   }, 90_000);
+});
+
+describe('odběr mazání bez oprávnění číst', () => {
+  it('není připravený, i když odběr existuje a jiná instance z něj číst smí', async () => {
+    const own = await startDevEventsBroker({ deletionReads: false });
+    const logs = [pino({ level: 'silent' }), pino({ level: 'silent' })];
+    const errors = logs.map((log) => vi.spyOn(log, 'error'));
+    const received: string[] = [];
+    const breeder = breederConsumer(
+      { BREEDER_VERIFICATION_BROKER_FILE: own.files.breederPublisher },
+      {
+        logger: logs[0]!,
+        probeMs: 50,
+        deleteUserData: async (id) => void received.push(id),
+      },
+    )!;
+    const animal = await animalConsumer({
+      file: own.files.animalConsumer,
+      logger: logs[1]!,
+      probeMs: 50,
+      deleteUserData: async (id) => {
+        received.push(id);
+        return { done: true };
+      },
+    });
+    const others = [];
+    try {
+      for (const durable of [
+        BREEDER_USER_DELETIONS_CONSUMER,
+        ANIMAL_USER_DELETIONS_CONSUMER,
+      ]) {
+        const consumer = await jetstream(own.admin).consumers.get(
+          USER_DELETIONS_STREAM,
+          durable,
+        );
+        others.push(await consumer.consume({ max_messages: 1 }));
+      }
+      const seen: boolean[] = [];
+      await vi.waitFor(
+        () => {
+          seen.push(breeder.isReady(), animal.isReady());
+          for (const error of errors)
+            expect(
+              error.mock.calls.filter(([text]) =>
+                String(text).includes('cannot read messages'),
+              ).length,
+            ).toBeGreaterThanOrEqual(3);
+        },
+        { timeout: 20_000, interval: 20 },
+      );
+      expect(seen).not.toContain(true);
+      expect(received).toEqual([]);
+    } finally {
+      for (const other of others) other.stop();
+      await breeder.close();
+      await animal.close();
+      await own.close();
+    }
+  }, 40_000);
 });
 
 describe('user.deleted mezi auth-service, breeder-service a animal-service', () => {

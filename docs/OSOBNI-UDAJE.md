@@ -49,7 +49,7 @@ Potřebuješ `userId` (uživatel ho před smazáním vidí v odpovědi `/api/aut
 ### Hlídání nevyřízených smazání
 
 - breeder-service a animal-service nejsou `/ready`, dokud jejich odběr mazání neběží; nasazení bez něj neprojde.
-  Za běhu ho každou minutu ověřují u brokeru; bez potvrzení po 10 minutách přejdou do `unhealthy`
+  Každou minutu u brokeru ověřují, že odběr existuje **a že z něj smějí číst**; bez potvrzení po 10 minutách přejdou do `unhealthy`
   a po obnovení se samy vrátí.
 - Watchdog hlásí každé nevyřízené mazání: `Account deletion overdue` (auth-service účet do hodiny nezavřela
   nebo událost neodeslala), `User deletion stalled` (služba 30 minut nepokročila), `Invalid user deletion event`

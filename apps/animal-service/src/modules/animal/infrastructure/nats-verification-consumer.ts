@@ -8,6 +8,7 @@ import {
   BreederVerifiedEventSchema,
   type BreederVerifiedEvent,
 } from '@anico/shared-schemas';
+import { subscriptionHealth } from '../../../messaging/subscription-health.js';
 
 export const verificationBrokerCredentialsSchema = z.strictObject({
   server: z.string().refine((value) => {
@@ -60,8 +61,6 @@ export interface VerificationConsumer {
 }
 
 const STALL_CHECK_MS = 60_000;
-/** Krátký výpadek brokeru nesmí vyřadit celé API; uložená projekce mezitím platí. */
-const OUTAGE_TOLERANCE_MS = 10 * 60_000;
 
 /** Pouze připojení k existujícímu durable consumeru; žádné administrátorské operace. */
 export function natsVerificationConsumer(options: {
@@ -72,11 +71,21 @@ export function natsVerificationConsumer(options: {
   stallCheckMs?: number;
   now?: () => number;
 }): VerificationConsumer {
-  const now = options.now ?? Date.now;
+  const health = subscriptionHealth({
+    probeMs: options.stallCheckMs ?? STALL_CHECK_MS,
+    stallMs: options.stallCheckMs ?? STALL_CHECK_MS,
+    now: options.now,
+    onStalled: (waiting) =>
+      options.logger.error(
+        `Breeder verification projection stalled; ${waiting} events waiting`,
+      ),
+    onUnreadable: () =>
+      options.logger.error(
+        'Breeder verification subscription cannot read messages; check broker permissions',
+      ),
+  });
   let stopping = false;
-  let stallCheck: NodeJS.Timeout | undefined;
-  /** Kdy broker naposledy potvrdil odběr. Objekt `messages` výpadek spojení sám neodhalí. */
-  let confirmedAt: number | undefined;
+  let watched: Awaited<ReturnType<typeof health.watch>> | undefined;
   let connection: NatsConnection | undefined;
   let messages: ConsumerMessages | undefined;
   let wake: (() => void) | undefined;
@@ -114,35 +123,7 @@ export function natsVerificationConsumer(options: {
         // close() během připojování: pull nezačne, zpráva zůstane dalšímu consumerovi.
         if (stopping) break;
         messages = await consumer.consume({ max_messages: 1 });
-        delay = 250;
-        // `/ready` zaseknutou projekci neodhalí: čekající zprávy bez posunu
-        // potvrzené pozice mezi dvěma kontrolami jsou chyba pro monitoring.
-        let stalledAt: number | undefined;
-        confirmedAt = now();
-        const current = messages;
-        const { created } = await consumer.info(true);
-        stallCheck = setInterval(() => {
-          consumer.info().then(
-            (info) => {
-              if (messages !== current) return;
-              // Znovu vytvořený odběr: dosavadní čtení patří zaniklému a zprávy nedostává.
-              if (info.created !== created) return current.stop();
-              confirmedAt = now();
-              const waiting = info.num_pending + info.num_ack_pending;
-              const position = info.ack_floor.stream_seq;
-              if (waiting > 0 && position === stalledAt)
-                options.logger.error(
-                  `Breeder verification projection stalled; ${waiting} events waiting`,
-                );
-              stalledAt = waiting > 0 ? position : undefined;
-            },
-            // Broker nebo odběr není dostupný: ukončit čtení, smyčka se připojí znovu.
-            () => {
-              if (messages === current) current.stop();
-            },
-          );
-        }, options.stallCheckMs ?? STALL_CHECK_MS);
-        stallCheck.unref();
+        watched = await health.watch(connection, consumer, messages);
         for await (const message of messages) {
           if (stopping) {
             // Doručená, ale nezpracovaná zpráva by jinak čekala na ack_wait (30 s).
@@ -150,27 +131,29 @@ export function natsVerificationConsumer(options: {
             await connection.flush();
             break;
           }
-          let event: BreederVerifiedEvent;
-          try {
-            event = BreederVerifiedEventSchema.parse(
-              JSON.parse(message.string()),
-            );
-          } catch {
-            options.logger.error(
-              'Invalid breeder verification event terminated',
-            );
-            message.term();
-            continue;
-          }
-          try {
-            await options.project(event);
-            message.ack();
-          } catch {
-            options.logger.error(
-              'Breeder verification projection failed; delivery delayed',
-            );
-            message.nak(1_000);
-          }
+          await watched.process(async () => {
+            let event: BreederVerifiedEvent;
+            try {
+              event = BreederVerifiedEventSchema.parse(
+                JSON.parse(message.string()),
+              );
+            } catch {
+              options.logger.error(
+                'Invalid breeder verification event terminated',
+              );
+              message.term();
+              return;
+            }
+            try {
+              await options.project(event);
+              message.ack();
+            } catch {
+              options.logger.error(
+                'Breeder verification projection failed; delivery delayed',
+              );
+              message.nak(1_000);
+            }
+          });
         }
       } catch {
         if (!stopping)
@@ -178,7 +161,9 @@ export function natsVerificationConsumer(options: {
             'Verification broker unavailable; retrying with backoff',
           );
       } finally {
-        clearInterval(stallCheck);
+        // Pauza roste, dokud se čtení nepodaří.
+        if (watched?.end()) delay = 250;
+        watched = undefined;
         messages?.stop();
         messages = undefined;
         await connection?.close();
@@ -191,10 +176,7 @@ export function natsVerificationConsumer(options: {
     }
   })();
   return {
-    isReady: () =>
-      !stopping &&
-      confirmedAt !== undefined &&
-      now() - confirmedAt < OUTAGE_TOLERANCE_MS,
+    isReady: () => !stopping && health.isReady(),
     async close() {
       stopping = true;
       wake?.();
