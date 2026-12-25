@@ -63,6 +63,133 @@ const settled = async (durable: string) => {
   expect(info.num_pending + info.num_ack_pending).toBe(0);
 };
 
+describe('výpadek odběru mazání za běhu', () => {
+  const MINUTE = 60_000;
+  let own: DevEventsBroker;
+  let elapsed = 0;
+  const deleted: string[] = [];
+  let broken = false;
+  const log = pino({ level: 'silent' });
+  const errors = vi.spyOn(log, 'error');
+  let breeder: NonNullable<ReturnType<typeof breederConsumer>>;
+  let animal: Awaited<ReturnType<typeof animalConsumer>>;
+  const ready = () => [breeder.isReady(), animal.isReady()];
+  const becomes = (expected: boolean) =>
+    vi.waitFor(() => expect(ready()).toEqual([expected, expected]), {
+      timeout: 40_000,
+      interval: 100,
+    });
+
+  beforeAll(async () => {
+    own = await startDevEventsBroker();
+    const shared = {
+      logger: log,
+      probeMs: 50,
+      now: () => Date.now() + elapsed,
+    };
+    breeder = breederConsumer(
+      { BREEDER_VERIFICATION_BROKER_FILE: own.files.breederPublisher },
+      {
+        ...shared,
+        deleteUserData: async (id) => {
+          if (broken) throw new Error('database unavailable');
+          deleted.push(`breeder ${id}`);
+        },
+      },
+    )!;
+    animal = await animalConsumer({
+      ...shared,
+      file: own.files.animalConsumer,
+      deleteUserData: async (id) => {
+        if (broken) throw new Error('database unavailable');
+        deleted.push(`animal ${id}`);
+        return { done: true };
+      },
+    });
+    await becomes(true);
+  });
+  afterAll(async () => {
+    await breeder?.close();
+    await animal?.close();
+    await own?.close();
+  });
+  const publish = async (userId: string) => {
+    const publisher = natsDeletionPublisher({
+      server: own.server,
+      user: 'auth-publisher',
+      password: own.passwords.authPublisher,
+    });
+    await publisher.publish({
+      eventId: randomUUID(),
+      type: 'user.deleted',
+      schemaVersion: 1,
+      producer: 'auth-service',
+      occurredAt: new Date().toISOString(),
+      data: { userId },
+    });
+    await publisher.close();
+  };
+  const processes = async () => {
+    const userId = randomUUID();
+    await publish(userId);
+    await vi.waitFor(
+      () =>
+        expect(
+          deleted.filter((entry) => entry.endsWith(userId)).sort(),
+        ).toEqual([`animal ${userId}`, `breeder ${userId}`]),
+      wait,
+    );
+  };
+
+  it('odebraný odběratel: po 10 minutách nepřipravené, po vrácení zase mažou', async () => {
+    const { consumers } = eventStreams.find(
+      ({ stream }) => stream.name === USER_DELETIONS_STREAM,
+    )!;
+    for (const { durable_name } of consumers)
+      await own.manager.consumers.delete(USER_DELETIONS_STREAM, durable_name);
+    elapsed += 9 * MINUTE;
+    expect(ready()).toEqual([true, true]);
+    elapsed += 2 * MINUTE;
+    await becomes(false);
+    for (const consumer of consumers)
+      await own.manager.consumers.add(USER_DELETIONS_STREAM, consumer);
+    await becomes(true);
+    await processes();
+  }, 90_000);
+
+  it('selhávající mazání nahlásí po 30 minutách, ale API nevyřadí', async () => {
+    const message = 'User deletion stalled; 1 deleted accounts waiting';
+    const reports = () =>
+      errors.mock.calls.filter(([text]) => (text as unknown) === message);
+    broken = true;
+    await publish(randomUUID());
+    await vi.waitFor(
+      () =>
+        expect(errors).toHaveBeenCalledWith(
+          'User data deletion failed; delivery delayed',
+        ),
+      wait,
+    );
+    expect(reports()).toEqual([]);
+    await vi.waitFor(() => {
+      elapsed += 5 * MINUTE;
+      expect(reports().length).toBeGreaterThanOrEqual(2);
+    }, wait);
+    await becomes(true);
+    broken = false;
+    await processes();
+  }, 60_000);
+
+  it('zastavený broker: po 10 minutách nepřipravené, po startu zase mažou', async () => {
+    await own.stop();
+    elapsed += 11 * MINUTE;
+    await becomes(false);
+    await own.start();
+    await becomes(true);
+    await processes();
+  }, 90_000);
+});
+
 describe('user.deleted mezi auth-service, breeder-service a animal-service', () => {
   it('služba není připravená, dokud neběží její odběr mazání', async () => {
     const { consumers } = eventStreams.find(
