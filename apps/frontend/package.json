@@ -1,6 +1,6 @@
 {
   "name": "@anico/frontend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@anico/shared-schemas": "^0.1.0",
+    "@anico/shared-schemas": "^0.2.0",
     "@base-ui/react": "^1.9.0",
     "@internationalized/date": "^3.12.4",
     "@sentry/react": "^11.12.0",

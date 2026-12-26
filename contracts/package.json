@@ -9,8 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@anico/auth": "^0.1.0",
-    "@anico/shared-schemas": "^0.1.0",
+    "@anico/auth": "^0.2.0",
+    "@anico/shared-schemas": "^0.2.0",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0",
     "@types/express": "^5.0.3",

@@ -1,6 +1,6 @@
 {
   "name": "@anico/auth-service",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -29,8 +29,8 @@
     "auth:owner": "tsx --env-file-if-exists=.env scripts/set-owner.ts"
   },
   "dependencies": {
-    "@anico/auth": "^0.1.0",
-    "@anico/shared-schemas": "^0.1.0",
+    "@anico/auth": "^0.2.0",
+    "@anico/shared-schemas": "^0.2.0",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0",
     "@sentry/node": "^11.12.0",
