@@ -43,18 +43,20 @@
       ansible.builtin.assert:
         that: anico_deploy_image.stdout == (lookup('file', playbook_dir + '/../coolify.json') | from_json).images.coolify
   tasks:
-    - name: Require configured verification stream, consumer and runtime secrets
+    # Coolify by místo chybějícího seznamu adres proxy založil prázdnou složku a zapamatoval si ji.
+    - name: Require configured verification stream, consumer, runtime secrets and proxy trust
       ansible.builtin.stat:
         path: '{{ item }}'
       loop:
         - '/srv/anico/{{ anico_environment_name }}/events/verification-ready.json'
         - '/srv/anico/{{ anico_environment_name }}/applications/secrets/breeder-verification-broker.json'
         - '/srv/anico/{{ anico_environment_name }}/applications/secrets/animal-verification-broker.json'
+        - '/srv/anico/{{ anico_environment_name }}/auth/trusted-proxy-cidrs'
       register: anico_verification_files
-    - name: Refuse deployment before events provisioning
+    - name: Refuse deployment before events and auth provisioning
       ansible.builtin.assert:
         that: item.stat.exists and item.stat.isreg
-        fail_msg: Deploy events of this environment with administrator approval before configuring services.
+        fail_msg: Deploy events and auth of this environment with administrator approval before configuring services.
       loop: '{{ anico_verification_files.results }}'
     - name: Verify durable stream and consumer before configuring service releases
       ansible.builtin.command:

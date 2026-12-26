@@ -35,18 +35,18 @@
 - name: Deploy shared monitoring and host watchdog when configured
   ansible.builtin.import_playbook: monitoring.yml
 
-- name: Configure development applications when explicitly enabled
-  ansible.builtin.import_playbook: dev-deployment.yml
-
 - name: Install auth runtime when configured
   ansible.builtin.import_playbook: dev-auth.yml
 
-- name: Configure production applications when explicitly enabled
+- name: Configure development applications when explicitly enabled
   ansible.builtin.import_playbook: dev-deployment.yml
-  vars:
-    anico_target: prod
 
 - name: Install the production auth runtime when configured
   ansible.builtin.import_playbook: dev-auth.yml
+  vars:
+    anico_target: prod
+
+- name: Configure production applications when explicitly enabled
+  ansible.builtin.import_playbook: dev-deployment.yml
   vars:
     anico_target: prod
