@@ -28,6 +28,16 @@ def request(path):
                                     '--header=Host: ' + HOST, 'http://127.0.0.1' + path], text=True)
 
 
+def wait_routed(path):
+    # Traefik zaregistruje kontejner až chvíli poté, co je zdravý; do té doby vrací 404.
+    for attempt in range(15):
+        try:
+            return request(path)
+        except subprocess.CalledProcessError:
+            time.sleep(2)
+    return request(path)
+
+
 def wait_healthy(names):
     for attempt in range(40):
         found = {name: inspect(name + '-' + identity) for name in names}
@@ -39,7 +49,7 @@ def wait_healthy(names):
 
 # Release musí obsahovat všechny čtyři komponenty; kontejnery se ověřují proti jeho manifestu.
 frontend = wait_healthy(['frontend'])['frontend']
-release = json.loads(request('/anico-release-' + frontend['Config']['Labels']['com.anico.revision'] + '.json'))
+release = json.loads(wait_routed('/anico-release-' + frontend['Config']['Labels']['com.anico.revision'] + '.json'))
 assert set(release['images']) == set(REPOSITORIES.values()), 'Release manifest does not match required components'
 containers = wait_healthy(list(REPOSITORIES))
 

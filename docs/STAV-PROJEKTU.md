@@ -140,8 +140,9 @@ nikoli SLA ([zátěžové testy](../load/README.md)).
 Odloženo dle domluvy:
 
 - **Apple** přihlášení.
-- **Produkce:** předpis je připravený v kódu, nic z něj není nasazené ani ověřené naživo. Pořadí kroků správce:
-  [zavedení produkce](PRODUKCE.md). Limity prostředků jsou nezměřené výchozí hodnoty.
+- **Produkce:** aplikace, databáze a NATS běží na VPS od 26. 12. 2026, dočasně do 9. 1. 2027 a bez záloh.
+  Přihlášení přes Google a Microsoft se ověří až po veřejném otevření. Pořadí kroků správce:
+  [zavedení produkce](PRODUKCE.md).
 - **Zálohy a test úplné obnovy** DB, souborů a Coolify, včetně šifrované kopie IaC state a secrets mimo Mac/VPS.
   Před prvními skutečnými produkčními daty.
 

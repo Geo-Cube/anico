@@ -1,8 +1,8 @@
 # Správce: zavedení produkce
 
-Produkce `anico.online` běží na stejném VPS jako dev, ale odděleně. **Předpis je v repozitáři
-připravený, nasazená zatím není a veřejná adresa je vypnutá** (`publish.production: false`
-v `infrastructure/access.json`). Všechny kroky níže mění živý provoz; dělá je jen správce z kořene
+Produkce `anico.online` běží na stejném VPS jako dev, ale odděleně. **Kroky 1 až 7 jsou od 26. 12. 2026
+hotové.** Veřejnou adresu zapíná krok 10. Provoz je dočasný do 9. 1. 2027 a bez záloh; pak se produkce
+i s daty smaže. Všechny kroky níže mění živý provoz; dělá je jen správce z kořene
 repozitáře a každý až po úspěchu předchozího.
 
 ## Co je oddělené a co společné
@@ -102,10 +102,9 @@ for s in frontend auth-service animal-service breeder-service; do
   gh run download "$run" --name "image-reference-$s-$sha" --dir "$dir/$s"
 done
 npm run init:dev-auth -w @anico/infrastructure -- --environment prod --release-directory "$dir" --revision "$sha"
-npm run configure:dev-deployment -w @anico/infrastructure -- --extra-vars anico_target=prod
 ```
 
-`configure:dev-deployment` jen založí službu v Coolify, nic nespustí.
+Tím se obrazy jen zaregistrují, nic se nespustí.
 
 ## 7. Klíče, gateway a start
 
@@ -114,7 +113,8 @@ npm run deploy:dev-auth -w @anico/infrastructure -- --extra-vars anico_target=pr
 npm run configure:dev-deployment -w @anico/infrastructure -- --extra-vars '{"anico_target":"prod","anico_deploy_start":true}'
 ```
 
-Druhý příkaz spustí aplikace a ověří je přímo na VPS přes Traefik: shodnou revizi, zdraví, sítě, limity,
+Pořadí dodrž: bez souboru `trusted-proxy-cidrs` z prvního příkazu založení služby v Coolify skončí chybou.
+Druhý příkaz založí službu v Coolify, spustí aplikace a ověří je přímo na VPS přes Traefik: shodnou revizi, zdraví, sítě, limity,
 nepřítomnost vývojových funkcí a odmítnutí API bez přihlášení. Po úspěchu zapíše seznam povinných
 kontejnerů pro watchdog. Zvenku je `https://anico.online` pořád nedostupné.
 
@@ -149,6 +149,8 @@ nové verze může přijít krátké falešné upozornění.
 ## 10. Veřejné otevření
 
 Samostatné rozhodnutí a samostatný PR: v `infrastructure/access.json` změň `publish.production` na `true`.
+Těsně před apply smaž v Cloudflare DNS starý ručně založený záznam **A** pro `anico.online` (míří přímo na VPS,
+Pulumi ho nespravuje); vedle něj Cloudflare nový CNAME odmítne. Ostatní záznamy nech.
 Po merge proveď build → plán → apply. Plán smí přidat `anico-dns-production` a upravit
 `anico-tunnel-routing`; nad `anico.online` nesmí vzniknout Access aplikace.
 

@@ -3,7 +3,7 @@
   "developerEmails": [],
   "administratorEmails": [],
   "publish": {
-    "production": false,
+    "production": true,
     "dev": true,
     "administration": true
   }

@@ -120,7 +120,8 @@ export const prodDatabaseSettingsSchema = z.strictObject({
   rootDirectory: z.literal('/srv/anico/prod/database'),
   image: devDatabaseSettingsSchema.shape.image,
   wiredTigerCacheGB: devDatabaseSettingsSchema.shape.wiredTigerCacheGB,
-  perThreadAllocator: z.literal(false),
+  // MongoDB 8.0 na jádru serveru bez něj nenastartuje (SERVER-121912, SERVER-136848).
+  perThreadAllocator: z.literal(true),
 });
 const password = z.string().regex(/^[a-f0-9]{64}$/);
 const developerAccount = z.strictObject({
