@@ -1,260 +1,191 @@
-# AniCo: manuál pro vývojáře
+# Vývojář: od klonu k první změně
 
-Stav k 26. 10. 2026. Příkazy spouštěj v terminálu z kořene repozitáře,
-pokud u nich není uvedeno jinak. Ukázky jsou pro macOS / zsh; fungují také
-v běžném bash prostředí na Linuxu nebo ve WSL.
+**Vyber si, zda vyvíjíš frontend, backend, nebo je potřebuješ spojit.**
+Docker, SSH ani cloudové API tokeny k tomu nepotřebuješ.
 
-## 1. Co je připravené
+## Pokud programuješ poprvé, začni tady
 
-| Část                       | Umístění                  | Technologie                                 |
-| -------------------------- | ------------------------- | ------------------------------------------- |
-| Frontend                   | `apps/frontend`           | React, TypeScript, Vite                     |
-| Backendová ukázková služba | `apps/breeding-service`   | Node.js, TypeScript, Express, Mongoose, Zod |
-| Sdílené API kontrakty      | `packages/shared-schemas` | Zod schémata a odvozené TypeScript typy     |
-| Infrastruktura             | `infrastructure`          | Pulumi, Ansible, Docker / Compose           |
+1. Přijmi pozvánku do GitHub repozitáře a naklonuj ho v **GitHub Desktop**.
+2. Připrav Node, npm a `cloudflared` podle svého systému v části **1. Jednou na počítači** níže.
+3. V GitHub Desktop přepni na `dev`, dej **Fetch origin** a případně **Pull origin**.
+   Pro svůj úkol vytvoř **New Branch**, například `feature/moje-prvni-zmena`.
+4. Otevři projekt ve VS Code a vyber **Terminal → New Terminal**. Jsi v kořeni,
+   pokud vidíš složky `apps`, `packages` a hlavní `package.json`.
+5. Pro první spuštění napiš postupně:
 
-Repozitář používá npm workspaces a Turborepo. Závislosti instalujeme v kořeni,
-všechny workspaces používají společný `package-lock.json`.
+   ```bash
+   npm run setup
+   npm run dev:frontend
+   ```
 
-Frontend zatím obsahuje pouze úvodní React stránku. Router, UI knihovna,
-autentizace, stavová knihovna ani volání backendu nejsou zavedené. Zbylé
-funkce a nasazení budeme řešit později podle společné dohody.
+   `setup` stáhne potřebné knihovny a připraví projekt. `dev:frontend` spustí stránku
+   na tvém počítači; její API požadavky půjdou do týmového dev prostředí.
 
-## 2. Co potřebuješ na svém počítači
+6. Nech terminál běžet a otevři **http://127.0.0.1:5173**. Dokonči případný týmový
+   GitHub přístup. V aplikaci zvol Google nebo Microsoft a potvrď **Povolit místní vývoj**.
+   Pokud se vrátíš do UI jako přihlášený, první spuštění se povedlo.
+7. Změň drobný text v `apps/frontend/src/features/dashboard/DashboardPage.tsx`, soubor ulož a ověř změnu v prohlížeči.
+   Před odesláním spusť kontroly z části **2. Každý pracovní den** a postupuj podle
+   [GitHub Desktop návodu pro commit a PR](GIT-WORKFLOW.md#běžná-práce). PR má cílit do `dev`.
 
-- Git a naklonovaný repozitář.
-- Node.js podle `.nvmrc` (aktuálně 22.19.0) a npm 11.6.0.
-- Editor, například VS Code.
-- Docker s Compose jen pro lokální spuštění backendu s databází.
+Při dalším spuštění už `setup` neopakuj; běžnou práci popisuje část 2. Aplikaci ukončíš
+v terminálu pomocí **Ctrl+C**. Na Windows při chybě `npm.ps1` napiš `npm.cmd` místo `npm`.
 
-Pro samotný frontend nepotřebuješ Docker, databázi, SSH ani cloudové tokeny.
-Automatické backendové integrační testy také nepotřebují Docker; dočasnou MongoDB
-si spouštějí samy. Při prvním spuštění mohou stahovat její binárku.
+**Děláš backend?** Od správce potřebuješ osobní `.env.remote.local`, přesný název své služby
+a oprávnění k její DB. Místo `dev:frontend` spusť například
+`npm run dev:fullstack -- --service animal-service`, pouze pokud tuto službu máš ve své větvi.
+Novou službu vytvoří [generátor](NOVA-SLUZBA.md) jako samostatnou `apps/tvoje-service`.
+Přihlášení obstará týmový dev, proto jako svou službu nevybírej `auth-service`.
+Chybějící přístup nebo DB řeš se správcem; hesla nekopíruj od kolegy ani je neposílej do Gitu.
 
-Pokud používáš nvm:
+Když něco selže, pošli název příkazu a text chyby. Neposílej `.env`, databázové URI,
+tokeny nebo celou přihlašovací URL. Nezkoušej problém řešit mazáním DB nebo lockfile.
+
+## 1. Jednou na počítači
+
+Přijmi GitHub pozvánku a naklonuj `Geo-Cube/anico` v GitHub Desktop.
+V projektu otevři terminál a vyber postup podle systému.
+
+### macOS / Linux
+
+S nvm použij:
 
 ```bash
-cd anico
 nvm install
 nvm use
 npm install --global npm@11.6.0
+brew install cloudflared
 ```
 
-Bez nvm si nainstaluj odpovídající Node.js jiným způsobem. Verze ověříš přes
-`node --version` a `npm --version`.
+Bez nvm použij Node podle `.nvmrc`. Homebrew příkaz je pro macOS;
+na Linuxu/WSL nainstaluj `cloudflared` balíčkem pro svou distribuci.
 
-## 3. Nejrychlejší spuštění frontendu
+### Windows (PowerShell)
 
-```bash
-npm ci
-npm run dev:frontend
+Použij Node podle `.nvmrc`; pokud už `npm ci` fungovalo, Node znovu neinstaluj.
+Cloudflare klienta nainstaluj podle [oficiálního winget balíčku](https://github.com/microsoft/winget-pkgs/tree/master/manifests/c/Cloudflare/cloudflared):
+
+```powershell
+npm install --global npm@11.6.0
+winget install --id Cloudflare.cloudflared --exact
 ```
 
-Otevři **http://127.0.0.1:5173**. Uvidíš stránku AniCo. Změny v
-`apps/frontend/src/App.tsx` se při uložení projeví v prohlížeči. Server ukončíš
-pomocí Ctrl+C. Pokud je port obsazený, Vite ohlásí chybu místo přepnutí na jiný port.
+Potom znovu otevři VS Code, aby převzal aktualizovanou PATH. Pro vzdálenou DB
+nepotřebuješ Bash bootstrap ani WSL. Pokud PowerShell blokuje `npm.ps1`,
+používej `npm.cmd` místo `npm`; není potřeba měnit execution policy.
 
-Vstupní soubory:
+### Příprava a výběr režimu
 
-```text
-apps/frontend/
-├── index.html          # HTML dokument a jazyk stránky
-├── src/
-│   ├── main.tsx        # připojení React aplikace do stránky
-│   ├── App.tsx         # hlavní komponenta
-│   └── styles.css      # základní styly
-├── vite.config.ts      # vývojový server a bundler
-├── tsconfig.json       # TypeScript pro prohlížeč
-└── tsconfig.node.json  # TypeScript pro Vite konfiguraci
-```
+Z kořene projektu spusť `npm run setup`. Původní `bash scripts/bootstrap.sh`
+je kompatibilní zkratka stejné přípravy, ve Windows není Bash potřeba.
 
-Frontendové proměnné `VITE_*`, pokud je později přidáme, jsou dostupné klientovi.
-Nedávej do nich hesla, databázové URI s přihlášením ani API secrets. Frontend
-komunikuje s backendovým API; nepřipojuje se přímo k MongoDB.
+| Co vyvíjím                   | Příkaz                                      | Kam jdou data                                         |
+| ---------------------------- | ------------------------------------------- | ----------------------------------------------------- |
+| Frontend proti týmovému devu | `npm run dev:frontend`                      | Přes nasazené API do společné dev DB                  |
+| Jen vybraný backend          | `npm run dev:backend -- --service animal`   | Do mé osobní animal DB na serveru                     |
+| Frontend a vybraný backend   | `npm run dev:fullstack -- --service animal` | Animal lokálně a moje DB; ostatní API na týmovém devu |
 
-## 4. Prvotní příprava celého projektu
+UI otevři na **http://127.0.0.1:5173**. **Ctrl+C** ukončí spuštěné procesy i jejich DB tunel.
+Frontend nikdy nepřistupuje přímo do MongoDB. Vlastní DB konfiguraci pro samotný frontend nepotřebuješ.
+Při prvním přístupu dokonči týmový GitHub Access podle pokynů terminálu.
+V UI se potom přihlas přes Google/Microsoft a potvrď **Povolit místní vývoj**.
+[Přihlášení pro frontend i backend](LOKALNI-PRIHLASENI.md) je nasazené a ověřené; tokeny se nikam nekopírují.
+Přihlášení zajišťuje společná dev auth-service. Jako `--service` vyber vlastní doménovou
+službu, nikoli `auth-service`; kolegové nepotřebují OAuth secrets ani lokální callbacky.
 
-Pokud budeš pracovat i s backendem nebo chceš kompletní úvodní kontrolu:
+**Backend / fullstack:** od správce si vyžádej svůj soubor `.env.remote.local`
+a ulož jej do kořene. Soubor v `apps/tvoje-service/.env.remote.local` funguje také.
+Soubor ze smazané složky `apps/breeding-service/` přesuň do kořenového `./.env.remote.local`.
+Na macOS/Linuxu nastav `chmod 600 .env.remote.local`; na Windows tento krok vynech.
+Jeden soubor stačí pro služby, ke kterým máš přidělená osobní DB oprávnění.
 
-```bash
-bash scripts/bootstrap.sh
-```
+Bez `--service` kontroluje `npm run doctor` jen Node a npm; `--local` vyžaduje `--service`.
+Diagnostika UI: `npm run doctor -- --frontend`.
+Diagnostika backendu i UI: `npm run doctor -- --service animal --frontend`.
+V PowerShellu můžeš používat `npm.cmd` místo `npm`.
 
-Skript nainstaluje závislosti ze společného lockfile, připraví backendový `.env`,
-pokud chybí, sestaví workspaces, provede kontrolu typů a spustí aplikační testy
-s coverage. Existující backendový `.env` nepřepisuje. Frontend nyní vlastní
-`.env` nepotřebuje. Tento lokální skript nemění cloud ani vzdálený server.
+**Současný stav:** business obrazovky (zvířata UC-02, doklady zvířat UC-03, administrace ověření chovatelů UC-01) volají skutečné API.
+Google/Microsoft login na týmovém devu i pro lokální nástroje je nasazený a ověřený,
+včetně předání identity do lokálního i sdíleného API a odhlášení.
+Samotný GitHub Access nestačí pro business API. [Co máme a co zbývá](STAV-PROJEKTU.md).
+Pro vlastní backend použij [krátký integrační kontrakt](INTEGRACE-IDENTITY.md): middleware,
+`req.auth`, role a kontrola vlastnictví patří do každé služby.
+`animal` je příklad: musíš mít `apps/animal-service` ve své větvi a přidělená DB oprávnění.
+Jinak vyber název služby, na které skutečně pracuješ.
+Nová lokální služba ještě automaticky neběží na týmovém devu. Její cloudové nasazení
+vyžaduje samostatnou konfiguraci. Chybějící API se nenahrazuje osobní databází.
 
-**Pozor na dva různé bootstrapy:** `bash scripts/bootstrap.sh` je lokální příprava
-vývoje. `npm run bootstrap -w @anico/infrastructure` konfiguruje skutečné VPS
-a není součástí běžného nástupu vývojáře.
+### Swagger dokumentace API
 
-## 5. Spuštění backendu a celého lokálního prostředí
+Auth, breeder a animal mají mimo produkci Swagger UI na `/docs` a OpenAPI JSON na
+`/openapi.json`. Za gateway použij `/api/auth/docs`, `/api/breeder/docs` nebo
+`/api/animal/docs`; dostupnost na týmovém devu závisí na nasazení příslušné verze služby.
+Gateway dál vyžaduje přihlášení a přístup do týmu. Swagger nenahrazuje oprávnění
+obchodních operací; interní auth endpointy vyžadují navíc privátní gateway klíč.
 
-Nejdřív spusť Docker aplikaci na svém počítači, potom z kořene repozitáře:
+Dokumentace se vypíná pro `APP_ENV=prod` a také pro `NODE_ENV=production`, pokud
+není nastavené `APP_ENV`. Verzionované kontrakty aktualizuje
+`npm run openapi -w @anico/auth-service`, `npm run openapi -w @anico/breeder-service`
+nebo `npm run openapi -w @anico/animal-service`.
 
-```bash
-docker compose -f infrastructure/compose.yaml up -d
-npm run dev
-```
+## 2. Každý pracovní den
 
-Společný `dev` sestaví sdílený balíček a spustí frontend i backend s hlídáním změn.
-Backend potřebuje `.env` připravený předchozím bootstrapem a dostupnou MongoDB.
-
-| Služba                 | Adresa                                        |
-| ---------------------- | --------------------------------------------- |
-| Frontend               | `http://127.0.0.1:5173`                       |
-| Backend                | `http://127.0.0.1:3000`                       |
-| Kontrola běhu backendu | `http://127.0.0.1:3000/health`                |
-| Lokální MongoDB        | `127.0.0.1:27017`, pouze na lokálním rozhraní |
-
-Jen backend bez Vite spustíš příkazem:
-
-```bash
-npm run dev:backend
-```
-
-Tento příkaz nejdřív sestaví sdílená schémata. Pro souběžné sledování změn ve více
-workspaces používej společný `npm run dev`.
-
-Výchozí konfigurace backendu je v `apps/breeding-service/.env.example`;
-soukromá lokální kopie je `apps/breeding-service/.env`.
-Lokální MongoDB používá vývojovou databázi `anico_breeding` a volume pro data.
-
-Ověření API:
-
-```bash
-curl http://127.0.0.1:3000/health
-curl -X POST http://127.0.0.1:3000/breeding-plans \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Jarní odchov"}'
-```
-
-Frontend zatím tyto endpointy nevolá. Až jej propojíme s API, společně nastavíme
-URL a vývojovou proxy / CORS; samotné spuštění obou serverů je nepropojuje.
-
-Ukončení frontendového a backendového procesu: Ctrl+C. Zastavení lokální MongoDB:
-
-```bash
-docker compose -f infrastructure/compose.yaml stop
-```
-
-Příkaz zachová data. `docker compose down -v` volume odstraňuje; nepoužívej ho,
-pokud chceš svá lokální data zachovat.
-
-## 6. Testy a kontroly před pull requestem
+1. V GitHub Desktop stáhni `dev`. Pro nový úkol z něj založ `feature/kratky-popis`; pokud už vlastní větev máš, přepni na ni, stáhni její vzdálené změny a začleň aktuální `dev` pomocí merge nebo rebase podle [Git workflow](GIT-WORKFLOW.md#pokračování-na-existující-větvi).
+2. Po změně závislostí spusť `npm ci`.
+3. Spusť vhodný režim z tabulky výše, uprav kód a ověř výsledek.
+4. Před PR proveď kontroly níže. Commitni jen související soubory a otevři PR do `dev`.
 
 ```bash
 npm run format:check
 npm run typecheck
 npm run build
-npm run test
 npm run test:coverage
 ```
 
-| Příkaz          | Co ověřuje                                                                   |
-| --------------- | ---------------------------------------------------------------------------- |
-| `format:check`  | Formátování souborů                                                          |
-| `typecheck`     | TypeScript ve workspaces včetně frontendu a jeho Vite konfigurace            |
-| `build`         | Sestavení backendu, sdíleného balíčku, infrastruktury a frontendového bundle |
-| `test`          | Dostupné testovací úlohy, aktuálně backend a infrastruktura                  |
-| `test:coverage` | Backendové unit a integrační testy s měřením pokrytí                         |
+Formát opraví `npm run format`. CI provede navíc kontroly infrastruktury,
+Docker images a secrets. Testy používají vlastní dočasnou DB, nikoli tvou osobní DB.
+Při prvním běhu potřebují internet ke stažení MongoDB binárky. V CI se binárka
+připraví jednou před paralelními testy; lokálně ji lze připravit přes
+`npm run test:prepare-db`.
+Auth testy si navíc automaticky připraví dočasný NATS broker z ověřené binárky;
+žádný broker ani další secrets ručně nenastavuješ. Předem lze spustit `npm run test:prepare-broker`.
 
-Frontend zatím nemá testovací sadu: jeho výchozí stránku ověřujeme sestavením
-a spuštěním v prohlížeči. Komponentové testy doplníme se skutečnou logikou.
-Coverage proto nyní nevypovídá o pokrytí React aplikace.
+## 3. Kam psát kód
 
-Pro rychlejší cílenou kontrolu:
+**`tvoje-service` nahraď názvem své služby.** Každá mikroservisa má vlastní složku;
+založ ji generátorem z návodu níže.
 
-```bash
-npm run test:unit -w @anico/breeding-service
-npm run test:integration -w @anico/breeding-service
-npm run test:unit -w @anico/infrastructure
-```
+| Co měním              | Složka                                  |
+| --------------------- | --------------------------------------- |
+| React UI              | `apps/frontend/src`                     |
+| Backendovou funkci    | `apps/tvoje-service/src/modules/DOMENA` |
+| Sdílené Zod kontrakty | `packages/shared-schemas`               |
 
-Testy používají vlastní dočasnou DB a nemění běžnou lokální ani serverovou DB.
-HTML report backendového coverage je v `apps/breeding-service/coverage/index.html`.
-Formátování opravíš přes `npm run format`.
+Podrobnosti: [architektura](ARCHITEKTURA.md), [generátory](NOVA-SLUZBA.md).
+Používej relativní API cesty `/api/NAZEV_SLUZBY`, například `/api/animal`. Konkrétní cestu určuje router služby;
+generovaná předloha používá `GET` a `POST` přímo na `/api/animal`.
+Neznámé `/api/...` cesty vrací 404; nové cloudové prefixy se nastavují podle
+[návodu pro službu](NOVA-SLUZBA.md#lokální-api).
+V režimu fullstack se přesměruje jen vybraná služba. Při její chybě se požadavek
+nepřepne na společná data. Další API zůstávají na týmovém devu.
 
-## 7. Kontrola sestaveného frontendu
+Datový model své služby měníš v kódu; migrace, seed a osobní reset jsou
+v [databázovém postupu](DATABAZE.md). Nová pole a kolekce neschvaluje správce serveru.
 
-```bash
-npm run build -w @anico/frontend
-npm run preview -w @anico/frontend
-```
+## 4. Když něco nejde
 
-Otevři **http://127.0.0.1:4173**. Vite preview slouží pro místní kontrolu výsledku
-v `apps/frontend/dist`, není to produkční hosting. Server ukončíš pomocí Ctrl+C.
-Kořenový `npm run start` nyní spouští pouze sestavený backend.
+| Problém                             | Co udělat                                        |
+| ----------------------------------- | ------------------------------------------------ |
+| Chybí osobní konfigurace            | Vyžádej ji od správce; nevytvářej sdílené heslo  |
+| GitHub Access odmítá vstup          | Ověř schválený účet a jeho ověřený e-mail        |
+| Obsazený port 27018, 3000 nebo 5173 | Ukonči předchozí běh přes Ctrl+C                 |
+| Tunel nebo síť vypadly              | Ukonči spuštěný režim a spusť jej znovu          |
+| `npm ci` hlásí chybu lockfile       | Ověř větev a změny manifestů; lockfile nemaž     |
+| Frontend neukazuje DB data          | Napojení Reactu na API ještě není implementované |
 
-## 8. Běžná práce s Gitem a závislostmi
+Potřebuješ jen UI? Použij `npm run dev:frontend` bez osobní DB konfigurace; API a data jsou společná.
+Chceš vlastní místní MongoDB? Použij [Docker postup](DOCKER.md).
+Další příkazy: [tahák](PRIKAZY.md), GitHub Desktop: [Git workflow](GIT-WORKFLOW.md).
 
-První commit, vytvoření větví a doporučený tok `feature/*` → `dev` → `main`
-popisuje [Git workflow](GIT-WORKFLOW.md).
-
-1. Stáhni aktuální změny a pracuj na vlastní větvi pro danou úpravu.
-2. Po změně `package-lock.json` spusť v kořeni `npm ci`.
-3. Uprav příslušný workspace a proveď kontroly z tohoto manuálu.
-4. Před commitem zkontroluj `git status` a `git diff`; u nových souborů také jejich obsah.
-5. Commitni změny, pushni větev a otevři pull request pro týmovou kontrolu.
-
-Husky před commitem spouští lint-staged a Prettier. Není to náhrada testů;
-kompletní kontroly má také připravené GitHub Actions CI.
-
-Závislosti přidávej do workspace, který je skutečně používá:
-
-```bash
-# Příklad syntaxe; BALICEK nahraď skutečným názvem:
-npm install BALICEK -w @anico/frontend
-npm install -D BALICEK -w @anico/frontend
-```
-
-Do commitu patří změněný workspace `package.json` i kořenový `package-lock.json`.
-Pro změny verzovaných balíčků používej podle povahy úpravy `npm run changeset`.
-Samotný changeset nic nenasazuje ani nepublikuje do npm registru.
-
-Do Gitu nepatří `node_modules`, `dist`, coverage, lokální `.env`, tokeny,
-privátní klíče, Pulumi state a zálohy. Šablony `.env.example` obsahují jen
-necitlivé výchozí nebo ukázkové hodnoty. Gitignore nenahrazuje kontrolu obsahu.
-Skutečné e-mailové allowlisty patří do šifrovaného Pulumi nastavení, viz
-[soukromá správa členů](../infrastructure/ACCESS-MEMBERS.md). Pro soukromí autorství
-commitů nastav v GitHub Desktop svou GitHub noreply adresu z GitHub Settings → Emails.
-
-CI před instalací závislostí spouští Gitleaks v povinném jobu `check`.
-Kontroluje celou dostupnou historii a nález tajného údaje zablokuje merge.
-Stejnou kontrolu commitnutých změn spustíš na Macu nebo Linuxu přes
-`npm run secrets:check`; nevyžaduje instalaci Gitleaks ani API token.
-Podrobnosti a postup při nálezu jsou v [kontrole secrets](SECRETS.md).
-
-## 9. Lokální a serverové prostředí nejsou totéž
-
-- Lokální vývoj nyní funguje bez přístupů do Hetzneru, Cloudflare nebo Coolify.
-- `admin.anico.online` slouží ke správě infrastruktury, ne ke spuštění lokálního projektu.
-- Administrace používá GitHub přihlášení přes Cloudflare a Coolify GitHub OAuth;
-  vlastní Coolify heslo pro běžný přístup nepotřebuješ. Přístup a role
-  jednotlivých kolegů popisuje [SSO návod](../infrastructure/COOLIFY-SSO.md).
-- Serverové aplikační prostředí dev/prod a vzdálené vývojářské databáze zatím
-  nejsou nasazené. `npm run dev:remote` neexistuje.
-- Produkce bude veřejná, dev přístupný jen týmu; přístup k devu nebude znamenat
-  přístup ke správě produkce.
-- Příkazy Pulumi `up` a infrastrukturní bootstrap mění skutečné prostředky.
-  Pro běžný frontendový/backendový vývoj je nepotřebuješ.
-
-Odložené úkoly jsou v [NEXT-STEPS.md](../infrastructure/NEXT-STEPS.md).
-
-## 10. Nejčastější problémy
-
-| Problém                                 | Co zkontrolovat                                                                                          |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `nvm: command not found`                | Nvm není nainstalované/načtené; použij svůj způsob instalace Node.js                                     |
-| `npm ci` hlásí nesoulad lockfile        | Ověř aktuální větev a oba manifesty; při vědomé změně závislostí aktualizuj lockfile přes npm, nemaž jej |
-| Chybí backendový `.env`                 | Spusť lokální `bash scripts/bootstrap.sh`                                                                |
-| Backend nenajde MongoDB                 | Spusť Docker/Compose a zkontroluj `MONGODB_URI`                                                          |
-| Port 5173, 3000 nebo 27017 je obsazený  | Ukonči předchozí lokální proces nebo konfliktní službu                                                   |
-| Nejde stáhnout testovací MongoDB        | Ověř internet a omezení proxy/firewallu; sdílená serverová DB ji nenahrazuje                             |
-| Chybí sestavený `@anico/shared-schemas` | Použij kořenový `npm run dev` / `dev:backend`, případně `npm run build`                                  |
-| Frontend běží, ale neukazuje data z API | Zatím jde o samostatnou úvodní stránku bez API integrace                                                 |
-
-Další čtení: [kořenové README](../README.md),
-[přehled nástrojů pro tým](PREHLED-PRO-TYM.md),
-[infrastruktura](../infrastructure/README.md).
+**Do Gitu ani chatu neposílej `.env`, osobní DB soubory, hesla nebo tokeny.**
+`VITE_*` proměnné jsou veřejné pro uživatele prohlížeče; secrets do nich nepatří.

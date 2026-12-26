@@ -1,103 +1,79 @@
-# Navazující práce po dohodě týmu na stacku
+# Co ještě zbývá
 
-Dohoda z 22. 10. 2026: současný infrastrukturní základ ponecháme běžet.
-Zbývající nasazení a provozní nastavení připravíme společně po odsouhlasení
-celého aplikačního stacku. Níže uvedené položky jsou odložené, nikoli hotové.
-Před prvním produkčním nasazením se k tomuto seznamu vrátíme.
+Aktualizováno 9. 11. 2026. Detailní historii inicializace nahrazuje tento pracovní seznam.
+Krátký přehled pro tým: [co máme a co zbývá](../docs/STAV-PROJEKTU.md).
 
-## Současný ověřený stav
+## Nejbližší kroky
 
-- Aplikační monorepo nově zahrnuje React + TypeScript frontend přes Vite
-  v `apps/frontend`. Návod pro tým je v [manuálu](../docs/MANUAL-PRO-VYVOJARE.md).
-  Frontend zatím nemá router, přihlášení ani napojení API; cloudové nasazení čeká.
+- [x] Propojit CI → GHCR → Coolify pro automatické dev nasazení.
+- [x] Po sloučení auth a dokumentace ověřit zelené CI a odpovídající release na devu.
+- [x] Předat osobní DB konfigurace kolegům; podle týmu fungují (potvrzeno 9. 11. 2026).
+- [ ] Potvrdit týmový stack, hranice mikroservis a API kontrakty.
+- [x] Nasadit Google přihlášení, společnou auth DB, runtime secrets a ForwardAuth;
+      ověřit skutečné přihlášení i odhlášení. [Kontrakt](../docs/AUTENTIZACE.md).
+- [x] Zaregistrovat Microsoft aplikaci a uložit credentials lokálně šifrovaně;
+      ověřit discovery/PKCE a připravit provisioning v PR #20.
+- [x] Review a zelené CI PR #20, aplikace runtime secrets a nasazení;
+      poté skutečně ověřit Microsoft i Google login/logout a aktualizovat recovery release.
+- [x] Nasadit volitelné propojení Google/Microsoft (PR #21), ověřit migraci a zachování vlastníka.
+      Vlastník zvolil účty ponechat oddělené; skutečné propojení neprovádíme.
+- [x] Review/CI PR #22 a #23, gateway 3, migrace a skutečný Google/Microsoft test [lokálního přihlášení](../docs/LOKALNI-PRIHLASENI.md); ověřené obě API, logout a aktualizovaný recovery release.
+- [ ] Propojit business obrazovky Reactu s API; doplnit autorizaci podle doménových pravidel.
+      Na devu UC-01 administrace a stav ověření, UC-02 a UC-03 (PR #38–#40, release `a26bbf9`).
+      Formulář žádosti UC-01 a vrácení k doplnění jsou hotové ve větvi a čekají na PR;
+      onboarding profilu zatím neřešíme.
+- [x] Nasadit testovací účty na dev (PR #43); `AUTH_TEST_ACCOUNTS_ENABLED=true` jen v `APP_ENV=dev`.
+- [ ] Dokončit probíhající kolo [testování na devu](../docs/qa/dev-testovani.md) UC-01–UC-03.
+- [x] Jmenovat a ověřit prvního skutečného Google vlastníka na společném devu; audit potvrzený.
+- [x] Review/CI PR #25, nasazení registračního kontraktu, backfill migrace a ověření payloadů i vlastníka.
+- [x] Review/CI PR #26, nasazení privátního NATS JetStream a publisheru, runtime 4; shodné payloady obou registrací v outboxu/brokeru, nulové pending/failed a aktualizovaný recovery release. [Postup](../docs/REGISTRACNI-UDALOSTI.md).
+- [x] Dne 6. 11. 2026 aplikovat `init:dev-events` → `deploy:dev-events`
+      → konfiguraci a CI nasazení PR #37: stream `ANICO_BREEDER_VERIFICATIONS`,
+      durable consumer `animal-verified-breeders`, oddělené účty/secrets a projekce.
+      Release `175815060b94a026a0d07854e1d81b98def3d05b` je zdravý; migrace,
+      NATS přihlášení obou služeb a odmítnutí neověřené identity (401) ověřené.
+      Reference releasu a lokální recovery kopie jsou uložené pro obnovu.
+- [ ] Ověřit první skutečné schválení chovatele na společném devu až do animal API.
+      Při nasazení nebyl žádný schválený chovatel ani pending událost; duplicity
+      a výpadky pokrývají integrační testy s NATS/MongoDB. Consumer registračních
+      událostí auth zůstává oddělenou budoucí potřebou.
+- [x] Připravit migrace, evidenci, zámek, seed a osobní reset pro breeding-service.
+- [x] Review a merge generátorů, diagnostiky a tří vývojových režimů (PR #15).
+- [x] Review auth-service a sdíleného kontraktu identity (PR #17), oprava gateway (PR #19).
+- [ ] Zapojit ověřování identity do každé další doménové služby.
+- [ ] Každou další službu samostatně zahrnout do publish, Coolify a API routování;
+      šablona a DB registr samy nasazení nevytvářejí. Hotovo pro animal-service
+      a breeder-service (vlastní DB účty, `/api/animal`, `/api/breeder`).
+- [ ] Případné kopírování dat dev → osobní DB; nyní není implementované.
 
-- Docker, rotace logů, live restore a oddělené sítě/volumes dev a produkce.
-- Coolify a interní Traefik přes Cloudflare Tunnel.
-- `admin.anico.online` za Cloudflare Access s konkrétním správcem; běžný
-  přístup bez SSH tunelu potvrzený v prohlížeči.
-- Hetzner firewall: SSH jen z administrátorské IP, ICMP, ostatní příchozí porty zavřené.
-- Obnovovací postup a místní recovery kopie, ověřený import Pulumi state
-  a dešifrování secrets. Úplná obnova na náhradním VPS zatím neproběhla.
-- Aplikace a databázové služby pro dev/prod ještě nejsou nasazené.
+## Odložené: Apple a produkce
 
-## Rozhodnutí a realizace v navazující fázi
+Apple nyní nepřipravujeme. Produkce je připravená v předpisu; živé kroky v přesném pořadí
+jsou v [návodu na zavedení produkce](../docs/PRODUKCE.md).
 
-- [x] Přidat Gitleaks do povinného CI jobu `check` pro PR a push na `main`/`dev`.
-      Připnutá verze, SHA-256 kontrola binárky, celá Git historie a redakce výpisů;
-      lokální příkaz `npm run secrets:check`. Viz [postup](../docs/SECRETS.md).
+- [ ] Zaregistrovat a nasadit Apple přihlášení.
 
-- [x] Přesunout e-mailové allowlisty mimo verzované soubory do šifrovaného Pulumi
-      nastavení `accessMembers` (29. 10. 2026). Členy evidujeme GitHub loginem;
-      jejich adresy se spravují podle [soukromého postupu](ACCESS-MEMBERS.md).
+### Před produkcí
 
-- [x] Rozhodnutí 29. 10. 2026: GitHub SSO do Coolify; `Geo-Cube` Owner,
-      ostatní schválení kolegové Admin. Všech sedm evidovaných členů týmu má vytvořené
-      Admin účty a jejich adresy jsou jen v šifrované konfiguraci.
-      Čistý Owner GitHub OAuth průchod potvrzený v prohlížeči.
-- [x] Doplnit identity `tom-606`, `KatGall`, `thurukidor-ux` do soukromého
-      `coolifyTeam` a admin allowlistu a vytvořit jim Admin účty přes IaC
-      (29. 10. 2026). GitHub účet `thurukidor-ux` odpovídá označení „thudor“.
-- [x] Přidat `matejjanasek` jako dalšího Admina přes šifrovanou konfiguraci,
-      Cloudflare allowlist a Ansible (29. 10. 2026).
-- [x] Přidat `MoncaBrancuska` jako Admina Coolify přes šifrovanou IaC
-      konfiguraci a poslat GitHub pozvánku s Write oprávněním (29. 10. 2026).
-      GitHub pozvánku musí přijmout a vlastní přihlášení do Coolify ještě ověřit.
-- [ ] Ověřit vlastní první přihlášení všech sedmi členů týmu přes GitHub.
-      Tyto role nedávají automaticky code owner ani GitHub Write oprávnění.
+- [ ] Zavést samostatnou produkční DB, broker, secrets a služby (předpis hotový).
+- [ ] Nastavit GitHub environment `prod` se schvalováním (workflow hotové) a doplnit postup rollbacku.
+- [ ] Změřit RAM/CPU/disk a upravit výchozí limity; čištění starých images.
+- [ ] Monitoring dostupnosti, volného místa a chyb, včetně upozornění. Dev řešení je připravené
+      v IaC ([GlitchTip + Healthchecks.io](MONITORING.md)); zbývá nasazení a pro produkci samostatná instance.
+- [ ] Dohodnout aktualizace OS/Dockeru/Coolify a ověřit původní instalační secrets.
+- [ ] **Dokončit zálohy DB, uploadů, Coolify DB a APP_KEY, serverových souborů a SSH klíčů.**
+- [ ] **Šifrovaná kopie Pulumi state, passphrase a lokálních secrets mimo Mac/VPS.**
+- [ ] **Vyzkoušet obnovu dat i konfigurace na čistém náhradním VPS.**
 
-- [x] Doplnit `@Zlytata` jako druhého code ownera vedle `@Geo-Cube`
-      do lokálního CODEOWNERS (29. 10. 2026).
-- [x] Ověřit Write oprávnění účtu `Zlytata` a CODEOWNERS v obou větvích;
-      aktivovat ochranu `main`/`dev` bez výjimek (29. 10. 2026).
-      Ruleset ID `26148882`, živá pravidla ověřená přes GitHub API;
-      viz [pravidla review](../docs/PRAVIDLA-REVIEW.md).
+Zálohy jsme záměrně odložili na konec přípravy. Dokončit je **před prvními
+skutečnými produkčními daty**, ne až po výpadku.
 
-- [ ] Potvrdit stack v týmu, včetně databáze, případného brokeru, API kontraktů
-      a struktury kódu. Přejmenování na `abl`/`dao`/`controller` dosud není schválené.
-- [x] Přidat GitHub login metodu do existujících admin/dev Access aplikací přes
-      Pulumi, vedle OTP a se zachováním allowlistů (28. 10. 2026). API a veřejné testy prošly.
-- [x] Ověřit GitHub přihlášení správce v prohlížeči: průchod až na login stránku
-      Coolify potvrzený po doplnění jeho GitHub primary e-mailu.
-- [ ] Doplnit členy týmu, požadavky na zabezpečení jejich GitHub účtů a rozhodnout
-      o případné OTP záloze. Přihlášení Coolify nyní používá přímé GitHub OAuth.
-      Samostatné skupiny
-      vývojářů a správců; přístup k devu sám nedává správu Coolify ani produkce.
-- [ ] Domluvit databáze pro lokálně běžící aplikace: možnost osobních logických
-      DB v neprodukční instanci se samostatnými omezenými účty, jednotným seedem
-      a přístupem přes šifrovaný tunel bez VPN. Nasazený dev musí mít vlastní DB.
-      Alternativou je již připravená lokální MongoDB přes Compose. Rozhodnutí
-      o umístění DB a způsobu tunelování ještě nepadlo; připravit jeden vstupní
-      příkaz pro vývojáře podle finálního stacku.
-- [x] Zavést vlastní účty Coolify a role Owner/Admin; všech sedm členů týmu má
-      připravený Admin účet. Viz [SSO postup](COOLIFY-SSO.md).
-- [ ] Připravit produkční Dockerfiles, health/readiness kontroly, konfiguraci
-      a graceful shutdown podle finálního stacku.
-- [ ] Zavést CI pro sestavení a registry images, kontroly změn, dev deployment,
-      schvalované produkční nasazení a rollback na předchozí image.
-- [ ] Nastavit projekty a obě prostředí v Coolify; oddělené DB účty, secrets,
-      sítě a data. Dev nesmí používat produkční data nebo přístupy.
-- [ ] Připravit přístup CI/testů/webhooků přes Access bez interaktivního OTP
-      podle skutečných potřeb; žádné sdílené heslo pro celý tým.
-- [ ] Publikovat dev až po nastavení jeho přístupů. Produkce na
-      `anico.online` bude veřejná, s vlastní aplikační autentizací/autorizací.
-      Root/dev DNS dosud zůstaly původní A záznamy; přechod na Tunnel musí být řízený IaC.
-- [ ] Změřit spotřebu na 2 vCPU / 4 GB RAM / 40 GB disku; nastavit CPU/RAM/PID
-      limity, vhodnou souběžnost buildů a bezpečné čištění starých images.
-- [ ] Doplnit sledování dostupnosti, volného disku, paměti, zdraví služeb
-      a upozornění na chyby.
-- [ ] Připravit zálohy aplikačních DB a uploadů i Coolify DB, APP_KEY
-      a potřebných serverových souborů; stanovit frekvenci, retenci a cíl mimo VPS.
-- [ ] Uložit šifrovanou kopii Pulumi state, passphrase a lokálních secrets mimo Mac.
-      Současná `.pulumi/recovery/` je pouze místní kopie, ne off-device záloha.
-- [ ] Ověřit úplnou obnovu na čistém náhradním VPS a obnovu databázových záloh;
-      zapsat výsledky, potřebné ruční kroky a dobu obnovy do `RECOVERY.md`.
-- [ ] Dohodnout aktualizace OS/Dockeru/Coolify, připnutí balíčkových verzí
-      a postup údržby/rebootu. Úvodní instalační secrets z dřívějšího technického
-      výpisu před nasazením vyřešit podle poznámky v `COOLIFY.md`.
+## Už hotové
 
-Zdrojový předpis musí být uložený v Gitu a vzdáleném repozitáři; secrets,
-state a databázové zálohy do Gitu nepatří. Gitignore nenahrazuje kontrolu
-obsahu změn. Automatické skenování secrets nyní doplňuje povinný CI job `check`.
+Monorepo React/Express, sdílené kontrakty a číselníky, Dockerfiles, CI a Gitleaks,
+GHCR images, code owner review bez bypassu, Coolify + GitHub Access, firewall,
+oddělené dev/prod sítě, opravený kernel, osobní DB účty a lokální DB tunel.
+Dev frontend/backend běží, strojový deploy přístup a GitHub secrets jsou ověřené.
+Lokální import Pulumi recovery kopie prošel; není to ověření úplné obnovy VPS.
 
-Související postupy: [obnova](RECOVERY.md), [firewall](FIREWALL.md),
-[Coolify](COOLIFY.md), [Cloudflare](CLOUDFLARE.md).
+[Dev nasazení](../docs/DEV-NASAZENI.md) · [obnova](RECOVERY.md) · [správa](README.md)

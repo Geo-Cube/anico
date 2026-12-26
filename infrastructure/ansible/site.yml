@@ -12,3 +12,41 @@
 
 - name: Deploy private Coolify and its internal proxy
   ansible.builtin.import_playbook: coolify.yml
+
+- name: Configure managed application projects and environment variables
+  ansible.builtin.import_playbook: application-environments.yml
+
+- name: Deploy private developer databases when explicitly enabled
+  ansible.builtin.import_playbook: dev-database.yml
+
+- name: Prepare private development registration broker when configured
+  ansible.builtin.import_playbook: dev-events.yml
+
+- name: Deploy the private production database when explicitly enabled
+  ansible.builtin.import_playbook: dev-database.yml
+  vars:
+    anico_target: prod
+
+- name: Prepare the private production broker when configured
+  ansible.builtin.import_playbook: dev-events.yml
+  vars:
+    anico_target: prod
+
+- name: Deploy shared monitoring and host watchdog when configured
+  ansible.builtin.import_playbook: monitoring.yml
+
+- name: Configure development applications when explicitly enabled
+  ansible.builtin.import_playbook: dev-deployment.yml
+
+- name: Install auth runtime when configured
+  ansible.builtin.import_playbook: dev-auth.yml
+
+- name: Configure production applications when explicitly enabled
+  ansible.builtin.import_playbook: dev-deployment.yml
+  vars:
+    anico_target: prod
+
+- name: Install the production auth runtime when configured
+  ansible.builtin.import_playbook: dev-auth.yml
+  vars:
+    anico_target: prod

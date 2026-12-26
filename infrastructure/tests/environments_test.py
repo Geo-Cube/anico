@@ -23,12 +23,21 @@ class EnvironmentBoundariesTest(unittest.TestCase):
             MODULE.validate(self.config)
 
     def test_dev_cannot_use_production_resources(self):
-        for key in ("appNetwork", "dataNetwork", "databaseVolume", "project", "hostname"):
+        for key in ("appNetwork", "dataNetwork", "eventsNetwork", "databaseVolume", "project", "hostname"):
             with self.subTest(key=key):
                 config = copy.deepcopy(self.config)
                 config["environments"]["dev"][key] = config["environments"]["prod"][key]
                 with self.assertRaises(ValueError):
                     MODULE.validate(config)
+
+    def test_only_production_has_the_dedicated_gateway_network(self):
+        config = copy.deepcopy(self.config)
+        del config["environments"]["prod"]["gatewayNetwork"]
+        with self.assertRaises(ValueError):
+            MODULE.validate(config)
+        self.config["environments"]["dev"]["gatewayNetwork"] = "anico-dev-gateway"
+        with self.assertRaises(ValueError):
+            MODULE.validate(self.config)
 
     def test_app_and_data_networks_must_differ(self):
         dev = self.config["environments"]["dev"]

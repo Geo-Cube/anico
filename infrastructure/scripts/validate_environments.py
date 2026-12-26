@@ -22,7 +22,10 @@ def validate(config):
         raise ValueError("Both dev and prod must be defined")
     names = [config["managementNetwork"]]
     for name, environment in config["environments"].items():
-        fields = {"hostname", "project", "appNetwork", "dataNetwork", "databaseVolume"}
+        resources = ["appNetwork", "dataNetwork", "eventsNetwork", "databaseVolume"]
+        if name == "prod":
+            resources.append("gatewayNetwork")
+        fields = {"hostname", "project", *resources}
         if set(environment) != fields:
             raise ValueError("Unexpected or missing environment fields: " + name)
         expected_host = domain if name == "prod" else "dev." + domain
@@ -30,7 +33,7 @@ def validate(config):
             raise ValueError("Unexpected hostname for " + name)
         if environment["project"] != "anico-" + name:
             raise ValueError("Unexpected Compose project for " + name)
-        for key in ("appNetwork", "dataNetwork", "databaseVolume"):
+        for key in resources:
             resource = environment[key]
             if not isinstance(resource, str) or not resource.startswith("anico-" + name + "-"):
                 raise ValueError("Resource must belong to its own environment: " + key)

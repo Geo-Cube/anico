@@ -7,6 +7,15 @@
     "bootstrap": "bash scripts/bootstrap.sh",
     "deploy:tunnel": "bash scripts/deploy-tunnel.sh",
     "deploy:coolify": "bash scripts/deploy-coolify.sh",
+    "prepare:applications": "node --import tsx scripts/prepare-application-environments.mjs",
+    "configure:applications": "bash scripts/configure-applications.sh",
+    "configure:dev-deployment": "bash scripts/configure-dev-deployment.sh",
+    "configure:dev-ci": "node scripts/configure-dev-ci.mjs",
+    "deploy:dev-release": "node scripts/deploy-dev-release.mjs",
+    "init:dev-database": "node --import tsx scripts/init-dev-database.mjs",
+    "prepare:dev-database": "node --import tsx scripts/prepare-dev-database.mjs",
+    "deploy:dev-database": "bash scripts/deploy-dev-database.sh",
+    "maintain:kernel": "bash scripts/maintain-kernel.sh",
     "coolify:init": "node scripts/init-coolify.mjs",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
@@ -20,7 +29,15 @@
     "recovery:verify": "node --env-file-if-exists=.env.local scripts/verify-recovery-snapshot.mjs",
     "pulumi": "node --env-file-if-exists=.env.local scripts/run-pulumi.mjs",
     "preview": "npm run build && npm run pulumi -- preview",
-    "up": "npm run build && npm run pulumi -- up"
+    "up": "npm run build && npm run pulumi -- up",
+    "init:dev-auth": "node --import tsx scripts/init-dev-auth.mjs",
+    "deploy:dev-auth": "bash scripts/deploy-dev-auth.sh",
+    "init:dev-events": "node --import tsx scripts/init-dev-events.mjs",
+    "deploy:dev-events": "bash scripts/deploy-dev-events.sh",
+    "init:monitoring": "node --import tsx scripts/init-monitoring.mjs",
+    "register:monitoring": "node --import tsx scripts/register-monitoring.mjs",
+    "prepare:monitoring": "node --import tsx scripts/prepare-monitoring.mjs",
+    "deploy:monitoring": "bash scripts/deploy-monitoring.sh"
   },
   "dependencies": {
     "@pulumi/cloudflare": "^6.23.1",
@@ -29,6 +46,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@nats-io/jetstream": "3.4.0",
+    "@nats-io/transport-node": "3.4.0",
     "@types/node": "^22.20.5",
     "tsx": "^4.23.15"
   }

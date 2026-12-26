@@ -1,78 +1,85 @@
-# AniCo: první commit a týmová práce s větvemi
+# GitHub Desktop: změna od větve po PR
 
-Repozitář je `https://github.com/Geo-Cube/anico.git`. Větve `main` a `dev`
-jsou publikované; inicializační commit už existuje. Níže uvedená sekce
-prvního commitu slouží pouze jako historický návod pro úplně prázdný repozitář.
-Pro další vývoj používej feature větev a pull request do `dev`.
+`main` i `dev` už existují. **Pracuj na vlastní větvi a PR posílej do `dev`.**
 
-## Úloha větví
+## Běžná práce
 
-| Větev                  | Účel                                        |
-| ---------------------- | ------------------------------------------- |
-| `main`                 | Stabilní společný základ a připravené verze |
-| `dev`                  | Integrace vývoje před sloučením do `main`   |
-| `feature/kratky-popis` | Jedna konkrétní změna, vychází z `dev`      |
+1. V GitHub Desktop vyber `dev`, klikni **Fetch origin** a případně **Pull origin**.
+2. Přes **Current Branch → New Branch** vytvoř `feature/kratky-popis` z aktuálního `dev`.
+3. Uprav kód a spusť [kontroly](MANUAL-PRO-VYVOJARE.md).
+4. V **Changes** vyber související soubory. Zkontroluj, že mezi nimi nejsou secrets.
+5. Napiš stručný popis změny a klikni **Commit**, potom **Publish branch / Push origin**.
+6. Přes **Create Pull Request** otevři PR. Na GitHubu ověř **base: dev** a svou feature větev.
+7. Po zeleném CI a schválení code ownerem PR sloučte. V Desktop znovu stáhni `dev`.
 
-Běžný tok změny: `feature/*` → pull request do `dev` → ověření → pull request
-z `dev` do `main`. Samotná větev nic nenasazuje; automatické nasazení aplikací
-je stále odložené. Changesets workflow zůstává navázané na `main`.
+Pokud máš necommitnuté změny, před přepínáním větve je nejdřív bezpečně ulož.
+Odmítnutý běžný push nejdřív vyřeš stažením vzdálených změn. Pravidla ochrany větví nevypínej.
 
-## 1. První uložení repozitáře
+## Pokračování na existující větvi
 
-Tato sekvence je určena pouze pro dosud prázdný repozitář popsaný výše.
-Pokud mezitím přibyly vzdálené commity, nejdřív je zkontroluj a zvol postup
-podle skutečné historie. Nevytvářej na GitHubu další počáteční README nebo
-licenční commit souběžně s místním prvním commitem.
+**Aktualizuj `dev` → aktualizuj svou větev → začleň do ní `dev` → pokračuj v práci.**
+Novou větev nezakládej každý den; používej ji až do sloučení jejího PR.
 
-V kořeni projektu:
+V GitHub Desktop:
 
-```bash
-git status
-git remote -v
-git ls-remote --heads origin
-```
+1. Commitni rozpracovanou práci, nebo ji dočasně ulož přes stash.
+2. Přepni na `dev`, klikni **Fetch origin** a případně **Pull origin**.
+3. Přepni na svou `feature/*` větev, znovu klikni **Fetch origin** a případně **Pull origin**.
+4. Na své větvi přes nabídku **Branch** začleň `dev` pomocí merge, případně rebase podle poznámek níže.
+5. Vyřeš případné konflikty, spusť kontroly a dej **Push origin**. Existující PR se aktualizuje automaticky.
 
-Pro prázdný remote poslední příkaz nevrátí žádné větve. Ověř také svůj Git podpis
-pomocí `git config user.name` a `git config user.email`. Pokud chybí, nastav
-své vlastní údaje přes `git config user.name "Tvoje jméno"` a odpovídající e-mail;
-můžeš použít svou GitHub noreply adresu.
+`Fetch` pouze stáhne informace a commity z GitHubu; lokální větev ani soubory neposune.
+`Pull` aktualizuje právě vybranou větev. Změny z `dev` proto musíš do své větve následně začlenit.
 
-Kontroly jsou popsané v [manuálu](MANUAL-PRO-VYVOJARE.md). Před commitem musí
-projít formátování, typy, build a testy. Při posledním ověření prošlo všech 32
-backendových/infrastrukturních testů a backendové coverage limity.
+### Stejný postup v terminálu
+
+Z čistého pracovního stromu; `feature/kratky-popis` nahraď svou existující větví:
 
 ```bash
-git add .
-git diff --cached --stat
-git diff --cached --name-only
-git diff --cached
-git diff --cached --check
+git switch dev
+git fetch origin
+git pull --ff-only origin dev
+git switch feature/kratky-popis
+git fetch origin
+git pull --ff-only origin feature/kratky-popis
+git merge dev
 ```
 
-Zkontroluj, že se přidává zdrojový kód, lockfile, dokumentace a konfigurace.
-Nesmí být přidané `.env.local`, `.pulumi/`, privátní klíče, zálohy,
-`node_modules`, `dist` nebo coverage. Při kontrole samotného diffu nesdílej
-výpis, pokud bys v něm nalezl citlivou hodnotu. Gitignore lze obejít přes `-f`;
-pro secrets tuto možnost nepoužívej.
+Pokud vlastní větev ještě není na GitHubu, její `pull` vynech.
+Při prvním publikování použij `git push -u origin feature/kratky-popis`, jinak `git push`.
+Pokud `pull --ff-only` odmítne pokračovat, lokální a vzdálená historie se rozešly.
+Zastav se a zkontroluj `git status` a `git log --oneline --graph --all`; nepoužívej automaticky reset ani force push.
 
-První commit vytvoř na současné větvi `main`, potom založ `dev` ze stejného bodu:
+### Merge, nebo rebase?
 
-```bash
-git commit -m "chore: initialize AniCo monorepo"
-git push -u origin main
-git switch -c dev
-git push -u origin dev
-```
+- **Merge doporučujeme pro publikované větve a větve sdílené s kolegy.** Zachová existující commity a stačí běžný push.
+- **Rebase je vhodný pro vlastní nepublikované commity.** Místo `git merge dev` spusť `git rebase dev`; své commity přehraješ nad aktuální `dev`.
+- Rebase už publikovaných commitů mění jejich identifikátory. Použij jej jen na vlastní `feature/*` větvi po domluvě s případnými spolupracovníky. K aktualizaci GitHubu pak použij `git push --force-with-lease`, nikdy obyčejné `--force`. Pokud se vzdálená větev mezitím změnila, zastav se a zkontroluj změny kolegů.
+- Na `dev` a `main` force push nepoužívej; jejich ochrana ho blokuje. Volba merge/rebase při aktualizaci pracovní větve je nezávislá na způsobu finálního sloučení PR na GitHubu.
 
-Výsledkem budou stejné výchozí soubory na obou větvích a aktivní lokální `dev`.
-Pokud commit nebo push selže, nejdřív vyřeš uvedenou chybu. Neobcházej Husky
-přes `--no-verify` a neřeš odmítnutý push pomocí `--force`.
-Pro HTTPS push použij přihlášení ke GitHubu přes credential manager nebo GitHub CLI;
-heslo účtu nepatří do URL repozitáře ani do projektu.
+Při konfliktech oprav označená místa a přidej vyřešené soubory přes `git add CESTA_K_SOUBORU`.
+Merge dokonči `git merge --continue`, rebase `git rebase --continue` (může být potřeba opakovat pro více commitů).
+Operaci můžeš zrušit pomocí `git merge --abort`, respektive `git rebase --abort`.
+Pokud jsi předem použil stash, obnov jej až po dokončení operace a vyřeš případné další konflikty.
 
-## 2. Zahájení běžné změny
+Po aktualizaci spusť `npm ci`, pokud se změnily závislosti nebo `package-lock.json`, a zopakuj
+[kontroly před PR](MANUAL-PRO-VYVOJARE.md#2-každý-pracovní-den). Aktualizace PR může vyžadovat nové review.
 
-Se zkontrolovaným pracovním stromem:
+## K čemu jsou větve
+
+| Větev       | Účel                                                               |
+| ----------- | ------------------------------------------------------------------ |
+| `feature/*` | Jedna konkrétní změna                                              |
+| `dev`       | Společná integrace a týmové dev prostředí                          |
+| `main`      | Schválené stabilní verze; produkční nasazení zatím není připravené |
+
+Tok: `feature/*` → PR do `dev` → ověření → společný PR z `dev` do `main`.
+Po úspěšném CI a publikování images se změny z `dev` automaticky nasadí;
+[podrobnosti a hranice automatizace](NASAZOVANI.md). Změny vzniklé přímo v `main` přenes PR zpět do `dev`.
+
+## Stejný postup v terminálu
+
+Z čistého pracovního stromu, `kratky-popis` nahraď názvem změny:
 
 ```bash
 git switch dev
@@ -80,41 +87,18 @@ git pull --ff-only
 git switch -c feature/kratky-popis
 ```
 
-Po úpravách a kontrolách:
+Po kontrolách vyber konkrétní soubory místo automatického přidání všeho:
 
 ```bash
-git add CESTA_KE_ZMENENYM_SOUBORUM
+git add CESTA_K_SOUBORU
 git diff --cached
 git commit -m "feat: popis zmeny"
 git push -u origin feature/kratky-popis
 ```
 
-Zástupné názvy nahraď konkrétními hodnotami. Na GitHubu otevři PR s cílovou větví
-`dev`. U změn verzovaných balíčků přidej podle jejich povahy changeset; generované
-verze a changelogy pak řeší workflow po sloučení do `main`.
+## Soukromí a review
 
-## 3. Kontroly a pravidla na GitHubu
-
-Konkrétní dohodnuté nastavení bez výjimek, s druhým code ownerem a importovatelným
-JSON, popisují [pravidla review](PRAVIDLA-REVIEW.md). Samotný JSON ochranu nezapíná.
-
-CI je připravené pro push na `main` i `dev` a pro pull requesty. Ověřuje formát,
-typy, build, infrastrukturu a backendové testy s coverage. Frontend je nyní
-kontrolovaný přes typy a build; vlastní komponentové testy ještě nemá.
-
-Na GitHubu nastav výchozí větev `main`. Pokud to tarif a viditelnost repozitáře
-umožňují, nastav ochranu `main` a `dev`: PR, úspěšné kontroly `check` / `ansible`,
-alespoň jedno schválení kolegou a zákaz force push / mazání větve. Dostupnost
-ochrany záleží na GitHub plánu, zejména u privátních repozitářů.
-
-Pro Changesets verzovací PR je potřeba povolit GitHub Actions vytváření PR
-v nastavení repozitáře, jak popisuje kořenové README. Žádné cloudové API tokeny
-nejsou pro současné testovací CI potřeba. Nasazovací secrets přidáme až s CD.
-
-Po změnách, které vznikly přímo v `main`, například verzovacím PR, přenes `main`
-zpět do `dev` pull requestem, aby další vývoj obsahoval aktuální verze.
-
-Oficiální návody:
-[první push existujícího kódu](https://docs.github.com/en/migrations/importing-source-code/using-the-command-line-to-import-source-code/adding-locally-hosted-code-to-github),
-[práce s git switch](https://git-scm.com/docs/git-switch),
-[ochrana větví](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches).
+V Desktop nastav svou GitHub **noreply** adresu z GitHub Settings → Emails,
+pokud nechceš osobní adresu v nových commitech. Změna nemaže starší autorství.
+`.env`, `.pulumi/`, klíče a osobní DB konfigurace do Gitu nepatří.
+Pravidla schvalování: [review](PRAVIDLA-REVIEW.md).

@@ -1,0 +1,8 @@
+{
+  "project": "anico-prod-events",
+  "containerName": "anico-prod-events",
+  "network": "anico-prod-events",
+  "volume": "anico-prod-events-data",
+  "rootDirectory": "/srv/anico/prod/events",
+  "image": "nats:2.15.2-alpine@sha256:823e7f1d6d8ffe3b30dbd73d4a06bbb939acf94929f7fdf224404da7a05bafb5"
+}

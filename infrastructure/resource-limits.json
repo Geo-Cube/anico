@@ -1,0 +1,64 @@
+{
+  "note": "Podle měření devu 25. 12. 2026 (scripts/measure-resources.py): strop je nad naměřenou pracovní sadou. Produkce se vejde i na strop bez devu; dev a prod společně jen při běžné spotřebě. Produkci po spuštění změř.",
+  "hostMemoryMiB": 3796,
+  "reservedMiB": {
+    "system": 500,
+    "coolify": 700
+  },
+  "dev": {
+    "mongodb": {
+      "memoryMiB": 480,
+      "cpus": 1
+    },
+    "databaseTunnel": {
+      "memoryMiB": 48,
+      "cpus": 0.25
+    },
+    "events": {
+      "memoryMiB": 64,
+      "cpus": 0.25
+    },
+    "auth": {
+      "memoryMiB": 176,
+      "cpus": 0.75
+    },
+    "animal": {
+      "memoryMiB": 288,
+      "cpus": 0.75
+    },
+    "breeder": {
+      "memoryMiB": 176,
+      "cpus": 0.75
+    },
+    "frontend": {
+      "memoryMiB": 32,
+      "cpus": 0.25
+    }
+  },
+  "prod": {
+    "mongodb": {
+      "memoryMiB": 480,
+      "cpus": 1
+    },
+    "events": {
+      "memoryMiB": 64,
+      "cpus": 0.5
+    },
+    "auth": {
+      "memoryMiB": 192,
+      "cpus": 1
+    },
+    "animal": {
+      "memoryMiB": 320,
+      "cpus": 1
+    },
+    "breeder": {
+      "memoryMiB": 208,
+      "cpus": 1
+    },
+    "frontend": {
+      "memoryMiB": 32,
+      "cpus": 0.5
+    }
+  }
+}

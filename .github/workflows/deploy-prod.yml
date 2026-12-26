@@ -1,0 +1,56 @@
+name: Deploy production
+# Ručně a jen z main. Schvalovatele nastavuje správce v GitHub environmentu `prod`.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: prod
+    concurrency:
+      group: anico-prod-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Refuse a revision superseded while waiting for approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo '::error::main has moved on; start a new deployment.'
+            exit 1
+          fi
+      - name: Download image references from the successful CI run of this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --event push --commit "$GITHUB_SHA" --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then
+            echo '::error::No successful CI run on main for this revision.'
+            exit 1
+          fi
+          for service in frontend auth-service animal-service breeder-service; do
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+              --name "image-reference-$service-$GITHUB_SHA" --dir "image-references/$service"
+          done
+      - name: Deploy verified image digests and require healthy services
+        env:
+          COOLIFY_PROD_SERVICE_UUID: ${{ vars.COOLIFY_PROD_SERVICE_UUID }}
+          COOLIFY_PROD_TOKEN: ${{ secrets.COOLIFY_PROD_TOKEN }}
+          CF_PROD_DEPLOY_CLIENT_ID: ${{ secrets.CF_PROD_DEPLOY_CLIENT_ID }}
+          CF_PROD_DEPLOY_CLIENT_SECRET: ${{ secrets.CF_PROD_DEPLOY_CLIENT_SECRET }}
+        run: node scripts/dev-deployment.mjs image-references --environment prod

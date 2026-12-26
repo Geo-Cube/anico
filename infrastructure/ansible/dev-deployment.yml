@@ -1,0 +1,162 @@
+- name: Configure applications of one environment in the pinned Coolify instance
+  hosts: anico
+  become: true
+  gather_facts: false
+  vars:
+    # Prostředí: výchozí dev, produkce jen výslovně přes `--extra-vars anico_target=prod`.
+    anico_environment_name: '{{ anico_target | default("dev") }}'
+  pre_tasks:
+    - name: Accept only a known environment
+      ansible.builtin.assert:
+        that: anico_environment_name in ['dev', 'prod']
+    - name: Prepare private deployment inputs
+      ansible.builtin.command:
+        argv:
+          [
+            node,
+            --import,
+            tsx,
+            '{{ playbook_dir }}/../scripts/prepare-dev-deployment.mjs',
+            --environment,
+            '{{ anico_environment_name }}',
+          ]
+        chdir: '{{ playbook_dir }}/..'
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      no_log: true
+      check_mode: false
+      register: anico_dev_deploy_prepared
+    - name: Skip deployment configuration until explicitly enabled in IaC
+      ansible.builtin.meta: end_play
+      when: not (anico_dev_deploy_prepared.stdout | from_json).enabled
+    - name: Require normal execution for the model reconciliation
+      ansible.builtin.assert:
+        that: not ansible_check_mode
+        fail_msg: Use syntax checks and Pulumi preview before applying this model reconciliation.
+    - name: Inspect the management image
+      ansible.builtin.command:
+        argv: [docker, inspect, --format, '{{ "{{.Config.Image}}" }}', coolify]
+      register: anico_deploy_image
+      changed_when: false
+    - name: Require the supported management version
+      ansible.builtin.assert:
+        that: anico_deploy_image.stdout == (lookup('file', playbook_dir + '/../coolify.json') | from_json).images.coolify
+  tasks:
+    - name: Require configured verification stream, consumer and runtime secrets
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      loop:
+        - '/srv/anico/{{ anico_environment_name }}/events/verification-ready.json'
+        - '/srv/anico/{{ anico_environment_name }}/applications/secrets/breeder-verification-broker.json'
+        - '/srv/anico/{{ anico_environment_name }}/applications/secrets/animal-verification-broker.json'
+      register: anico_verification_files
+    - name: Refuse deployment before events provisioning
+      ansible.builtin.assert:
+        that: item.stat.exists and item.stat.isreg
+        fail_msg: Deploy events of this environment with administrator approval before configuring services.
+      loop: '{{ anico_verification_files.results }}'
+    - name: Verify durable stream and consumer before configuring service releases
+      ansible.builtin.command:
+        argv:
+          - node
+          - --import
+          - tsx
+          - '{{ playbook_dir }}/../scripts/configure-dev-events.mjs'
+          - '{{ inventory_hostname }}'
+          - --environment
+          - '{{ anico_environment_name }}'
+          - --verify
+        chdir: '{{ playbook_dir }}/..'
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      no_log: true
+    - name: Prepare private application secret directory
+      ansible.builtin.file:
+        path: '/srv/anico/{{ anico_environment_name }}/applications/secrets'
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+    - name: Install own database URIs for animal-service and breeder-service
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-deployment/{{ item }}-mongodb-uri'
+        dest: '/srv/anico/{{ anico_environment_name }}/applications/secrets/{{ item }}-mongodb-uri'
+        owner: '1000'
+        group: '1000'
+        mode: '0400'
+      loop: [animal, breeder]
+      no_log: true
+    - name: Install the GlitchTip DSN only for the backends (empty disables monitoring)
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-deployment/sentry-dsn'
+        dest: '/srv/anico/{{ anico_environment_name }}/applications/secrets/sentry-dsn'
+        owner: '1000'
+        group: '1000'
+        mode: '0400'
+      no_log: true
+      diff: false
+    - name: Install the service configurator
+      ansible.builtin.copy:
+        src: ../scripts/configure-dev-deployment.php
+        dest: /data/coolify/source/anico/dev-deployment.php
+        owner: '9999'
+        group: '9999'
+        mode: '0640'
+    - name: Reconcile the service and restricted CI credential
+      ansible.builtin.command:
+        argv: [docker, exec, -i, coolify, php, /anico/dev-deployment.php]
+        stdin: '{{ lookup("file", playbook_dir + "/../../.pulumi/" + anico_environment_name + "-deployment/input.json") }}'
+      register: anico_dev_service
+      changed_when: (anico_dev_service.stdout | from_json).changed
+      no_log: true
+    - name: Retain public service metadata locally
+      ansible.builtin.copy:
+        content: '{{ {"uuid": (anico_dev_service.stdout | from_json).uuid} | to_nice_json }}'
+        dest: '{{ playbook_dir }}/../../.pulumi/{{ anico_environment_name }}-deployment/metadata.json'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+    - name: Expose only this service API through the internal proxy
+      ansible.builtin.template:
+        src: dev-deploy-api.dynamic.yaml.j2
+        dest: '/data/coolify/proxy/dynamic/anico-{{ anico_environment_name }}-deploy.yaml'
+        owner: root
+        group: root
+        mode: '0644'
+    - name: Store public metadata for management boundary verification
+      ansible.builtin.copy:
+        content: '{{ {"uuid": (anico_dev_service.stdout | from_json).uuid} | to_nice_json }}'
+        dest: '/data/coolify/source/anico/{{ anico_environment_name }}-deployment-metadata.json'
+        owner: root
+        group: root
+        mode: '0644'
+    - name: Start the managed stack only when explicitly requested
+      ansible.builtin.command:
+        argv:
+          [docker, exec, -i, coolify, php, /anico/dev-deployment.php, --start]
+        stdin: '{{ lookup("file", playbook_dir + "/../../.pulumi/" + anico_environment_name + "-deployment/input.json") }}'
+      no_log: true
+      changed_when: true
+      when: anico_deploy_start | default(false) | bool
+    - name: Verify actual running images, HTTP routing and environment isolation
+      ansible.builtin.script:
+        cmd: '../scripts/verify-dev-deployment.py {{ (anico_dev_service.stdout | from_json).uuid }} {{ anico_environment_name }}'
+        executable: python3
+      changed_when: false
+      when: anico_deploy_start | default(false) | bool
+    - name: Make the running production containers mandatory for the watchdog
+      ansible.builtin.copy:
+        # Seznam čte anico-watchdog.sh; zmizelý kontejner by jinak nikdo nehlásil.
+        content: |
+          anico-prod-mongodb
+          anico-prod-events
+          {% for name in ['frontend', 'auth', 'animal', 'breeder'] %}
+          {{ name }}-{{ (anico_dev_service.stdout | from_json).uuid }}
+          {% endfor %}
+        dest: /srv/anico/prod/applications/required-containers
+        owner: root
+        group: root
+        mode: '0600'
+      when: anico_environment_name == 'prod' and anico_deploy_start | default(false) | bool

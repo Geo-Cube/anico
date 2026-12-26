@@ -1,0 +1,17 @@
+{
+  "projectName": "AniCo",
+  "managedDescription": "Managed by AniCo Ansible: application environments",
+  "environments": {
+    "dev": {
+      "sourceBranch": "dev",
+      "logLevel": "debug"
+    },
+    "prod": {
+      "sourceBranch": "main",
+      "logLevel": "info"
+    }
+  },
+  "images": {
+    "frontend": "ghcr.io/geo-cube/anico-frontend"
+  }
+}

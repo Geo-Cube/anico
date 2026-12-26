@@ -1,0 +1,3158 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AniCo animal-service – zvířata, doklady a nabídky",
+    "version": "0.4.0",
+    "description": "Profily zvířat s fotografiemi (UC-02) a doklady zvířat (UC-03, ADR-0005). Chovatel spravuje jen svá zvířata; administrátor posuzuje doklady.\n\nProfil a fotografie se vytvářejí i mění jedním požadavkem a jedním zápisem: buď se uloží vše, nebo nic. Jméno je povinné, oříznuté, 1–120 znaků a nelze je vymazat při PATCH. Nevyplněné volitelné údaje (vynechané, `null`, prázdný nebo jen mezerový text) se ukládají jako `null`. Neprázdný seznam fotografií má právě jednu hlavní: zvolenou, jinak dosavadní, jinak první. Odebrání hlavní udělá hlavní první zbývající.\n\nKaždá příloha zakládá samostatnou řadu verzí: `versionNumber: 1`, `previousDocumentId: null`, `PENDING`. Více řad stejného typu je povoleno i v jednom podání. Nová verze vzniká jen explicitní náhradou aktuální zamítnuté verze; původní soubor a rozhodnutí zůstávají v historii. Rozhodnout lze jen o aktuální verzi ve stavu `PENDING`; rozhodnutí je konečné.\n\nOperace chovatele vyžadují ověřený účet z breeder-service (`isVerified`), ověřuje se při každém požadavku. Cizí i neexistující zvíře je 404. Identitu doplňuje gateway do hlavičky `x-anico-identity`.\n\nNabídky (US-04) jsou zvířecí `offers[]` ve stejném dokumentu. Stav (`SCHEDULED`, `ACTIVE`, `WITHDRAWN`, `EXPIRED`) se odvozuje z časů platnosti a stažení, neukládá se. API čas stažení nevrací. Zvíře má nejvýše jednu blokující nabídku a stažení je nevratné. Detail nabídky (UC-06) čte každý ověřený chovatel: vlastník v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka; ukončená cizí nabídka je `410 OFFER_NOT_ACTIVE` bez dat.\n\nKontakt protistrany (UC-10) dostane jen účastník schválené (`APPROVED`) poptávky: odesílatel kontakt vlastníka nabídky, vlastník kontakt odesílatele. Kontakt je aktuální profil z breeder-service, nic se nekopíruje ani necachuje."
+  },
+  "servers": [
+    {
+      "url": ".",
+      "description": "Relativně k umístění dokumentu (za gateway prefixem /api/animal)."
+    }
+  ],
+  "tags": [
+    {
+      "name": "animals",
+      "description": "Profily a fotografie vlastních zvířat."
+    },
+    { "name": "documents", "description": "Doklady vlastního zvířete." },
+    {
+      "name": "document-review",
+      "description": "Posuzování dokladů (role `admin` | `owner`)."
+    },
+    {
+      "name": "offers",
+      "description": "Nabídky vlastních zvířat (US-04), jejich detail (UC-06), poptávky (UC-07) a kontakt po schválení poptávky (UC-10)."
+    },
+    { "name": "health", "description": "Stav služby (veřejné)." }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["health"],
+        "operationId": "getHealth",
+        "summary": "Liveness",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Služba běží.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": ["health"],
+        "operationId": "getReadiness",
+        "summary": "Readiness (připojení k databázi)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Služba přijímá provoz.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Služba není připravena – `{\"error\":\"Service unavailable\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/breeds/{species}": {
+      "parameters": [
+        {
+          "name": "species",
+          "in": "path",
+          "required": true,
+          "description": "Druh zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalSpecies" }
+        }
+      ],
+      "get": {
+        "tags": ["animals"],
+        "operationId": "listBreeds",
+        "summary": "Číselník plemen druhu",
+        "description": "Stabilní ID a české názvy plemen ze sdíleného číselníku. Vyžaduje přihlášení, ne ověřený účet.",
+        "responses": {
+          "200": {
+            "description": "Plemena druhu.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BreedCatalog" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/animals": {
+      "get": {
+        "tags": ["animals"],
+        "operationId": "listAnimals",
+        "summary": "Moje zvířata",
+        "description": "Jen zvířata přihlášeného ověřeného chovatele, nejnovější první. Další stránka přes `before=nextCursor`.",
+        "parameters": [
+          {
+            "name": "species",
+            "in": "query",
+            "required": false,
+            "description": "Filtr druhu.",
+            "schema": { "$ref": "#/components/schemas/AnimalSpecies" }
+          },
+          {
+            "name": "breedId",
+            "in": "query",
+            "required": false,
+            "description": "Filtr plemene; vyžaduje odpovídající `species`.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 160 }
+          },
+          {
+            "name": "sex",
+            "in": "query",
+            "required": false,
+            "description": "Filtr pohlaví.",
+            "schema": { "$ref": "#/components/schemas/AnimalSex" }
+          },
+          {
+            "name": "documentsState",
+            "in": "query",
+            "required": false,
+            "description": "Filtr odvozeného stavu dokladů (stejný údaj jako `documentsState` zvířete).",
+            "schema": { "$ref": "#/components/schemas/AnimalDocumentsState" }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "description": "`true` vrátí jen archivovaná zvířata; bez parametru (nebo `false`) jen aktivní.",
+            "schema": { "type": "string", "enum": ["true", "false"] }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "$ref": "#/components/schemas/AnimalId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stránka zvířat.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnimalList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      },
+      "post": {
+        "tags": ["animals"],
+        "operationId": "createAnimal",
+        "summary": "Přidat zvíře",
+        "description": "Jen ověřený chovatel; vlastníkem je přihlášený uživatel. JSON tělo vytvoří profil bez fotografií, `multipart/form-data` profil (pole `animal`, JSON) i fotografie (`photos`) najednou. Bez `primaryUploadIndex` je hlavní první fotografie.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateAnimal" }
+            },
+            "multipart/form-data": {
+              "schema": { "$ref": "#/components/schemas/CreateAnimalForm" },
+              "encoding": {
+                "animal": { "contentType": "application/json" },
+                "photos": { "contentType": "image/jpeg, image/png" }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Vytvořené zvíře.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "415": { "$ref": "#/components/responses/PhotoUnsupportedMediaType" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "get": {
+        "tags": ["animals"],
+        "operationId": "getAnimal",
+        "summary": "Detail zvířete",
+        "description": "Jen vlastník zvířete s ověřeným účtem.",
+        "responses": {
+          "200": {
+            "description": "Zvíře včetně fotografií.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      },
+      "patch": {
+        "tags": ["animals"],
+        "operationId": "updateAnimal",
+        "summary": "Upravit profil a fotografie",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Vynechaný údaj zůstává, `null` nebo prázdný text ho vymaže; validuje se výsledný profil (plemeno musí patřit k druhu). `removePhotoIds` odebere fotografie i jejich soubory, nové fotografie (`photos`) se přidají na konec. Hlavní fotografii zvolí `primaryPhotoId` nebo `primaryUploadIndex`. ID zvířete, vlastník, ID zachovaných fotografií i doklady se nemění.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateAnimal" }
+            },
+            "multipart/form-data": {
+              "schema": { "$ref": "#/components/schemas/UpdateAnimalForm" },
+              "encoding": {
+                "animal": { "contentType": "application/json" },
+                "photos": { "contentType": "image/jpeg, image/png" }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upravené zvíře.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Zvíře se opakovaně souběžně měnilo – `{\"error\":\"Animal changed concurrently; retry\"}`, nebo je archivované – `{\"error\":\"Animal is archived\"}`. Nic se neuložilo.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "415": { "$ref": "#/components/responses/PhotoUnsupportedMediaType" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      },
+      "delete": {
+        "tags": ["animals"],
+        "operationId": "deleteAnimal",
+        "summary": "Odstranit zvíře",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Nevratně odstraní profil, fotografie a všechny verze dokladů včetně souborů; doklady zmizí i z fronty admina. Zvíře s jakoukoli nabídkou (i staženou nebo prošlou) odstranit nelze.",
+        "responses": {
+          "204": { "description": "Zvíře odstraněno." },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Zvíře má nabídku (i staženou nebo prošlou) – `{\"error\":\"Animal has offers\"}`. Nic se nesmazalo.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/archive": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "post": {
+        "tags": ["animals"],
+        "operationId": "archiveAnimal",
+        "summary": "Archivovat zvíře",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Jedním zápisem nastaví `active: false` a stáhne aktivní nebo naplánovanou nabídku zvířete; její nevyřízené poptávky tím vyprší. Archivované zvíře je jen pro čtení: úprava profilu a fotografií, nová nabídka, nové doklady ani doplnění zamítnutého dokladu nejsou možné (409 `Animal is archived`). Čekající doklady zůstávají k posouzení. Opakované volání vrátí zvíře beze změny.",
+        "responses": {
+          "200": {
+            "description": "Archivované zvíře.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/restore": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "post": {
+        "tags": ["animals"],
+        "operationId": "restoreAnimal",
+        "summary": "Obnovit archivované zvíře",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Nastaví `active: true`; stažené nabídky se neobnovují. Opakované volání vrátí zvíře beze změny.",
+        "responses": {
+          "200": {
+            "description": "Obnovené (aktivní) zvíře.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Animal" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/photos": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "get": {
+        "tags": ["animals"],
+        "operationId": "listAnimalPhotos",
+        "summary": "Fotografie zvířete",
+        "description": "Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`) bez ověření a vlastnictví, ale jen u zvířete s aspoň jedním dokladem (jinak 404, ADR-0009). Fotografie jsou volitelné, zvíře bez nich vrací prázdný seznam. Profil zvířete posuzovateli zůstává nepřístupný. Pořadí odpovídá galerii; neprázdný seznam má právě jednu hlavní fotografii.",
+        "responses": {
+          "200": {
+            "description": "Fotografie zvířete (může být prázdný seznam).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnimalPhotoList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/photos/{photoId}/file": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        },
+        {
+          "name": "photoId",
+          "in": "path",
+          "required": true,
+          "description": "ID fotografie.",
+          "schema": { "$ref": "#/components/schemas/AnimalPhotoId" }
+        }
+      ],
+      "get": {
+        "tags": ["animals"],
+        "operationId": "getAnimalPhoto",
+        "summary": "Soubor fotografie",
+        "description": "Jen vlastník zvířete s ověřeným účtem. Bez `size` originál; zmenšenina je JPEG (otočená podle EXIF, bez metadat). Fotografie nahrané před zavedením zmenšenin dostanou se `size` zmenšeninu vytvořenou z originálu, nikdy originál.",
+        "parameters": [
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "`thumbnail` (delší strana nejvýše 800 px) pro karty a náhledy, `preview` (nejvýše 1920 px) pro detail.",
+            "schema": { "type": "string", "enum": ["thumbnail", "preview"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fotografie k zobrazení (`inline`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`).",
+            "content": {
+              "image/jpeg": {
+                "schema": { "type": "string", "contentMediaType": "image/jpeg" }
+              },
+              "image/png": {
+                "schema": { "type": "string", "contentMediaType": "image/png" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/documents": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        }
+      ],
+      "post": {
+        "tags": ["documents"],
+        "operationId": "submitAnimalDocuments",
+        "summary": "Podat doklady",
+        "description": "Jen vlastník zvířete s ověřeným účtem. 1–10 souborů; každý zakládá samostatný doklad `PENDING`, verzi 1 s `previousDocumentId: null`. Typ se může opakovat a existující doklady se nemění. Podání se uloží celé, nebo vůbec.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitAnimalDocumentsForm"
+              },
+              "encoding": {
+                "files": {
+                  "contentType": "application/pdf, image/jpeg, image/png"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Vytvořené verze (`documents` obsahuje jen nově podané doklady).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnimalDocumentList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Doklady zvířete se opakovaně souběžně měnily – `Documents changed concurrently; retry`, nebo je zvíře archivované – `Animal is archived`. Nic se neuložilo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnimalDocumentConflict"
+                }
+              }
+            }
+          },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      },
+      "get": {
+        "tags": ["documents"],
+        "operationId": "listAnimalDocuments",
+        "summary": "Aktuální doklady zvířete",
+        "description": "Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje. Vrací aktuální verzi každé řady a odvozený stav: `PENDING` > `APPROVED` > `REJECTED`, bez dokladů `NOT_SUBMITTED`.",
+        "responses": {
+          "200": {
+            "description": "Aktuální verze.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnimalDocumentList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/documents/{documentId}/history": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        },
+        {
+          "name": "documentId",
+          "in": "path",
+          "required": true,
+          "description": "ID konkrétní verze dokladu.",
+          "schema": { "$ref": "#/components/schemas/AnimalDocumentId" }
+        }
+      ],
+      "get": {
+        "tags": ["documents"],
+        "operationId": "getAnimalDocumentHistory",
+        "summary": "Historie verzí dokladu",
+        "description": "Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje. Všechny verze řady, do které `documentId` patří, nejstarší první. Posuzovatel dostane u zvířete i `owner` (jméno chovatele z projekce ověřených chovatelů, `null`, když ho projekce nezná); vlastníkovi se `owner` nevrací.",
+        "responses": {
+          "200": {
+            "description": "Verze řady.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnimalDocumentHistory"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/documents/{documentId}/file": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        },
+        {
+          "name": "documentId",
+          "in": "path",
+          "required": true,
+          "description": "ID konkrétní verze dokladu.",
+          "schema": { "$ref": "#/components/schemas/AnimalDocumentId" }
+        }
+      ],
+      "get": {
+        "tags": ["documents"],
+        "operationId": "downloadAnimalDocument",
+        "summary": "Stáhnout soubor verze",
+        "description": "Vlastník zvířete s ověřeným účtem, nebo posuzovatel (role `admin` | `owner`), který ověření ani vlastnictví nepotřebuje. Libovolná verze včetně historické, pod uloženým očištěným názvem.",
+        "responses": {
+          "200": {
+            "description": "Soubor ke stažení (`attachment`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`).",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment; filename=\"<ASCII>\"; filename*=UTF-8''<uložený název>`",
+                "schema": { "type": "string" }
+              },
+              "Content-Length": {
+                "schema": { "type": "integer", "minimum": 1 }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/pdf"
+                }
+              },
+              "image/jpeg": {
+                "schema": { "type": "string", "contentMediaType": "image/jpeg" }
+              },
+              "image/png": {
+                "schema": { "type": "string", "contentMediaType": "image/png" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/documents/{documentId}/versions": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        },
+        {
+          "name": "documentId",
+          "in": "path",
+          "required": true,
+          "description": "ID konkrétní verze dokladu.",
+          "schema": { "$ref": "#/components/schemas/AnimalDocumentId" }
+        }
+      ],
+      "post": {
+        "tags": ["documents"],
+        "operationId": "replaceRejectedAnimalDocument",
+        "summary": "Nová verze zamítnutého dokladu",
+        "description": "Jen vlastník zvířete s ověřeným účtem a jen nad aktuální verzí ve stavu `REJECTED`. Každou verzi lze nahradit jen jednou; druhý pokus vrátí 409 s aktuální verzí. Typ a zvíře se přebírají, původní soubor i rozhodnutí zůstávají.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceAnimalDocumentForm"
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "application/pdf, image/jpeg, image/png"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Nová aktuální verze `PENDING`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnimalDocument" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "`Only a rejected document can be replaced`, `Document version was already replaced`, `Documents changed concurrently; retry`, nebo `Animal is archived` (archivované zvíře).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnimalDocumentConflict"
+                }
+              }
+            }
+          },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/animals/{animalId}/documents/{documentId}/decision": {
+      "parameters": [
+        {
+          "name": "animalId",
+          "in": "path",
+          "required": true,
+          "description": "ID zvířete.",
+          "schema": { "$ref": "#/components/schemas/AnimalId" }
+        },
+        {
+          "name": "documentId",
+          "in": "path",
+          "required": true,
+          "description": "ID konkrétní verze dokladu.",
+          "schema": { "$ref": "#/components/schemas/AnimalDocumentId" }
+        }
+      ],
+      "post": {
+        "tags": ["document-review"],
+        "operationId": "decideAnimalDocument",
+        "summary": "Posoudit doklad",
+        "description": "Vyžaduje roli `admin` nebo `owner`. Rozhodnout lze jen aktuální verzi `PENDING` (atomicky); `REJECTED` vyžaduje `rejectionReason`. Rozhodnutí je konečné, druhý administrátor dostane 409 s uloženým výsledkem.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DecideAnimalDocument" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rozhodnutá verze.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnimalDocument" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/ReviewerForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "`Document already decided`, nebo `Document version is not current` (mezitím podána novější verze).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnimalDocumentConflict"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Tělo přesahuje limit – `{\"error\":\"Payload too large\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/document-reviews": {
+      "get": {
+        "tags": ["document-review"],
+        "operationId": "listDocumentReviews",
+        "summary": "Fronta dokladů k posouzení",
+        "description": "Vyžaduje roli `admin` nebo `owner`. Jen aktuální verze `PENDING`, nejdéle čekající první, nejvýše 500 položek, včetně údajů o zvířeti a jména chovatele (`animal.owner`, `null`, když ho projekce ověřených chovatelů nezná).",
+        "responses": {
+          "200": {
+            "description": "Doklady k posouzení.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DocumentReviewList" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/ReviewerForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/offers": {
+      "get": {
+        "tags": ["offers"],
+        "operationId": "listActiveOffers",
+        "summary": "Vyhledat aktivní nabídky",
+        "description": "Ověřený chovatel (US-05). Vrací pouze aktivní nabídky (`ACTIVE` k okamžiku požadavku) vlastníků, kteří jsou ověření chovatelé (projekce `verifiedBreeders`, filtr v databázi před stránkováním), s volitelným filtrováním podle druhu, plemene (vyžaduje odpovídající `species`), kraje a pohlaví. Stránkování přes kurzor `before=nextCursor`.",
+        "parameters": [
+          {
+            "name": "species",
+            "in": "query",
+            "required": false,
+            "description": "Filtr druhu.",
+            "schema": { "$ref": "#/components/schemas/AnimalSpecies" }
+          },
+          {
+            "name": "breedId",
+            "in": "query",
+            "required": false,
+            "description": "Filtr plemene; vyžaduje odpovídající `species`.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 160 }
+          },
+          {
+            "name": "regionId",
+            "in": "query",
+            "required": false,
+            "description": "Filtr kraje ČR.",
+            "schema": { "$ref": "#/components/schemas/RegionId" }
+          },
+          {
+            "name": "sex",
+            "in": "query",
+            "required": false,
+            "description": "Filtr pohlaví.",
+            "schema": { "$ref": "#/components/schemas/AnimalSex" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "$ref": "#/components/schemas/OfferId" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stránka aktivních nabídek.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OfferList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      },
+      "post": {
+        "tags": ["offers"],
+        "operationId": "createOffer",
+        "summary": "Vytvořit nabídku",
+        "description": "Vlastník zvířete s ověřeným účtem. Zvíře smí mít nejvýše jednu blokující (`SCHEDULED` nebo `ACTIVE`) nabídku; kontrola a zápis jsou jedna atomická operace. Chybějící `validFrom` znamená „ihned“ (počátek v minulosti je přijat jen s tolerancí 1 minuty), chybějící nebo `null` `validTo` „bez omezení“; `validTo` musí být po `validFrom`. Zpráva se ořízne, prázdná je `null`. Vlastník, stav ani audit se z těla nepřebírají.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateOffer" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Vytvořená nabídka (bez hlavičky `Location`).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Offer" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/AnimalNotFound" },
+          "409": {
+            "description": "`Animal already has an active offer` – `current` je blokující nabídka (chybí jen při opakovaném souběhu zápisu); `Animal is archived` – zvíře je archivované (bez `current`).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OfferConflict" }
+              }
+            }
+          },
+          "413": {
+            "description": "Tělo přesahuje limit – `{\"error\":\"Payload too large\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" },
+          "507": {
+            "description": "Historie nabídek zvířete dosáhla limitu velikosti – `{\"error\":\"Animal offer history is full\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/offers/mine": {
+      "get": {
+        "tags": ["offers"],
+        "operationId": "listMyOffers",
+        "summary": "Moje nabídky",
+        "description": "Všechny nabídky přihlášeného chovatele s ověřeným účtem včetně stažených a vypršelých. `SCHEDULED` a `ACTIVE` jsou nahoře, uvnitř skupiny nejnovější první. Stav se odvozuje z časů a stažení k okamžiku požadavku. `nextCursor` je zatím vždy `null`.",
+        "responses": {
+          "200": {
+            "description": "Nabídky chovatele.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MyOfferList" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/received": {
+      "get": {
+        "tags": ["offers"],
+        "operationId": "listReceivedInquiries",
+        "summary": "Přijaté poptávky",
+        "description": "Stránkovaný seznam poptávek k nabídkám přihlášeného ověřeného chovatele; řadí se od nejnovějších. `pendingCount` zahrnuje všechny čekající poptávky bez ohledu na stránku. Odesílatele označuje pouze boolean `senderVerified`; jméno, stanici ani kontakty nevrací. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky (1–100, výchozí 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Přijaté poptávky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ReceivedInquiryList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/sent": {
+      "get": {
+        "tags": ["offers"],
+        "operationId": "listSentInquiries",
+        "summary": "Odeslané poptávky",
+        "description": "Stránkovaný seznam poptávek přihlášeného ověřeného chovatele. PENDING jsou nahoře, ostatní od nejnovějších. Rozdělení na čekající a ostatní určuje první stránka a kurzor na ně odkazuje (platí 1 hodinu), takže vypršení, stažení ani rozhodnutí během procházení poptávku mezi stránkami nepřesune ani nezopakuje; zobrazený stav odpovídá času požadavku. Vypršený kurzor vrací `409`, seznam se pak načte znovu od první stránky. Řazení a omezení stránky probíhá v databázi. Zpráva není součástí seznamové projekce. Vypršení a jeho důvod se odvozují ze stavu nabídky bez zápisu.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Velikost stránky (1–100, výchozí 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Kurzor `nextCursor` z předchozí stránky.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Odeslané poptávky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiryList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "409": {
+            "description": "Kurzor vypršel nebo nepatří přihlášenému chovateli – `{\"error\":\"Inquiry list cursor expired; reload the first page\"}`. Seznam se načte znovu bez `before`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/received/{inquiryId}": {
+      "parameters": [
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getReceivedInquiry",
+        "summary": "Detail přijaté poptávky",
+        "description": "Detail dostupný pouze vlastníkovi nabídky. Odesílatel je popsán jen hodnotou `senderVerified`; osobní údaje ani kontakty se nevrací. Čtení stav nemění.",
+        "responses": {
+          "200": {
+            "description": "Detail přijaté poptávky.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivedInquiryDetail"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/InquiryNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/sent/{inquiryId}": {
+      "parameters": [
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getSentInquiryDetail",
+        "summary": "Detail odeslané poptávky",
+        "description": "Detail dostupný pouze odesílateli. Obsahuje aktuální údaje zvířete a nabídky, nikoli kontakty protistrany. Čtení stav nemění.",
+        "responses": {
+          "200": {
+            "description": "Detail odeslané poptávky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiryDetail" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/InquiryNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/offers/{offerId}": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getOfferDetail",
+        "summary": "Detail nabídky",
+        "description": "Ověřený chovatel (UC-06). Vlastník vidí svou nabídku v každém stavu, ostatní jen `ACTIVE` nabídku ověřeného vlastníka. Cizí ukončená (`EXPIRED`, `WITHDRAWN`) nabídka ověřeného vlastníka vrací `410` s kódem `OFFER_NOT_ACTIVE` bez dat nabídky i zvířete; cizí `SCHEDULED` nabídka a nabídka neověřeného vlastníka jsou `404` stejně jako neexistující nabídka. Údaje zvířete jsou aktuální (ne snapshot) včetně čipu a čísla průkazu původu. `verification` říká, zda má zvíře alespoň jednu aktuální schválenou verzi dokladu, a uvádí jejich typy; soubory dokladů, poptávky, vlastník ani kontakty se nevracejí. Fotografie nesou jen `id` a `isPrimary` v pořadí zvířete; URL skládá klient jako `/offers/{offerId}/photos/{photoId}/file` (s `?size=thumbnail|preview`). `canSendInquiry` je pravda u cizí nabídky, ke které čtenář nemá `PENDING` poptávku; jinak `inquiryUnavailableReason` říká proč (priorita `OWN_OFFER`, `INQUIRY_PENDING`).",
+        "responses": {
+          "200": {
+            "description": "Detail nabídky.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OfferDetail" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/OfferVisibilityNotFound" },
+          "410": { "$ref": "#/components/responses/OfferNotActive" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/offers/{offerId}/photos/{photoId}/file": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        },
+        {
+          "name": "photoId",
+          "in": "path",
+          "required": true,
+          "description": "ID fotografie.",
+          "schema": { "$ref": "#/components/schemas/AnimalPhotoId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getOfferPhotoFile",
+        "summary": "Soubor fotografie nabídky",
+        "description": "Ověřený chovatel; viditelnost se ověřuje při každém požadavku: vlastník vždy, ostatní jen u `ACTIVE` nabídky ověřeného vlastníka (fotografie ukončené cizí nabídky jsou `404`, ne `410`). Vždy JPEG zmenšenina bez metadat (EXIF, poloha GPS), bez `size` `preview`; originál ani jeho rozlišení se nevrací (vlastník ho čte přes `GET /animals/{animalId}/photos/{photoId}/file`). Název souboru v `Content-Disposition` je neutrální (`{photoId}.jpg`), původní název vlastníka se neprozrazuje.",
+        "parameters": [
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "`thumbnail` (delší strana nejvýše 800 px) pro karty a náhledy, `preview` (nejvýše 1920 px, výchozí) pro detail.",
+            "schema": { "type": "string", "enum": ["thumbnail", "preview"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fotografie k zobrazení (`inline`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`).",
+            "content": {
+              "image/jpeg": {
+                "schema": { "type": "string", "contentMediaType": "image/jpeg" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/OfferPhotoNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/offers/{offerId}/withdraw": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        }
+      ],
+      "post": {
+        "tags": ["offers"],
+        "operationId": "withdrawOffer",
+        "summary": "Stáhnout nabídku",
+        "description": "Jen vlastník s ověřeným účtem a jen nad blokující (`SCHEDULED` nebo `ACTIVE`) nabídkou; stažení je jeden atomický zápis a je nevratné. Tělo se nečte.",
+        "responses": {
+          "200": {
+            "description": "Stažená nabídka (`WITHDRAWN`, `canWithdraw: false`).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Offer" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/OfferNotFound" },
+          "409": {
+            "description": "`Offer cannot be withdrawn` – nabídka je už `WITHDRAWN` nebo `EXPIRED`; `current` nese její stav.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OfferConflict" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/offers/{offerId}/inquiries": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        }
+      ],
+      "post": {
+        "tags": ["offers"],
+        "operationId": "submitInquiry",
+        "summary": "Odeslat poptávku",
+        "description": "Ověřený chovatel odešle povinnou zprávu k aktivní cizí nabídce. Odesílatel se bere z přihlášení, vlastní nabídku nelze použít a stejný odesílatel nesmí mít k nabídce současně druhou PENDING poptávku. Kontrola a atomický zápis proběhnou společně. Odeslání kontakty nezpřístupní.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateInquiry" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Poptávka vytvořená ve stavu PENDING.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiry" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/OfferNotFound" },
+          "409": {
+            "description": "Nabídka již není aktivní nebo odesílatel už má PENDING poptávku.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "Tělo přesahuje limit – `{\"error\":\"Payload too large\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" },
+          "507": {
+            "description": "Historie nabídek zvířete dosáhla limitu velikosti – `{\"error\":\"Animal offer history is full\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/offers/{offerId}/inquiries/{inquiryId}/decision": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        },
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "patch": {
+        "tags": ["offers"],
+        "operationId": "decideInquiry",
+        "summary": "Rozhodnout o poptávce",
+        "description": "Vlastník aktivní nabídky s ověřeným účtem schválí (`APPROVED`, s povinným souhlasem `consent: true`) nebo zamítne (`REJECTED`) doručenou `PENDING` poptávku. Rozhodnutí je nevratné.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DecideInquiry" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Poptávka s uloženým rozhodnutím.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecideInquiryResponse"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/OfferNotFound" },
+          "409": {
+            "description": "O poptávce již bylo rozhodnuto.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "410": { "$ref": "#/components/responses/OfferNotActive" },
+          "413": {
+            "description": "Tělo přesahuje limit – `{\"error\":\"Payload too large\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/offers/{offerId}/inquiries/{inquiryId}": {
+      "parameters": [
+        {
+          "name": "offerId",
+          "in": "path",
+          "required": true,
+          "description": "ID nabídky.",
+          "schema": { "$ref": "#/components/schemas/OfferId" }
+        },
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getSentInquiry",
+        "summary": "Odeslaná poptávka (pro odesílatele)",
+        "description": "Ověřený chovatel načte potvrzení své odeslané poptávky (UC-07), i po ukončení nabídky. Jen odesílatel; cizí i neexistující poptávka je `404`. Stav je odvozený: `PENDING` poptávka stažené nebo vypršelé nabídky je `EXPIRED`. Po rozhodnutí použije odesílatel `GET /inquiries/sent/{inquiryId}`.",
+        "responses": {
+          "200": {
+            "description": "Odeslaná poptávka s nabídkou (jméno zvířete, kraj).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SentInquiry" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BreederForbidden" },
+          "404": { "$ref": "#/components/responses/InquiryNotFound" },
+          "409": {
+            "description": "Poptávka již byla rozhodnuta; pro zobrazení výsledku použijte `GET /inquiries/sent/{inquiryId}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/VerificationUnavailable" }
+        }
+      }
+    },
+    "/inquiries/{inquiryId}/contact": {
+      "parameters": [
+        {
+          "name": "inquiryId",
+          "in": "path",
+          "required": true,
+          "description": "ID poptávky.",
+          "schema": { "$ref": "#/components/schemas/InquiryId" }
+        }
+      ],
+      "get": {
+        "tags": ["offers"],
+        "operationId": "getInquiryContact",
+        "summary": "Kontakt protistrany schválené poptávky",
+        "description": "Účastník schválené poptávky (UC-10) dostane kontakt protistrany: odesílatel kontakt vlastníka nabídky (`role: OFFER_OWNER`), vlastník zvířete kontakt odesílatele (`role: REQUESTER`). Kontrola v pořadí 401 → 403 neověřený účet → 400 neplatné ID → 404 (poptávka neexistuje, nebo čtenář není účastník; obě odpovědi jsou totožné) → 409 neschválená poptávka (jen aktuální stav). Kontakt se čte při každém požadavku z aktuálního profilu v breeder-service; stav nabídky se nefiltruje, kontakt funguje i po ukončení nabídky nebo archivaci zvířete. Odpověď obsahuje jen jméno, příjmení, e-mail a název stanice; ID protistrany, číslo stanice, telefon ani adresu ne. Každá odpověď včetně 401 a 500 má `Cache-Control: no-store`. Operace nic nezapisuje.",
+        "responses": {
+          "200": {
+            "description": "Kontakt protistrany schválené poptávky.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContact" }
+              }
+            }
+          },
+          "400": {
+            "description": "Neplatné ID poptávky – `{\"error\":\"Invalid inquiry id\",\"code\":\"INVALID_INQUIRY_ID\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContactError" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": {
+            "description": "Účet čtenáře není ověřený – `{\"error\":\"Breeder is not verified\",\"code\":\"ACCOUNT_NOT_VERIFIED\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContactError" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "404": {
+            "description": "Poptávka neexistuje, nebo čtenář není její odesílatel ani vlastník zvířete; odpověď je v obou případech stejná – `{\"error\":\"Inquiry not found\",\"code\":\"INQUIRY_NOT_FOUND\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryContactError" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "409": {
+            "description": "Poptávka není schválená (`PENDING`, `REJECTED` nebo `EXPIRED`) – `{\"error\":\"Inquiry is not approved\",\"code\":\"INQUIRY_NOT_APPROVED\",\"status\":\"PENDING\"}`.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InquiryNotApproved" }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": {
+            "description": "Ověření čtenáře nelze zjistit (`{\"error\":\"Breeder verification unavailable\"}`), nebo breeder-service kontakt nevrátila (`{\"error\":\"Contact unavailable\",\"code\":\"CONTACT_UNAVAILABLE\"}`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/Error" },
+                    { "$ref": "#/components/schemas/InquiryContactError" }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Vždy `no-store`: odpověď nesmí zůstat v žádné cache.",
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AnimalId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+      "AnimalSpecies": { "type": "string", "enum": ["dog", "horse"] },
+      "AnimalSex": { "type": "string", "enum": ["male", "female"] },
+      "AnimalPhotoId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+      "AnimalPhoto": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/AnimalPhotoId" },
+          "fileName": { "type": "string", "minLength": 1, "maxLength": 150 },
+          "contentType": {
+            "type": "string",
+            "enum": ["image/jpeg", "image/png"]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "isPrimary": { "type": "boolean" }
+        },
+        "required": ["id", "fileName", "contentType", "size", "isPrimary"],
+        "additionalProperties": false
+      },
+      "AnimalPhotoList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AnimalPhoto" }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "Animal": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/AnimalId" },
+          "ownerUserId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+          "breedId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "sex": { "$ref": "#/components/schemas/AnimalSex" },
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "coatColor": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 60 },
+              { "type": "null" }
+            ]
+          },
+          "weightKg": {
+            "anyOf": [
+              { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "city": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 120 },
+              { "type": "null" }
+            ]
+          },
+          "pedigreeNumber": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 60 },
+              { "type": "null" }
+            ]
+          },
+          "microchipNumber": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 64 },
+              { "type": "null" }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "photos": {
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AnimalPhoto" }
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "documentsState": {
+            "$ref": "#/components/schemas/AnimalDocumentsState"
+          },
+          "active": { "type": "boolean" }
+        },
+        "required": [
+          "id",
+          "ownerUserId",
+          "name",
+          "species",
+          "breedId",
+          "sex",
+          "birthDate",
+          "coatColor",
+          "weightKg",
+          "city",
+          "pedigreeNumber",
+          "microchipNumber",
+          "description",
+          "photos",
+          "createdAt",
+          "updatedAt",
+          "documentsState",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "AnimalList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Animal" }
+          },
+          "nextCursor": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/AnimalId" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "CreateAnimal": {
+        "type": "object",
+        "properties": {
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "coatColor": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 60 },
+              { "type": "null" }
+            ]
+          },
+          "weightKg": {
+            "anyOf": [
+              { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "city": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 120 },
+              { "type": "null" }
+            ]
+          },
+          "pedigreeNumber": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 60 },
+              { "type": "null" }
+            ]
+          },
+          "microchipNumber": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 64 },
+              { "type": "null" }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+          "breedId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "sex": { "$ref": "#/components/schemas/AnimalSex" },
+          "primaryUploadIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          }
+        },
+        "required": ["name", "species", "breedId", "sex"],
+        "additionalProperties": false
+      },
+      "UpdateAnimal": {
+        "type": "object",
+        "properties": {
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "coatColor": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 60 },
+              { "type": "null" }
+            ]
+          },
+          "weightKg": {
+            "anyOf": [
+              { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "city": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 120 },
+              { "type": "null" }
+            ]
+          },
+          "pedigreeNumber": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 60 },
+              { "type": "null" }
+            ]
+          },
+          "microchipNumber": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 64 },
+              { "type": "null" }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+          "breedId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "sex": { "$ref": "#/components/schemas/AnimalSex" },
+          "removePhotoIds": {
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AnimalPhotoId" }
+          },
+          "primaryPhotoId": { "$ref": "#/components/schemas/AnimalPhotoId" },
+          "primaryUploadIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateAnimalForm": {
+        "type": "object",
+        "properties": {
+          "animal": { "$ref": "#/components/schemas/CreateAnimal" },
+          "photos": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentMediaType": "application/octet-stream"
+            },
+            "description": "JPEG nebo PNG (typ se ověřuje podle obsahu, ne podle přípony či hlavičky), nejvýše 10 MiB na soubor. Zvíře má nejvýše 10 fotografií. Pořadí určuje `primaryUploadIndex` i pořadí ve výsledném seznamu."
+          }
+        },
+        "required": ["animal"],
+        "additionalProperties": false
+      },
+      "UpdateAnimalForm": {
+        "type": "object",
+        "properties": {
+          "animal": { "$ref": "#/components/schemas/UpdateAnimal" },
+          "photos": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentMediaType": "application/octet-stream"
+            },
+            "description": "JPEG nebo PNG (typ se ověřuje podle obsahu, ne podle přípony či hlavičky), nejvýše 10 MiB na soubor. Zvíře má nejvýše 10 fotografií. Pořadí určuje `primaryUploadIndex` i pořadí ve výsledném seznamu."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BreedCatalog": {
+        "type": "object",
+        "properties": {
+          "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+          "breeds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["species", "breeds"],
+        "additionalProperties": false
+      },
+      "AnimalDocumentId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+      "AnimalDocumentType": {
+        "type": "string",
+        "enum": ["PEDIGREE", "HEALTH_RESULTS", "BREEDING_APPROVAL"]
+      },
+      "AssessmentStatus": {
+        "type": "string",
+        "enum": ["PENDING", "APPROVED", "REJECTED"]
+      },
+      "AnimalDocumentsState": {
+        "type": "string",
+        "enum": ["NOT_SUBMITTED", "PENDING", "APPROVED", "REJECTED"]
+      },
+      "AnimalDocumentFile": {
+        "type": "object",
+        "properties": {
+          "fileName": { "type": "string", "minLength": 1, "maxLength": 150 },
+          "contentType": {
+            "type": "string",
+            "enum": ["application/pdf", "image/jpeg", "image/png"]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["fileName", "contentType", "size"],
+        "additionalProperties": false
+      },
+      "AnimalDocument": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/AnimalDocumentId" },
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "documentType": { "$ref": "#/components/schemas/AnimalDocumentType" },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "previousDocumentId": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/AnimalDocumentId" },
+              { "type": "null" }
+            ]
+          },
+          "isCurrent": { "type": "boolean" },
+          "file": { "$ref": "#/components/schemas/AnimalDocumentFile" },
+          "assessmentStatus": {
+            "$ref": "#/components/schemas/AssessmentStatus"
+          },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "reviewedBy": { "type": ["string", "null"] },
+          "reviewedAt": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "rejectionReason": { "type": ["string", "null"] }
+        },
+        "required": [
+          "id",
+          "animalId",
+          "documentType",
+          "versionNumber",
+          "previousDocumentId",
+          "isCurrent",
+          "file",
+          "assessmentStatus",
+          "submittedAt",
+          "reviewedBy",
+          "reviewedAt",
+          "rejectionReason"
+        ],
+        "additionalProperties": false
+      },
+      "AnimalDocumentList": {
+        "type": "object",
+        "properties": {
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "documentsState": {
+            "$ref": "#/components/schemas/AnimalDocumentsState"
+          },
+          "documents": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AnimalDocument" }
+          }
+        },
+        "required": ["animalId", "documentsState", "documents"],
+        "additionalProperties": false
+      },
+      "DocumentAnimal": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/AnimalId" },
+          "ownerUserId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+          "breedId": { "type": "string" },
+          "sex": { "$ref": "#/components/schemas/AnimalSex" },
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "coatColor": { "type": ["string", "null"] },
+          "weightKg": { "type": ["number", "null"] },
+          "city": { "type": ["string", "null"] },
+          "pedigreeNumber": { "type": ["string", "null"] },
+          "microchipNumber": { "type": ["string", "null"] },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "firstName": { "type": "string" },
+                  "lastName": { "type": "string" }
+                },
+                "required": ["firstName", "lastName"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "ownerUserId",
+          "name",
+          "species",
+          "breedId",
+          "sex",
+          "birthDate",
+          "coatColor",
+          "weightKg",
+          "city",
+          "pedigreeNumber",
+          "microchipNumber"
+        ],
+        "additionalProperties": false
+      },
+      "AnimalDocumentHistory": {
+        "type": "object",
+        "properties": {
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "animal": { "$ref": "#/components/schemas/DocumentAnimal" },
+          "documentType": { "$ref": "#/components/schemas/AnimalDocumentType" },
+          "versions": {
+            "minItems": 1,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AnimalDocument" }
+          }
+        },
+        "required": ["animalId", "animal", "documentType", "versions"],
+        "additionalProperties": false
+      },
+      "DecideAnimalDocument": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "const": "APPROVED" }
+            },
+            "required": ["decision"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "const": "REJECTED" },
+              "rejectionReason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": ["decision", "rejectionReason"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DocumentReview": {
+        "type": "object",
+        "properties": {
+          "document": { "$ref": "#/components/schemas/AnimalDocument" },
+          "animal": { "$ref": "#/components/schemas/DocumentAnimal" }
+        },
+        "required": ["document", "animal"],
+        "additionalProperties": false
+      },
+      "DocumentReviewList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DocumentReview" }
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
+      "SubmitAnimalDocumentsForm": {
+        "type": "object",
+        "properties": {
+          "documentTypes": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AnimalDocumentType" },
+            "description": "Typ i-tého souboru v `files` (stejné pořadí a počet). Stejný typ lze uvést vícekrát."
+          },
+          "files": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentMediaType": "application/octet-stream"
+            },
+            "description": "PDF, JPEG nebo PNG (typ se ověřuje podle obsahu, ne podle přípony či hlavičky), nejvýše 10 MiB."
+          }
+        },
+        "required": ["documentTypes", "files"],
+        "additionalProperties": false
+      },
+      "ReplaceAnimalDocumentForm": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "PDF, JPEG nebo PNG (typ se ověřuje podle obsahu, ne podle přípony či hlavičky), nejvýše 10 MiB.",
+            "contentMediaType": "application/octet-stream"
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "AnimalDocumentConflict": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "Only a rejected document can be replaced",
+              "Document version was already replaced",
+              "Document already decided",
+              "Document version is not current",
+              "Documents changed concurrently; retry"
+            ],
+            "description": "Důvod konfliktu. `current` (aktuální verze téže řady) chybí jen u `Documents changed concurrently; retry`."
+          },
+          "current": { "$ref": "#/components/schemas/AnimalDocument" }
+        },
+        "required": ["error"],
+        "additionalProperties": false
+      },
+      "RegionId": {
+        "type": "string",
+        "enum": [
+          "praha",
+          "stredocesky",
+          "jihocesky",
+          "plzensky",
+          "karlovarsky",
+          "ustecky",
+          "liberecky",
+          "kralovehradecky",
+          "pardubicky",
+          "vysocina",
+          "jihomoravsky",
+          "olomoucky",
+          "zlinsky",
+          "moravskoslezsky"
+        ]
+      },
+      "OfferId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+      "OfferStatus": {
+        "type": "string",
+        "enum": ["SCHEDULED", "ACTIVE", "WITHDRAWN", "EXPIRED"]
+      },
+      "CreateOffer": {
+        "type": "object",
+        "properties": {
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "regionId": { "$ref": "#/components/schemas/RegionId" },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validTo": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              { "type": "string", "maxLength": 1000 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["animalId", "regionId"],
+        "additionalProperties": false
+      },
+      "Offer": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/OfferId" },
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "regionId": { "$ref": "#/components/schemas/RegionId" },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validTo": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": ["string", "null"] },
+          "status": { "$ref": "#/components/schemas/OfferStatus" },
+          "canWithdraw": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": [
+          "id",
+          "animalId",
+          "regionId",
+          "validFrom",
+          "validTo",
+          "message",
+          "status",
+          "canWithdraw",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "MyOffer": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/OfferId" },
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "regionId": { "$ref": "#/components/schemas/RegionId" },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validTo": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": ["string", "null"] },
+          "status": { "$ref": "#/components/schemas/OfferStatus" },
+          "canWithdraw": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/AnimalId" },
+              "name": { "type": "string" },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string" }
+            },
+            "required": ["id", "name", "species", "breedId"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "animalId",
+          "regionId",
+          "validFrom",
+          "validTo",
+          "message",
+          "status",
+          "canWithdraw",
+          "createdAt",
+          "animal"
+        ],
+        "additionalProperties": false
+      },
+      "MyOfferList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MyOffer" }
+          },
+          "nextCursor": { "type": "null" }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "OfferListItem": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/OfferId" },
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "regionId": { "$ref": "#/components/schemas/RegionId" },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validTo": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": ["string", "null"] },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string", "minLength": 1, "maxLength": 160 },
+              "sex": { "$ref": "#/components/schemas/AnimalSex" },
+              "birthDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "city": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 120 },
+                  { "type": "null" }
+                ]
+              },
+              "primaryPhotoId": {
+                "anyOf": [
+                  { "$ref": "#/components/schemas/AnimalPhotoId" },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "species",
+              "breedId",
+              "sex",
+              "birthDate",
+              "city",
+              "primaryPhotoId"
+            ],
+            "additionalProperties": false
+          },
+          "verification": {
+            "type": "object",
+            "properties": {
+              "verified": { "type": "boolean" },
+              "documentTypes": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/AnimalDocumentType" }
+              }
+            },
+            "required": ["verified", "documentTypes"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "animalId",
+          "regionId",
+          "validFrom",
+          "validTo",
+          "message",
+          "animal",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "OfferList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OfferListItem" }
+          },
+          "nextCursor": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/OfferId" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "InquiryUnavailableReason": {
+        "type": "string",
+        "enum": ["OWN_OFFER", "INQUIRY_PENDING"]
+      },
+      "InquiryRecordStatus": {
+        "type": "string",
+        "enum": ["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
+      },
+      "InquiryExpiryReason": {
+        "type": "string",
+        "enum": ["OFFER_WITHDRAWN", "OFFER_EXPIRED"]
+      },
+      "OfferDetail": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/OfferId" },
+          "animalId": { "$ref": "#/components/schemas/AnimalId" },
+          "regionId": { "$ref": "#/components/schemas/RegionId" },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validTo": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": ["string", "null"] },
+          "status": { "$ref": "#/components/schemas/OfferStatus" },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string", "minLength": 1, "maxLength": 160 },
+              "sex": { "$ref": "#/components/schemas/AnimalSex" },
+              "birthDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "coatColor": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 60 },
+                  { "type": "null" }
+                ]
+              },
+              "weightKg": {
+                "anyOf": [
+                  { "type": "number", "exclusiveMinimum": 0, "maximum": 2000 },
+                  { "type": "null" }
+                ]
+              },
+              "city": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 120 },
+                  { "type": "null" }
+                ]
+              },
+              "pedigreeNumber": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 60 },
+                  { "type": "null" }
+                ]
+              },
+              "microchipNumber": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 64 },
+                  { "type": "null" }
+                ]
+              },
+              "description": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 2000 },
+                  { "type": "null" }
+                ]
+              },
+              "photos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "$ref": "#/components/schemas/AnimalPhotoId" },
+                    "isPrimary": { "type": "boolean" }
+                  },
+                  "required": ["id", "isPrimary"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "species",
+              "breedId",
+              "sex",
+              "birthDate",
+              "coatColor",
+              "weightKg",
+              "city",
+              "pedigreeNumber",
+              "microchipNumber",
+              "description",
+              "photos"
+            ],
+            "additionalProperties": false
+          },
+          "verification": {
+            "type": "object",
+            "properties": {
+              "verified": { "type": "boolean" },
+              "documentTypes": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/AnimalDocumentType" }
+              }
+            },
+            "required": ["verified", "documentTypes"],
+            "additionalProperties": false
+          },
+          "canSendInquiry": { "type": "boolean" },
+          "inquiryUnavailableReason": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/InquiryUnavailableReason" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "animalId",
+          "regionId",
+          "validFrom",
+          "validTo",
+          "message",
+          "status",
+          "animal",
+          "verification",
+          "canSendInquiry",
+          "inquiryUnavailableReason"
+        ],
+        "additionalProperties": false
+      },
+      "OfferConflict": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "Animal already has an active offer",
+              "Offer cannot be withdrawn"
+            ],
+            "description": "Důvod konfliktu. `current` (blokující nebo stahovaná nabídka) chybí jen při opakovaném souběhu zápisu."
+          },
+          "current": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "status": { "$ref": "#/components/schemas/OfferStatus" }
+            },
+            "required": ["id", "status"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["error"],
+        "additionalProperties": false
+      },
+      "CreateInquiry": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        },
+        "required": ["message"],
+        "additionalProperties": false
+      },
+      "InquiryId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+      "SentInquiry": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "animalName": { "type": "string" },
+          "regionId": { "$ref": "#/components/schemas/RegionId" },
+          "message": { "type": "string" },
+          "status": { "type": "string", "enum": ["PENDING", "EXPIRED"] },
+          "submittedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": [
+          "id",
+          "offerId",
+          "animalName",
+          "regionId",
+          "message",
+          "status",
+          "submittedAt"
+        ],
+        "additionalProperties": false
+      },
+      "InquiryCounterpartyRole": {
+        "type": "string",
+        "enum": ["OFFER_OWNER", "REQUESTER"]
+      },
+      "InquiryContact": {
+        "type": "object",
+        "properties": {
+          "inquiry": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/InquiryId" },
+              "status": { "type": "string", "const": "APPROVED" },
+              "submittedAt": { "type": "string", "format": "date-time" },
+              "decidedAt": {
+                "anyOf": [
+                  { "type": "string", "format": "date-time" },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": ["id", "status", "submittedAt", "decidedAt"],
+            "additionalProperties": false
+          },
+          "offer": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "regionId": { "$ref": "#/components/schemas/RegionId" }
+            },
+            "required": ["id", "regionId"],
+            "additionalProperties": false
+          },
+          "animal": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } },
+            "required": ["name"],
+            "additionalProperties": false
+          },
+          "counterparty": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "$ref": "#/components/schemas/InquiryCounterpartyRole"
+              },
+              "firstName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "lastName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "emailAddress": {
+                "type": "string",
+                "maxLength": 254,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "breedingStationName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 150
+              }
+            },
+            "required": [
+              "role",
+              "firstName",
+              "lastName",
+              "emailAddress",
+              "breedingStationName"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["inquiry", "offer", "animal", "counterparty"],
+        "additionalProperties": false
+      },
+      "InquiryContactError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "Breeder is not verified",
+              "Invalid inquiry id",
+              "Inquiry not found",
+              "Contact unavailable"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "ACCOUNT_NOT_VERIFIED",
+              "INVALID_INQUIRY_ID",
+              "INQUIRY_NOT_FOUND",
+              "CONTACT_UNAVAILABLE"
+            ]
+          }
+        },
+        "required": ["error", "code"],
+        "additionalProperties": false
+      },
+      "InquiryNotApproved": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "const": "Inquiry is not approved" },
+          "code": { "type": "string", "const": "INQUIRY_NOT_APPROVED" },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "REJECTED", "EXPIRED"],
+            "description": "Aktuální (odvozený) stav poptávky; jiná data poptávky odpověď nenese."
+          }
+        },
+        "required": ["error", "code", "status"],
+        "additionalProperties": false
+      },
+      "ReceivedInquiryList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/InquiryId" },
+                "offerId": { "$ref": "#/components/schemas/OfferId" },
+                "status": {
+                  "$ref": "#/components/schemas/InquiryRecordStatus"
+                },
+                "submittedAt": { "type": "string", "format": "date-time" },
+                "expiredReason": {
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/InquiryExpiryReason" },
+                    { "type": "null" }
+                  ]
+                },
+                "animalName": { "type": "string" },
+                "regionId": { "$ref": "#/components/schemas/RegionId" },
+                "senderVerified": { "type": "boolean" }
+              },
+              "required": [
+                "id",
+                "offerId",
+                "status",
+                "submittedAt",
+                "expiredReason",
+                "animalName",
+                "regionId",
+                "senderVerified"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "nextCursor": { "type": ["string", "null"] }
+        },
+        "required": ["items", "pendingCount", "nextCursor"],
+        "additionalProperties": false
+      },
+      "SentInquiryList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/InquiryId" },
+                "offerId": { "$ref": "#/components/schemas/OfferId" },
+                "status": {
+                  "$ref": "#/components/schemas/InquiryRecordStatus"
+                },
+                "submittedAt": { "type": "string", "format": "date-time" },
+                "expiredReason": {
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/InquiryExpiryReason" },
+                    { "type": "null" }
+                  ]
+                },
+                "animal": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+                    "breedId": { "type": "string" }
+                  },
+                  "required": ["name", "species", "breedId"],
+                  "additionalProperties": false
+                },
+                "regionId": { "$ref": "#/components/schemas/RegionId" }
+              },
+              "required": [
+                "id",
+                "offerId",
+                "status",
+                "submittedAt",
+                "expiredReason",
+                "animal",
+                "regionId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": { "type": ["string", "null"] }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "ReceivedInquiryDetail": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "status": { "$ref": "#/components/schemas/InquiryRecordStatus" },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "expiredReason": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/InquiryExpiryReason" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": "string" },
+          "decidedAt": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string" }
+            },
+            "required": ["name", "species", "breedId"],
+            "additionalProperties": false
+          },
+          "offer": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "animalId": { "$ref": "#/components/schemas/AnimalId" },
+              "regionId": { "$ref": "#/components/schemas/RegionId" },
+              "validFrom": { "type": "string", "format": "date-time" },
+              "validTo": {
+                "anyOf": [
+                  { "type": "string", "format": "date-time" },
+                  { "type": "null" }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["SCHEDULED", "ACTIVE", "WITHDRAWN", "EXPIRED"]
+              }
+            },
+            "required": [
+              "id",
+              "animalId",
+              "regionId",
+              "validFrom",
+              "validTo",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "senderVerified": { "type": "boolean" }
+        },
+        "required": [
+          "id",
+          "offerId",
+          "status",
+          "submittedAt",
+          "expiredReason",
+          "message",
+          "decidedAt",
+          "animal",
+          "offer",
+          "senderVerified"
+        ],
+        "additionalProperties": false
+      },
+      "SentInquiryDetail": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "status": { "$ref": "#/components/schemas/InquiryRecordStatus" },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "expiredReason": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/InquiryExpiryReason" },
+              { "type": "null" }
+            ]
+          },
+          "message": { "type": "string" },
+          "decidedAt": {
+            "anyOf": [
+              { "type": "string", "format": "date-time" },
+              { "type": "null" }
+            ]
+          },
+          "animal": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "species": { "$ref": "#/components/schemas/AnimalSpecies" },
+              "breedId": { "type": "string" }
+            },
+            "required": ["name", "species", "breedId"],
+            "additionalProperties": false
+          },
+          "offer": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/OfferId" },
+              "animalId": { "$ref": "#/components/schemas/AnimalId" },
+              "regionId": { "$ref": "#/components/schemas/RegionId" },
+              "validFrom": { "type": "string", "format": "date-time" },
+              "validTo": {
+                "anyOf": [
+                  { "type": "string", "format": "date-time" },
+                  { "type": "null" }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["SCHEDULED", "ACTIVE", "WITHDRAWN", "EXPIRED"]
+              }
+            },
+            "required": [
+              "id",
+              "animalId",
+              "regionId",
+              "validFrom",
+              "validTo",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "offerId",
+          "status",
+          "submittedAt",
+          "expiredReason",
+          "message",
+          "decidedAt",
+          "animal",
+          "offer"
+        ],
+        "additionalProperties": false
+      },
+      "OfferNotActive": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "const": "Offer is no longer active" },
+          "code": { "type": "string", "const": "OFFER_NOT_ACTIVE" }
+        },
+        "required": ["error", "code"],
+        "additionalProperties": false
+      },
+      "ServiceHealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "const": "ok" },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-service$"
+          }
+        },
+        "required": ["status", "service"],
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "properties": { "error": { "type": "string" } },
+        "required": ["error"],
+        "additionalProperties": false
+      },
+      "ValidationError": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "const": "Validation failed" },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": { "type": "string" },
+                "path": {
+                  "type": "array",
+                  "items": { "type": ["string", "number"] }
+                },
+                "message": { "type": "string" }
+              },
+              "required": ["code", "path", "message"],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": ["error", "issues"],
+        "additionalProperties": false
+      },
+      "DecideInquiry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "const": "APPROVED" },
+              "consent": { "type": "boolean", "const": true }
+            },
+            "required": ["decision", "consent"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "const": "REJECTED" }
+            },
+            "required": ["decision"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DecideInquiryResponse": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/InquiryId" },
+          "offerId": { "$ref": "#/components/schemas/OfferId" },
+          "status": { "type": "string", "enum": ["APPROVED", "REJECTED"] },
+          "decidedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "offerId", "status", "decidedAt"],
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Neplatné ID, tělo nebo dotaz (`Validation failed`), případně nečitelný multipart (`{\"error\":\"Invalid upload\"}`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                { "$ref": "#/components/schemas/ValidationError" },
+                { "$ref": "#/components/schemas/Error" }
+              ]
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Chybí platná identita (`x-anico-identity`) – `{\"error\":\"Authentication required\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "BreederForbidden": {
+        "description": "Chovatel nemá ověřený účet (UC-01) – `{\"error\":\"Breeder is not verified\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "ReviewerForbidden": {
+        "description": "Identita nemá roli `admin` ani `owner` – `{\"error\":\"Insufficient permissions\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Zvíře, fotografie nebo doklad neexistuje, nebo patří jinému chovateli – `{\"error\":\"Animal not found\"}` / `{\"error\":\"Photo not found\"}` / `{\"error\":\"Document not found\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "AnimalNotFound": {
+        "description": "Zvíře neexistuje, nebo patří jinému chovateli – `{\"error\":\"Animal not found\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "OfferNotFound": {
+        "description": "Nabídka neexistuje, nebo patří jinému chovateli – `{\"error\":\"Offer not found\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "OfferVisibilityNotFound": {
+        "description": "Nabídka neexistuje, nebo ji čtenář nesmí vidět (cizí `SCHEDULED` nabídka nebo nabídka vlastníka, který není ověřený chovatel) – `{\"error\":\"Offer not found\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "OfferNotActive": {
+        "description": "Cizí nabídka ověřeného vlastníka skončila (`EXPIRED` nebo `WITHDRAWN`); odpověď nenese žádná data nabídky ani zvířete a poptávku nelze odeslat – `{\"error\":\"Offer is no longer active\",\"code\":\"OFFER_NOT_ACTIVE\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/OfferNotActive" }
+          }
+        }
+      },
+      "OfferPhotoNotFound": {
+        "description": "Nabídka neexistuje, nebo ji čtenář nesmí vidět – cizí nabídka, která není `ACTIVE`, nebo nabídka neověřeného vlastníka (`{\"error\":\"Offer not found\"}`), případně nabídnuté zvíře takovou fotografii nemá (`{\"error\":\"Photo not found\"}`).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "InquiryNotFound": {
+        "description": "Poptávka neexistuje nebo ji čtenář nesmí zobrazit – `{\"error\":\"Inquiry not found\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "Soubor je větší než 10 MiB, nebo JSON tělo překračuje limit – `{\"error\":\"Payload too large\"}`. Nic se neuloží.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "description": "Obsah souboru není PDF, JPEG ani PNG – `{\"error\":\"Document must be a PDF, JPEG or PNG file\"}`. Nic se neuloží.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "PhotoUnsupportedMediaType": {
+        "description": "Obsah fotografie není JPEG ani PNG – `{\"error\":\"Photo must be a JPEG or PNG file\"}`. Nic se neuloží.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "VerificationUnavailable": {
+        "description": "Stav ověření chovatele nelze zjistit (breeder-service nedostupná) – `{\"error\":\"Breeder verification unavailable\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Neočekávaná chyba – `{\"error\":\"Internal server error\"}`.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "identity": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-anico-identity",
+        "description": "Krátkodobý podepsaný token identity. Doplňuje ho gateway, v lokálním vývoji vývojový most; klient ho nikdy nevkládá."
+      }
+    }
+  },
+  "security": [{ "identity": [] }]
+}

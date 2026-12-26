@@ -1,0 +1,37 @@
+name: External health
+# Kontrola veřejné adresy mimo VPS (DNS, Cloudflare, tunel, Traefik, služby).
+# Vypnutá, dokud správce nenastaví repo proměnnou PROD_HEALTH_ORIGIN=https://anico.online.
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: external-health
+  cancel-in-progress: true
+jobs:
+  check:
+    if: vars.PROD_HEALTH_ORIGIN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require healthy public HTTPS endpoints
+        env:
+          ORIGIN: ${{ vars.PROD_HEALTH_ORIGIN }}
+        run: |
+          if [ "$ORIGIN" != 'https://anico.online' ]; then
+            echo '::error::PROD_HEALTH_ORIGIN must be https://anico.online'
+            exit 1
+          fi
+          failed=0
+          for path in / /api/auth/providers /api/animal/ready /api/breeder/ready; do
+            if curl --fail --silent --show-error --output /dev/null --proto '=https' \
+              --connect-timeout 10 --max-time 20 --retry 3 --retry-delay 10 --retry-all-errors \
+              "$ORIGIN$path"; then
+              echo "OK $path"
+            else
+              echo "::error::Public check failed: $path"
+              failed=1
+            fi
+          done
+          exit "$failed"
