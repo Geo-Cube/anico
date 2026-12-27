@@ -43,20 +43,18 @@
       ansible.builtin.assert:
         that: anico_deploy_image.stdout == (lookup('file', playbook_dir + '/../coolify.json') | from_json).images.coolify
   tasks:
-    # Coolify by místo chybějícího seznamu adres proxy založil prázdnou složku a zapamatoval si ji.
-    - name: Require configured verification stream, consumer, runtime secrets and proxy trust
+    - name: Require configured verification stream, consumer and runtime secrets
       ansible.builtin.stat:
         path: '{{ item }}'
       loop:
         - '/srv/anico/{{ anico_environment_name }}/events/verification-ready.json'
         - '/srv/anico/{{ anico_environment_name }}/applications/secrets/breeder-verification-broker.json'
         - '/srv/anico/{{ anico_environment_name }}/applications/secrets/animal-verification-broker.json'
-        - '/srv/anico/{{ anico_environment_name }}/auth/trusted-proxy-cidrs'
       register: anico_verification_files
-    - name: Refuse deployment before events and auth provisioning
+    - name: Refuse deployment before events provisioning
       ansible.builtin.assert:
         that: item.stat.exists and item.stat.isreg
-        fail_msg: Deploy events and auth of this environment with administrator approval before configuring services.
+        fail_msg: Deploy events of this environment with administrator approval before configuring services.
       loop: '{{ anico_verification_files.results }}'
     - name: Verify durable stream and consumer before configuring service releases
       ansible.builtin.command:
@@ -74,6 +72,10 @@
       become: false
       changed_when: false
       no_log: true
+    # Coolify by místo chybějícího souboru založil prázdnou složku a zapamatoval si ji.
+    # Celý dev-auth.yml tu být nemůže: gateway devu potřebuje UUID služby, která vzniká až níže.
+    - name: Prepare the trusted proxy addresses before Coolify binds the file
+      ansible.builtin.import_tasks: tasks/proxy-trust.yml
     - name: Prepare private application secret directory
       ansible.builtin.file:
         path: '/srv/anico/{{ anico_environment_name }}/applications/secrets'

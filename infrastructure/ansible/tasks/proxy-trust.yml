@@ -1,0 +1,59 @@
+# Seznam důvěryhodných proxy pro auth. Nezávisí na službě v Coolify ani na secrets, proto ho může
+# připravit i její založení; složku auth zakládá dev-events.yml.
+- name: Find the managed tunnel identity
+  ansible.builtin.command:
+    argv:
+      [
+        docker,
+        ps,
+        -q,
+        --filter,
+        label=com.anico.role=tunnel,
+        --filter,
+        label=com.anico.managed-by=ansible,
+      ]
+  register: anico_auth_tunnel
+  changed_when: false
+  check_mode: false
+- name: Require one managed tunnel before configuring proxy trust
+  ansible.builtin.assert:
+    that: anico_auth_tunnel.stdout_lines | length == 1
+- name: Inspect only the network addresses of the trusted proxy identities
+  ansible.builtin.command:
+    argv:
+      [
+        docker,
+        inspect,
+        --format,
+        '{{ "{{json .NetworkSettings.Networks}}" }}',
+        '{{ item }}',
+      ]
+  loop: ['coolify-proxy', '{{ anico_auth_tunnel.stdout_lines[0] }}']
+  register: anico_auth_proxy_networks
+  changed_when: false
+  check_mode: false
+- name: Require an address for each trusted proxy identity
+  ansible.builtin.assert:
+    that: >-
+      ((item.stdout | from_json | dict2items | map(attribute="value.IPAddress") | reject("equalto", "") | list | length) +
+      (item.stdout | from_json | dict2items | map(attribute="value.GlobalIPv6Address") | reject("equalto", "") | list | length)) > 0
+  loop: '{{ anico_auth_proxy_networks.results }}'
+- name: Require the proxy in the dedicated production gateway network
+  ansible.builtin.assert:
+    that: "'anico-prod-gateway' in (anico_auth_proxy_networks.results[0].stdout | from_json)"
+    fail_msg: Apply deploy:coolify first; it attaches the shared proxy to the production networks.
+  when: anico_environment_name == 'prod'
+- name: Collect exact trusted proxy host addresses
+  ansible.builtin.set_fact:
+    anico_auth_proxy_v4: '{{ anico_auth_proxy_networks.results | map(attribute="stdout") | map("from_json") | map("dict2items") | flatten | map(attribute="value.IPAddress") | reject("equalto", "") | unique | list }}'
+    anico_auth_proxy_v6: '{{ anico_auth_proxy_networks.results | map(attribute="stdout") | map("from_json") | map("dict2items") | flatten | map(attribute="value.GlobalIPv6Address") | reject("equalto", "") | unique | list }}'
+- name: Refuse empty proxy trust
+  ansible.builtin.assert:
+    that: (anico_auth_proxy_v4 | length) + (anico_auth_proxy_v6 | length) >= 2
+- name: Install nonsecret exact proxy allowlist for the next auth release
+  ansible.builtin.copy:
+    content: '{{ ((anico_auth_proxy_v4 | map("regex_replace", "$", "/32") | list) + (anico_auth_proxy_v6 | map("regex_replace", "$", "/128") | list)) | join(",") }}'
+    dest: '/srv/anico/{{ anico_environment_name }}/auth/trusted-proxy-cidrs'
+    owner: root
+    group: root
+    mode: '0444'

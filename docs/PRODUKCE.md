@@ -113,7 +113,7 @@ npm run deploy:dev-auth -w @anico/infrastructure -- --extra-vars anico_target=pr
 npm run configure:dev-deployment -w @anico/infrastructure -- --extra-vars '{"anico_target":"prod","anico_deploy_start":true}'
 ```
 
-Pořadí dodrž: bez souboru `trusted-proxy-cidrs` z prvního příkazu založení služby v Coolify skončí chybou.
+Pořadí dodrž: první příkaz připraví klíče a gateway, bez kterých se aplikace nespustí.
 Druhý příkaz založí službu v Coolify, spustí aplikace a ověří je přímo na VPS přes Traefik: shodnou revizi, zdraví, sítě, limity,
 nepřítomnost vývojových funkcí a odmítnutí API bez přihlášení. Po úspěchu zapíše seznam povinných
 kontejnerů pro watchdog. Zvenku je `https://anico.online` pořád nedostupné.
