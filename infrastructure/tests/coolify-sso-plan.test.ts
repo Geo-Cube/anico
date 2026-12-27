@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pulumi from '@pulumi/pulumi';
 import { inspectGitHubLogin } from './inspect-github-login.js';
 
-test('GitHub-only mode removes OTP without broadening allowlists or publishing dev/production', async () => {
+test('GitHub-only mode removes OTP without broadening allowlists or published hostnames', async () => {
   const { resources, plan, members } = await inspectGitHubLogin(true, true);
   for (const name of ['anico-dev-access', 'anico-administration-access']) {
     const app = resources.find((r) => r.name === name)!;
@@ -26,6 +26,6 @@ test('GitHub-only mode removes OTP without broadening allowlists or publishing d
     resources
       .filter((r) => r.type.endsWith(':DnsRecord'))
       .map((r) => r.inputs.name),
-    ['admin.anico.online', 'dev.anico.online'],
+    ['admin.anico.online', 'dev.anico.online', 'anico.online'],
   );
 });

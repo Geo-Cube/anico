@@ -6,5 +6,5 @@
   "rootDirectory": "/srv/anico/prod/database",
   "image": "mongo:8.0@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142",
   "wiredTigerCacheGB": 0.25,
-  "perThreadAllocator": false
+  "perThreadAllocator": true
 }

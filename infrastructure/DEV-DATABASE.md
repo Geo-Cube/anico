@@ -57,8 +57,12 @@ zůstává podporované. Nekopíruj přístup ke každé službě. Celé přidá
 
 Předpis: [dev-database.json](dev-database.json). MongoDB 8.0.34 je připnutá na digest,
 běží jako UID 999 s read-only root filesystemem a persistentním dev volume.
-WiredTiger cache je 0,25 GB; limit paměti a CPU určuje [resource-limits.json](resource-limits.json). Explicitní per-thread allocator je neprodukční
-řešení kompatibility; nepřenášej jej automaticky do produkce.
+WiredTiger cache je 0,25 GB; limit paměti a CPU určuje [resource-limits.json](resource-limits.json). Explicitní per-thread allocator
+(`GLIBC_TUNABLES=glibc.pthread.rseq=1`) obchází kontrolu jádra: MongoDB 8.0 odmítá start na Linuxu 6.19 a novějším
+([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)) a opravu v jádru Ubuntu nepozná
+([SERVER-136848](https://jira.mongodb.org/browse/SERVER-136848)). MongoDB toto řešení oficiálně nedoporučuje a práce
+s pamětí je pomalejší. Pro krátkodobou produkci ho vlastník 26. 12. 2026 výslovně schválil; před dlouhodobým provozem
+ho nahraď podporovanou kombinací jádra a MongoDB.
 
 Kernel kontrolujeme podle skutečné upstream verze. Aktuálně je Ubuntu
 `7.0.0-42-generic`, upstream `7.0.14`. Údržba existujícího spravovaného hostitele:

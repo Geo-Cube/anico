@@ -77,10 +77,10 @@ test('publication switches change origin routing without putting Access on produ
   );
 });
 
-test('dev and administration are published with private allowlists; production remains staged', () => {
+test('dev and administration are published with private allowlists; production is public', () => {
   assert.deepEqual(settings.developerEmails, []);
   assert.equal(settings.publish.dev, true);
-  assert.equal(settings.publish.production, false);
+  assert.equal(settings.publish.production, true);
   assert.equal(settings.publish.administration, true);
   // Actual members must come from encrypted Pulumi config, never this file.
   assert.deepEqual(settings.administratorEmails, []);
