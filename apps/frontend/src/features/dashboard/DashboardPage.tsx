@@ -63,8 +63,7 @@ export function DashboardPage() {
           Vítejte, {displayName(session.identity)}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Business obrazovky AniCo zatím připravujeme; níže je to, co už
-          funguje.
+          Spravujte svá zvířata, nabídky krytí a poptávky na jednom místě.
         </p>
       </div>
       <VerificationStatusCard />

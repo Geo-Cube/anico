@@ -227,7 +227,7 @@ má přednost před přímou proměnnou; neplatná konfigurace nebo chybějící
 zabrání startu. `/0` není povoleno. Nikdy nepoužívat globální `trust proxy=true`,
 RFC1918 jako celek ani klientské `CF-Connecting-IP` jako klíč.
 
-Dev předpis při `deploy:dev-auth` objeví přes Docker pouze konkrétní adresy
+Dev předpis při `deploy:dev-auth` i `configure:dev-deployment` objeví přes Docker pouze konkrétní adresy
 `coolify-proxy` a jediného spravovaného cloudflared (label `com.anico.role=tunnel`).
 Zapíše jejich `/32` a `/128` do nesekretního
 `/srv/anico/dev/auth/trusted-proxy-cidrs`; release compose jej připojí read-only

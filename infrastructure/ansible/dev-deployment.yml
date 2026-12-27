@@ -72,6 +72,10 @@
       become: false
       changed_when: false
       no_log: true
+    # Coolify by místo chybějícího souboru založil prázdnou složku a zapamatoval si ji.
+    # Celý dev-auth.yml tu být nemůže: gateway devu potřebuje UUID služby, která vzniká až níže.
+    - name: Prepare the trusted proxy addresses before Coolify binds the file
+      ansible.builtin.import_tasks: tasks/proxy-trust.yml
     - name: Prepare private application secret directory
       ansible.builtin.file:
         path: '/srv/anico/{{ anico_environment_name }}/applications/secrets'
