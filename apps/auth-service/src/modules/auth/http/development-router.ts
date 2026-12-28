@@ -88,7 +88,9 @@ export function developmentRouter(options: {
     const name =
       [current.user.givenName, current.user.familyName]
         .filter(Boolean)
-        .join(' ') || 'uživatel AniCo';
+        .join(' ') ||
+      current.displayName ||
+      'uživatel AniCo';
     // no-referrer makes native form POSTs send Origin: null. Preserve the
     // origin for CSRF checks while keeping request IDs out of Referer.
     res.setHeader('Referrer-Policy', 'strict-origin');

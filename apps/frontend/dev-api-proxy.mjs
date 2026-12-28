@@ -114,7 +114,15 @@ export function createDevApiProxy(
                 req.method === 'GET' &&
                 path === '/api/auth/session'
               ) {
-                const data = await appAuth.session();
+                const { displayName, ...data } = await appAuth.session();
+                // Opt-in like auth-service: older frontends reject unknown fields.
+                if (
+                  displayName &&
+                  new URL(req.url, 'http://127.0.0.1').searchParams.get(
+                    'include',
+                  ) === 'displayName'
+                )
+                  data.displayName = displayName;
                 res.writeHead(200, {
                   'Content-Type': 'application/json',
                   'Cache-Control': 'no-store',

@@ -38,7 +38,7 @@ export function AccountPage() {
   const storedName = [profile?.firstName, profile?.lastName]
     .filter(Boolean)
     .join(' ');
-  const shownName = storedName || displayName(identity);
+  const shownName = storedName || displayName(session);
   const shownEmail = profile?.emailAddress ?? identity.email ?? '—';
   // Apple linking is not supported by auth-service.
   const linkable = (providers.data ?? []).filter(

@@ -20,6 +20,7 @@ import {
 import { authRouter } from '../../src/modules/auth/http/router.js';
 import { identitySigner } from '../../src/modules/auth/infrastructure/signer.js';
 import type {
+  ExternalIdentity,
   ProviderClient,
   Provider,
 } from '../../src/modules/auth/domain/auth.js';
@@ -49,6 +50,10 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
   let provider: Provider = 'google',
     subject = 'first-user',
     exchangeFails = false,
+    profileName: Pick<
+      ExternalIdentity,
+      'givenName' | 'familyName' | 'displayName'
+    >,
     received: URL | globalThis.Request | undefined;
   const fake: ProviderClient = {
     async authorize(input) {
@@ -61,8 +66,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
         provider,
         issuer: 'https://' + provider + '.example.test',
         subject,
-        givenName: 'Test',
-        familyName: 'User',
+        ...profileName,
         email: 'test@example.test',
       };
     },
@@ -104,6 +108,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
     provider = 'google';
     subject = 'first-user';
     exchangeFails = false;
+    profileName = { givenName: 'Test', familyName: 'User' };
     received = undefined;
     repo = mongoAuthRepository(connection);
     const service = createAuthService({
@@ -151,12 +156,13 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       .expect(303);
     const cookie = firstCookie(finish);
     const session = await request(app)
-      .get('/session')
+      .get('/session?include=displayName')
       .set('Cookie', cookie)
       .expect(200);
     return {
       cookie,
       identity: session.body.identity,
+      displayName: session.body.displayName,
       csrf: session.body.csrfToken,
       browser,
       state,
@@ -185,6 +191,69 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       .query({ state: attempt.state, code: 'test-code' })
       .set('Cookie', sessionCookie + '; ' + attempt.browser);
   }
+  it('fills in a missing name on a later login and never overwrites a stored one', async () => {
+    profileName = { givenName: null, familyName: null };
+    const first = await login('microsoft');
+    expect(first.identity).toMatchObject(profileName);
+    expect(first.displayName).toBeUndefined();
+
+    // The full name is only shown; it never reaches the identity or its parts.
+    profileName = {
+      givenName: null,
+      familyName: null,
+      displayName: 'Nováková Jana',
+    };
+    for (const signed of [
+      await login('microsoft'),
+      await login('microsoft', 'created-with-full-name'),
+    ]) {
+      expect(signed.displayName).toBe('Nováková Jana');
+      expect(signed.identity).toEqual({
+        ...first.identity,
+        userId: signed.identity.userId,
+      });
+      // Pages loaded before the deploy reject unknown fields.
+      for (const path of ['/session', '/session?include=other']) {
+        const plain = await request(app)
+          .get(path)
+          .set('Cookie', signed.cookie)
+          .expect(200);
+        expect(plain.body).not.toHaveProperty('displayName');
+        expect(plain.body.identity).toEqual(signed.identity);
+      }
+    }
+
+    profileName = { givenName: 'Jana', familyName: 'Nováková' };
+    const named = await login('microsoft');
+    expect(named.identity).toEqual({ ...first.identity, ...profileName });
+    expect(named.displayName).toBeUndefined();
+
+    profileName = { givenName: 'Jiná', familyName: null };
+    expect((await login('microsoft')).identity).toEqual(named.identity);
+    profileName = { givenName: null, familyName: null };
+    expect((await login('microsoft')).identity).toEqual(named.identity);
+
+    // A closed account must not get personal data back.
+    await connection
+      .db!.collection('users')
+      .updateOne(
+        { userId: first.identity.userId },
+        { $set: { status: 'deleted', givenName: null, familyName: null } },
+      );
+    const closed = await repo.register({
+      provider: 'microsoft',
+      issuer: 'https://microsoft.example.test',
+      subject: 'first-user',
+      givenName: 'Jana',
+      familyName: 'Nováková',
+      email: null,
+    });
+    expect(closed).toMatchObject({
+      status: 'deleted',
+      givenName: null,
+      familyName: null,
+    });
+  });
   it('links a verified secondary provider to the same owner without changing its profile, roles or registration', async () => {
     const primary = await login();
     await appointInitialOwner(

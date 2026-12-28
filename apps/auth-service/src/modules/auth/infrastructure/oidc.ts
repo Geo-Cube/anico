@@ -26,6 +26,7 @@ const claimsSchema = z.object({
   email: z.email().optional(),
   given_name: z.string().max(200).optional(),
   family_name: z.string().max(200).optional(),
+  name: z.string().optional(),
 });
 export function oidcProvider(
   provider: Provider,
@@ -129,12 +130,19 @@ export function oidcProvider(
           }
         }
       }
+      // Microsoft v2.0 tokens carry given_name/family_name only when the app
+      // registration requests them as optional claims. The full `name` is never
+      // split: the order of its words is unknown.
+      const fullName = claims.name?.trim();
       return {
         provider,
         issuer: claims.iss,
         subject: claims.sub,
         givenName,
         familyName,
+        ...(!givenName && !familyName && fullName && fullName.length <= 200
+          ? { displayName: fullName }
+          : {}),
         // Adresu nad 254 znaků (RFC 5321) neukládáme: nový účet vznikne bez e-mailu a jeho
         // registrační událost nepřeroste limit zprávy. Existující účet se nemění (upsert jen
         // při vložení), takže přihlášení nikoho nezablokuje a čtecí schémata limit nemají.

@@ -164,7 +164,7 @@ export async function startDevelopmentRelay({
     }
   }
   async function session() {
-    const current = await api('/session');
+    const current = await api('/session?include=displayName');
     if (
       !current?.identity ||
       typeof current.csrfToken !== 'string' ||
@@ -174,6 +174,7 @@ export async function startDevelopmentRelay({
     const { userId, givenName, familyName, email, roles } = current.identity;
     return {
       identity: { userId, givenName, familyName, email, roles },
+      ...(current.displayName ? { displayName: current.displayName } : {}),
       csrfToken: current.csrfToken,
       expiresAt: current.expiresAt,
       linkedProviders: current.linkedProviders ?? [],

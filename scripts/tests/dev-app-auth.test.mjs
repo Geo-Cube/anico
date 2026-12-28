@@ -131,6 +131,9 @@ test(
             csrfToken: 'test-csrf',
             expiresAt: new Date(Date.now() + 3600000).toISOString(),
             linkedProviders: ['google'],
+            ...(url.searchParams.get('include') === 'displayName'
+              ? { displayName: 'Example Dev' }
+              : {}),
           });
         if (url.pathname === '/api/auth/development/identity') {
           const token = await new SignJWT({ identity: user })
@@ -237,6 +240,7 @@ test(
       );
       assert.equal(session.identity.userId, user.userId);
       assert.equal(session.canManageAccounts, false);
+      assert.equal(session.displayName, 'Example Dev');
       assert.ok(!JSON.stringify(session).includes(access));
       assert.ok(!JSON.stringify(session).includes(relay.relayKey));
       const require = createRequire(
@@ -269,6 +273,17 @@ test(
       });
       await vite.listen();
       const localOrigin = `http://127.0.0.1:${vite.httpServer.address().port}`;
+      for (const [query, displayName] of [
+        ['', undefined],
+        ['?include=other', undefined],
+        ['?include=displayName', 'Example Dev'],
+      ]) {
+        const response = await fetch(localOrigin + '/api/auth/session' + query);
+        assert.equal(response.status, 200);
+        const current = await response.json();
+        assert.equal(current.identity.userId, user.userId);
+        assert.equal(current.displayName, displayName);
+      }
       const forged = {
         'x-user-id': randomUUID(),
         'x-user-roles': 'owner',

@@ -12,11 +12,15 @@ export interface ExternalIdentity {
   subject: string;
   givenName: string | null;
   familyName: string | null;
+  /** Full name, present only when the provider sent neither name part. */
+  displayName?: string;
   email: string | null;
 }
 export interface User extends Identity {
   /** `deleted` = closed account without personal data (`ClosedAccount`). */
   status: 'active' | 'disabled' | 'deleted';
+  /** Only for showing the account until the provider sends the name parts. */
+  displayName?: string;
   fixture?: boolean;
   /** Dev-only account created by an admin/owner; it has no provider identity. */
   testAccount?: { createdBy: string; createdAt: Date };

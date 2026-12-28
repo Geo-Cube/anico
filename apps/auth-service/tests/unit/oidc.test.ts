@@ -33,6 +33,8 @@ describe('OIDC protocol adapters', () => {
       let badNonce = false;
       let badSignature = false;
       let email = 'person@example.test';
+      let profile: Record<string, string> =
+        provider === 'microsoft' ? {} : { given_name: 'Test' };
       let posted: URLSearchParams | undefined;
       const folder = await mkdtemp(join(tmpdir(), 'anico-apple-key-'));
       const appleKeys = await generateKeyPair('ES256', { extractable: true });
@@ -64,9 +66,8 @@ describe('OIDC protocol adapters', () => {
             const idToken = await new SignJWT({
               nonce: badNonce ? 'wrong-nonce' : nonce,
               email,
-              ...(provider === 'microsoft'
-                ? { tid: tenant }
-                : { given_name: 'Test' }),
+              ...(provider === 'microsoft' ? { tid: tenant } : {}),
+              ...profile,
             })
               .setProtectedHeader({ alg: 'RS256', kid: 'provider-key' })
               .setIssuer(issuer)
@@ -140,6 +141,35 @@ describe('OIDC protocol adapters', () => {
         expect(identity.issuer).toBe(issuer);
         expect(identity.provider).toBe(provider);
         if (provider === 'apple') expect(identity.givenName).toBe('Alice');
+        if (provider === 'microsoft') {
+          for (const [claims, givenName, familyName, displayName] of [
+            [{}, null, null],
+            [{ name: ' ' }, null, null],
+            [{ name: ' Nováková Jana ' }, null, null, 'Nováková Jana'],
+            [{ name: 'x'.repeat(200) }, null, null, 'x'.repeat(200)],
+            [{ name: 'x'.repeat(201) }, null, null],
+            [{ name: 'Nováková Jana', given_name: 'Jana' }, 'Jana', null],
+            [
+              {
+                name: 'Nováková Jana',
+                given_name: 'Jana',
+                family_name: 'Nováková',
+              },
+              'Jana',
+              'Nováková',
+            ],
+          ] as Array<
+            [Record<string, string>, string | null, string | null, string?]
+          >) {
+            profile = claims;
+            const named = await client.exchange({
+              ...input,
+              response: response(),
+            });
+            expect(named).toMatchObject({ givenName, familyName });
+            expect(named.displayName).toBe(displayName);
+          }
+        }
         expect(posted?.has('code_verifier')).toBe(provider !== 'apple');
         const longest = `${'x'.repeat(241)}@example.test`;
         email = longest;
