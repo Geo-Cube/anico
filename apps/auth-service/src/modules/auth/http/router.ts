@@ -281,6 +281,7 @@ export function authRouter(options: {
         : {};
     res.json({
       identity: result.user,
+      ...(result.displayName ? { displayName: result.displayName } : {}),
       csrfToken: result.session.csrfToken,
       expiresAt: result.session.expiresAt.toISOString(),
       linkedProviders: await service.linkedProviders(result.user.userId),

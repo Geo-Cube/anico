@@ -142,12 +142,12 @@ describe('OIDC protocol adapters', () => {
         expect(identity.provider).toBe(provider);
         if (provider === 'apple') expect(identity.givenName).toBe('Alice');
         if (provider === 'microsoft') {
-          for (const [claims, givenName, familyName] of [
+          for (const [claims, givenName, familyName, displayName] of [
             [{}, null, null],
             [{ name: ' ' }, null, null],
-            [{ name: 'Jana' }, 'Jana', null],
-            [{ name: 'Jana Marie  Nováková' }, 'Jana Marie', 'Nováková'],
-            [{ name: `Jana ${'x'.repeat(201)}` }, null, null],
+            [{ name: ' Nováková Jana ' }, null, null, 'Nováková Jana'],
+            [{ name: 'x'.repeat(200) }, null, null, 'x'.repeat(200)],
+            [{ name: 'x'.repeat(201) }, null, null],
             [{ name: 'Nováková Jana', given_name: 'Jana' }, 'Jana', null],
             [
               {
@@ -158,18 +158,17 @@ describe('OIDC protocol adapters', () => {
               'Jana',
               'Nováková',
             ],
-          ] as Array<[Record<string, string>, string | null, string | null]>) {
+          ] as Array<
+            [Record<string, string>, string | null, string | null, string?]
+          >) {
             profile = claims;
-            expect(
-              await client.exchange({ ...input, response: response() }),
-            ).toMatchObject({ givenName, familyName });
+            const named = await client.exchange({
+              ...input,
+              response: response(),
+            });
+            expect(named).toMatchObject({ givenName, familyName });
+            expect(named.displayName).toBe(displayName);
           }
-        }
-        if (provider === 'google') {
-          profile = { name: 'Jana Nováková' };
-          expect(
-            await client.exchange({ ...input, response: response() }),
-          ).toMatchObject({ givenName: null, familyName: null });
         }
         expect(posted?.has('code_verifier')).toBe(provider !== 'apple');
         const longest = `${'x'.repeat(241)}@example.test`;

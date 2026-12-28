@@ -174,6 +174,7 @@ export async function startDevelopmentRelay({
     const { userId, givenName, familyName, email, roles } = current.identity;
     return {
       identity: { userId, givenName, familyName, email, roles },
+      ...(current.displayName ? { displayName: current.displayName } : {}),
       csrfToken: current.csrfToken,
       expiresAt: current.expiresAt,
       linkedProviders: current.linkedProviders ?? [],

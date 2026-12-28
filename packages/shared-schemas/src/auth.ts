@@ -23,6 +23,8 @@ export const AccountDeletionSchema = z.strictObject({
 
 export const SessionSchema = z.strictObject({
   identity: IdentitySchema,
+  /** Full name for display only, when the provider sent no name parts. Never split it. */
+  displayName: z.string().min(1).max(200).optional(),
   csrfToken: z.string().min(1),
   expiresAt: z.iso.datetime(),
   linkedProviders: z.array(AuthProviderSchema),

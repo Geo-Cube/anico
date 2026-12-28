@@ -20,6 +20,7 @@ import {
 import { authRouter } from '../../src/modules/auth/http/router.js';
 import { identitySigner } from '../../src/modules/auth/infrastructure/signer.js';
 import type {
+  ExternalIdentity,
   ProviderClient,
   Provider,
 } from '../../src/modules/auth/domain/auth.js';
@@ -49,7 +50,10 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
   let provider: Provider = 'google',
     subject = 'first-user',
     exchangeFails = false,
-    profileName: { givenName: string | null; familyName: string | null },
+    profileName: Pick<
+      ExternalIdentity,
+      'givenName' | 'familyName' | 'displayName'
+    >,
     received: URL | globalThis.Request | undefined;
   const fake: ProviderClient = {
     async authorize(input) {
@@ -158,6 +162,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
     return {
       cookie,
       identity: session.body.identity,
+      displayName: session.body.displayName,
       csrf: session.body.csrfToken,
       browser,
       state,
@@ -190,11 +195,29 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
     profileName = { givenName: null, familyName: null };
     const first = await login('microsoft');
     expect(first.identity).toMatchObject(profileName);
-    expect((await login('microsoft')).identity).toMatchObject(profileName);
+    expect(first.displayName).toBeUndefined();
+
+    // The full name is only shown; it never reaches the identity or its parts.
+    profileName = {
+      givenName: null,
+      familyName: null,
+      displayName: 'Nováková Jana',
+    };
+    for (const signed of [
+      await login('microsoft'),
+      await login('microsoft', 'created-with-full-name'),
+    ]) {
+      expect(signed.displayName).toBe('Nováková Jana');
+      expect(signed.identity).toEqual({
+        ...first.identity,
+        userId: signed.identity.userId,
+      });
+    }
 
     profileName = { givenName: 'Jana', familyName: 'Nováková' };
     const named = await login('microsoft');
     expect(named.identity).toEqual({ ...first.identity, ...profileName });
+    expect(named.displayName).toBeUndefined();
 
     profileName = { givenName: 'Jiná', familyName: null };
     expect((await login('microsoft')).identity).toEqual(named.identity);

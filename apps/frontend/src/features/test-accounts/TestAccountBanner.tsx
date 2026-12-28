@@ -21,8 +21,8 @@ export function TestAccountBanner() {
         <FlaskConical className="size-4 shrink-0" aria-hidden />
         {/* On phones the text takes the whole first row, buttons go below. */}
         <p className="min-w-0 flex-1 max-sm:basis-[calc(100%-1.75rem)]">
-          Testovací účet <strong>{displayName(session.identity)}</strong>.
-          Přepnuto z účtu{' '}
+          Testovací účet <strong>{displayName(session)}</strong>. Přepnuto z
+          účtu{' '}
           {[actor.givenName, actor.familyName].filter(Boolean).join(' ') ||
             'administrátora'}
           .{switchAccount.isError && ' Návrat se nepodařil, zkuste to znovu.'}

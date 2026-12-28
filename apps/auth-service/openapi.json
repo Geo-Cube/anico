@@ -48,6 +48,7 @@
         "type": "object",
         "properties": {
           "identity": { "$ref": "#/components/schemas/Identity" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 200 },
           "csrfToken": { "type": "string", "minLength": 1 },
           "expiresAt": {
             "type": "string",

@@ -73,6 +73,28 @@ beforeEach(() => {
 });
 
 describe('žádost o ověření chovatele (WF 02/03)', () => {
+  it('celé jméno od poskytovatele jen zobrazí a jméno ani příjmení z něj nepředvyplní', async () => {
+    storeAccount(unsubmittedAccount);
+    const session = sessionFor(['breeder'], { displayName: 'Nováková Jana' });
+    server.use(
+      http.get('/api/auth/session', () =>
+        HttpResponse.json({
+          ...session,
+          identity: { ...session.identity, givenName: null, familyName: null },
+        }),
+      ),
+    );
+    renderApp();
+    await screen.findByRole('button', { name: 'Odeslat žádost' });
+    expect(
+      screen.getByRole('button', {
+        name: 'Uživatelská nabídka: Nováková Jana',
+      }),
+    ).toBeVisible();
+    expect(control('Jméno')).toHaveValue('');
+    expect(control('Příjmení')).toHaveValue('');
+  });
+
   it('nový chovatel odešle údaje i osvědčení a na přehledu vidí čekající žádost', async () => {
     const save = storeAccount(unsubmittedAccount);
     let body: FormData | undefined;

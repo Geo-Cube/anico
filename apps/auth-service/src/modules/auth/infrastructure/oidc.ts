@@ -28,16 +28,6 @@ const claimsSchema = z.object({
   family_name: z.string().max(200).optional(),
   name: z.string().optional(),
 });
-/** Best-effort split of a display name: the last word becomes the family name. */
-function splitName(name: string) {
-  const words = name.trim().split(/\s+/);
-  const familyName = words.length > 1 ? words.pop()! : null;
-  const givenName = words.join(' ') || null;
-  // Identity contracts cap each part at 200 characters; a longer one is unusable.
-  return (givenName?.length ?? 0) > 200 || (familyName?.length ?? 0) > 200
-    ? { givenName: null, familyName: null }
-    : { givenName, familyName };
-}
 export function oidcProvider(
   provider: Provider,
   settings: ProviderSettings,
@@ -119,10 +109,6 @@ export function oidcProvider(
       const claims = claimsSchema.parse(tokens.claims());
       let givenName = claims.given_name ?? null,
         familyName = claims.family_name ?? null;
-      // Microsoft v2.0 tokens carry given_name/family_name only when the app
-      // registration requests them as optional claims; `name` needs just the scope.
-      if (provider === 'microsoft' && !givenName && !familyName)
-        ({ givenName, familyName } = splitName(claims.name ?? ''));
       // Apple provides the name only in the first form_post. It is profile data,
       // not an authorization claim, and may be absent on later sign-ins.
       if (provider === 'apple' && appleProfile) {
@@ -144,12 +130,19 @@ export function oidcProvider(
           }
         }
       }
+      // Microsoft v2.0 tokens carry given_name/family_name only when the app
+      // registration requests them as optional claims. The full `name` is never
+      // split: the order of its words is unknown.
+      const fullName = claims.name?.trim();
       return {
         provider,
         issuer: claims.iss,
         subject: claims.sub,
         givenName,
         familyName,
+        ...(!givenName && !familyName && fullName && fullName.length <= 200
+          ? { displayName: fullName }
+          : {}),
         // Adresu nad 254 znaků (RFC 5321) neukládáme: nový účet vznikne bez e-mailu a jeho
         // registrační událost nepřeroste limit zprávy. Existující účet se nemění (upsert jen
         // při vložení), takže přihlášení nikoho nezablokuje a čtecí schémata limit nemají.

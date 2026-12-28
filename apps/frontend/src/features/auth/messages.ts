@@ -1,12 +1,16 @@
 import type {
   AuthProvider,
-  Identity,
   LoginErrorCode,
   Role,
+  Session,
 } from '@anico/shared-schemas';
 
-export const displayName = (identity: Identity) =>
+export const displayName = ({
+  identity,
+  displayName: fullName,
+}: Pick<Session, 'identity' | 'displayName'>) =>
   [identity.givenName, identity.familyName].filter(Boolean).join(' ') ||
+  fullName ||
   identity.email ||
   'Uživatel AniCo';
 
