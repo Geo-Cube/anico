@@ -77,12 +77,16 @@ describe('žádost o ověření chovatele (WF 02/03)', () => {
     storeAccount(unsubmittedAccount);
     const session = sessionFor(['breeder'], { displayName: 'Nováková Jana' });
     server.use(
-      http.get('/api/auth/session', () =>
-        HttpResponse.json({
-          ...session,
+      http.get('/api/auth/session', ({ request }) => {
+        // Backend posílá celé jméno jen klientovi, který si o něj řekne.
+        const { displayName, ...rest } = session;
+        const include = new URL(request.url).searchParams.get('include');
+        return HttpResponse.json({
+          ...rest,
+          ...(include === 'displayName' ? { displayName } : {}),
           identity: { ...session.identity, givenName: null, familyName: null },
-        }),
-      ),
+        });
+      }),
     );
     renderApp();
     await screen.findByRole('button', { name: 'Odeslat žádost' });

@@ -281,7 +281,11 @@ export function authRouter(options: {
         : {};
     res.json({
       identity: result.user,
-      ...(result.displayName ? { displayName: result.displayName } : {}),
+      // Opt-in: pages loaded before a deploy parse the response with a strict
+      // schema that rejects unknown fields.
+      ...(result.displayName && req.query.include === 'displayName'
+        ? { displayName: result.displayName }
+        : {}),
       csrfToken: result.session.csrfToken,
       expiresAt: result.session.expiresAt.toISOString(),
       linkedProviders: await service.linkedProviders(result.user.userId),

@@ -164,7 +164,7 @@ export async function startDevelopmentRelay({
     }
   }
   async function session() {
-    const current = await api('/session');
+    const current = await api('/session?include=displayName');
     if (
       !current?.identity ||
       typeof current.csrfToken !== 'string' ||

@@ -156,7 +156,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       .expect(303);
     const cookie = firstCookie(finish);
     const session = await request(app)
-      .get('/session')
+      .get('/session?include=displayName')
       .set('Cookie', cookie)
       .expect(200);
     return {
@@ -212,6 +212,15 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
         ...first.identity,
         userId: signed.identity.userId,
       });
+      // Pages loaded before the deploy reject unknown fields.
+      for (const path of ['/session', '/session?include=other']) {
+        const plain = await request(app)
+          .get(path)
+          .set('Cookie', signed.cookie)
+          .expect(200);
+        expect(plain.body).not.toHaveProperty('displayName');
+        expect(plain.body.identity).toEqual(signed.identity);
+      }
     }
 
     profileName = { givenName: 'Jana', familyName: 'Nováková' };

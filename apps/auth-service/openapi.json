@@ -1298,7 +1298,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Session včetně linkedProviders. canManageAccounts=false pro development grant. accountDeletion jen v browser relaci s podanou žádostí o smazání účtu.",
+            "description": "Session včetně linkedProviders. canManageAccounts=false pro development grant. accountDeletion jen v browser relaci s podanou žádostí o smazání účtu. displayName jen s include=displayName, když poskytovatel neposlal jméno ani příjmení.",
             "headers": {
               "Cache-Control": {
                 "description": "Auth routy se nesmí cachovat.",
@@ -1404,6 +1404,13 @@
             "required": false,
             "schema": { "type": "string" },
             "description": "Povinný pouze pro development token; musí odpovídat originu grantu."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["displayName"] },
+            "description": "Vyžádá celé jméno k zobrazení. Bez něj se displayName neposílá, protože starší klienti neznámé pole odmítnou."
           }
         ]
       }
