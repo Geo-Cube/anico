@@ -273,6 +273,17 @@ test(
       });
       await vite.listen();
       const localOrigin = `http://127.0.0.1:${vite.httpServer.address().port}`;
+      for (const [query, displayName] of [
+        ['', undefined],
+        ['?include=other', undefined],
+        ['?include=displayName', 'Example Dev'],
+      ]) {
+        const response = await fetch(localOrigin + '/api/auth/session' + query);
+        assert.equal(response.status, 200);
+        const current = await response.json();
+        assert.equal(current.identity.userId, user.userId);
+        assert.equal(current.displayName, displayName);
+      }
       const forged = {
         'x-user-id': randomUUID(),
         'x-user-roles': 'owner',
