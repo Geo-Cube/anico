@@ -49,6 +49,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
   let provider: Provider = 'google',
     subject = 'first-user',
     exchangeFails = false,
+    profileName: { givenName: string | null; familyName: string | null },
     received: URL | globalThis.Request | undefined;
   const fake: ProviderClient = {
     async authorize(input) {
@@ -61,8 +62,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
         provider,
         issuer: 'https://' + provider + '.example.test',
         subject,
-        givenName: 'Test',
-        familyName: 'User',
+        ...profileName,
         email: 'test@example.test',
       };
     },
@@ -104,6 +104,7 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
     provider = 'google';
     subject = 'first-user';
     exchangeFails = false;
+    profileName = { givenName: 'Test', familyName: 'User' };
     received = undefined;
     repo = mongoAuthRepository(connection);
     const service = createAuthService({
@@ -185,6 +186,42 @@ describe('auth HTTP, sessions, authorization and MongoDB', () => {
       .query({ state: attempt.state, code: 'test-code' })
       .set('Cookie', sessionCookie + '; ' + attempt.browser);
   }
+  it('fills in a missing name on a later login and never overwrites a stored one', async () => {
+    profileName = { givenName: null, familyName: null };
+    const first = await login('microsoft');
+    expect(first.identity).toMatchObject(profileName);
+    expect((await login('microsoft')).identity).toMatchObject(profileName);
+
+    profileName = { givenName: 'Jana', familyName: 'Nováková' };
+    const named = await login('microsoft');
+    expect(named.identity).toEqual({ ...first.identity, ...profileName });
+
+    profileName = { givenName: 'Jiná', familyName: null };
+    expect((await login('microsoft')).identity).toEqual(named.identity);
+    profileName = { givenName: null, familyName: null };
+    expect((await login('microsoft')).identity).toEqual(named.identity);
+
+    // A closed account must not get personal data back.
+    await connection
+      .db!.collection('users')
+      .updateOne(
+        { userId: first.identity.userId },
+        { $set: { status: 'deleted', givenName: null, familyName: null } },
+      );
+    const closed = await repo.register({
+      provider: 'microsoft',
+      issuer: 'https://microsoft.example.test',
+      subject: 'first-user',
+      givenName: 'Jana',
+      familyName: 'Nováková',
+      email: null,
+    });
+    expect(closed).toMatchObject({
+      status: 'deleted',
+      givenName: null,
+      familyName: null,
+    });
+  });
   it('links a verified secondary provider to the same owner without changing its profile, roles or registration', async () => {
     const primary = await login();
     await appointInitialOwner(
