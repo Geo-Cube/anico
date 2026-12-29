@@ -22,7 +22,7 @@ export async function fetchSession(
   signal?: AbortSignal,
 ): Promise<Session | null> {
   try {
-    return await apiRequest('/api/auth/session', {
+    return await apiRequest('/api/auth/session?include=displayName', {
       schema: SessionSchema,
       ...(signal ? { signal } : {}),
     });

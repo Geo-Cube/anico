@@ -11,6 +11,8 @@ import {
 import type { DeletionRequest } from '../domain/account-deletion.js';
 export interface AuthenticatedSession {
   user: Identity;
+  /** Full name for display; never part of the identity sent to other services. */
+  displayName?: string;
   session: Session;
   /** Real account behind a test account session. */
   actor?: { identity: Identity; session: Session };
@@ -64,6 +66,7 @@ export function createAuthService(options: {
     if (!link && !user.testAccount)
       return {
         user: publicIdentity(user),
+        ...(user.displayName ? { displayName: user.displayName } : {}),
         session,
         ...(user.deletionRequest ? { deletion: user.deletionRequest } : {}),
       };

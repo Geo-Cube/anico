@@ -440,7 +440,7 @@ export function openApiDocument(): JsonObject {
           'Aktuální identita a CSRF token',
           {
             '200': response(
-              'Session včetně linkedProviders. canManageAccounts=false pro development grant. accountDeletion jen v browser relaci s podanou žádostí o smazání účtu.',
+              'Session včetně linkedProviders. canManageAccounts=false pro development grant. accountDeletion jen v browser relaci s podanou žádostí o smazání účtu. displayName jen s include=displayName, když poskytovatel neposlal jméno ani příjmení.',
               ref('Session'),
             ),
             ...authErrors,
@@ -454,6 +454,13 @@ export function openApiDocument(): JsonObject {
                 string,
                 false,
                 'Povinný pouze pro development token; musí odpovídat originu grantu.',
+              ),
+              parameter(
+                'include',
+                'query',
+                { type: 'string', enum: ['displayName'] },
+                false,
+                'Vyžádá celé jméno k zobrazení. Bez něj se displayName neposílá, protože starší klienti neznámé pole odmítnou.',
               ),
             ],
           },

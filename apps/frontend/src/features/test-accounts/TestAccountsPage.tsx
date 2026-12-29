@@ -40,7 +40,7 @@ function CreateTestAccountForm() {
     mutationFn: (input: CreateTestAccountInput) =>
       createTestAccount(input, session.csrfToken),
     onSuccess: async (account) => {
-      setCreated(displayName(account.identity));
+      setCreated(displayName(account));
       await client.invalidateQueries({ queryKey: testAccountsKey });
     },
   });
@@ -201,7 +201,7 @@ function TestAccountList() {
         <tbody role="rowgroup" className="max-xl:block">
           {accounts.data.map(({ identity, createdAt }) => {
             const current = identity.userId === session.identity.userId;
-            const name = displayName(identity);
+            const name = displayName({ identity });
             return (
               <tr key={identity.userId} role="row" className={rowClassName}>
                 <td

@@ -60,7 +60,7 @@ export function DashboardPage() {
         <h1
           className={cn('mt-1 text-brand md:text-[32px]', pageTitleClassName)}
         >
-          Vítejte, {displayName(session.identity)}
+          Vítejte, {displayName(session)}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Spravujte svá zvířata, nabídky krytí a poptávky na jednom místě.

@@ -101,7 +101,32 @@ export function mongoAuthRepository(connection: Connection): AuthRepository {
       }
       const user = await users.findOne(filter);
       if (!user) throw new Error('Registration failed');
-      return user;
+      const { givenName, familyName, displayName } = identity;
+      if (user.givenName || user.familyName) return user;
+      // Účet založený bez jména ho převezme z pozdějšího přihlášení; vyplněné se nepřepisuje.
+      // Celé jméno je jen k zobrazení a přesné údaje ho nahradí.
+      const update =
+        givenName || familyName
+          ? {
+              $set: { givenName, familyName },
+              $unset: { displayName: '' as const },
+            }
+          : displayName && displayName !== user.displayName
+            ? { $set: { displayName } }
+            : undefined;
+      if (!update) return user;
+      return (
+        (await users.findOneAndUpdate(
+          {
+            userId: user.userId,
+            status: 'active',
+            givenName: user.givenName,
+            familyName: user.familyName,
+          },
+          update,
+          { returnDocument: 'after' },
+        )) ?? user
+      );
     },
     user: (userId) => users.findOne({ userId }),
     async linkedProviders(userId) {

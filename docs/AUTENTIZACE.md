@@ -318,6 +318,10 @@ správcem. Seed owner je zakázaná fixture a přístup k administraci nezíská
 1. V Microsoft Entra zaregistruj aplikaci pro školní/pracovní i osobní účty.
    Platforma je **Web**, callback přesně
    `https://dev.anico.online/api/auth/login/microsoft/callback`.
+   V **Token configuration → Add optional claim → ID** přidej `given_name` a `family_name`.
+   Bez nich aplikace celé jméno z `name` jen zobrazuje (`displayName` v `/session?include=displayName`); nedělí ho
+   a do žádosti o ověření ho nepředvyplní. Účtu bez jména a příjmení se oba údaje doplní při dalším
+   přihlášení, jakmile je Microsoft pošle; už uložené se nepřepisují.
 2. Do ignorovaného `apps/auth-service/.env` přidej `MICROSOFT_CLIENT_ID`
    (ID aplikace, ne objektu) a `MICROSOFT_CLIENT_SECRET` (hodnota, ne ID secretu).
    Zaznamenej si expiraci secretu a před ní jej obnov; Google credentials ponech.

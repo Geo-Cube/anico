@@ -64,7 +64,11 @@ export function createDevelopmentAuthService(options: {
     const parent = await users.session(session.parentSessionHash, now());
     if (!parent || parent.userId !== session.userId)
       throw new AuthError(401, 'DEVELOPMENT_SESSION_EXPIRED');
-    return { user: publicIdentity(user), session };
+    return {
+      user: publicIdentity(user),
+      ...(user.displayName ? { displayName: user.displayName } : {}),
+      session,
+    };
   }
   return {
     authenticate,
