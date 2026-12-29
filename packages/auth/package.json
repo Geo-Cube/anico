@@ -1,6 +1,6 @@
 {
   "name": "@anico/auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "files": [
@@ -24,7 +24,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@anico/shared-schemas": "^0.1.0",
+    "@anico/shared-schemas": "^0.2.0",
     "jose": "^6.2.3"
   },
   "devDependencies": {
